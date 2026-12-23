@@ -72,6 +72,7 @@ import {
 } from '../shared/limits.js';
 import type { Settings } from '../shared/settings.js';
 import type { AgentLimits } from './agentLimits.js';
+import { AcpRunner, AGY_SPEC, DEVIN_SPEC } from './harnesses/acp.js';
 import { ClaudeCodeRunner } from './harnesses/claudeCode.js';
 import { CodexRunner, type McpServerSpec } from './harnesses/codex.js';
 import { CodexAppServerRunner, codexHasAppServer } from './harnesses/codexAppServer.js';
@@ -149,6 +150,10 @@ interface StoredConversation extends ConversationSummary, ConversationConfig {
   claudeSessionId?: string;
   /** Codex's own thread id, likewise. */
   codexThreadId?: string;
+  /** Antigravity's ACP session id (a UUID), likewise. */
+  agySessionId?: string;
+  /** Devin's ACP session id (a human slug — never validate its shape), likewise. */
+  devinSessionId?: string;
   /** Which "Before Build" commands already ran in this conversation (a hash of them). */
   beforeBuild?: string;
   /** Set when this conversation is the person's lane in a shared session. */
@@ -1137,27 +1142,72 @@ export class AgentManager {
           ),
         pathEnv: await this.host.pathEnv(),
       };
-      live.external =
-        harness === 'claude-code'
-          ? new ClaudeCodeRunner({
-              ...common,
-              mcpConfigFile: await this.host.mcpConfig(s.id, root),
-              sessionId: s.claudeSessionId ?? null,
-              onSession: (sessionId) => {
-                s.claudeSessionId = sessionId;
-              },
-            })
-          : // Codex's app server takes teammates' messages mid-turn; older Codex runs `exec`.
-            new ((await codexHasAppServer(binary, common.pathEnv))
-              ? CodexAppServerRunner
-              : CodexRunner)({
-              ...common,
-              mcpServer: this.host.mcpServer(s.id, root),
-              threadId: s.codexThreadId ?? null,
-              onThread: (threadId) => {
-                s.codexThreadId = threadId;
-              },
-            });
+      // One branch per harness, exhaustively: an unrecognized harness is a compile error here,
+      // never a silent fallthrough onto the wrong runner. ACP harnesses mediate in-band, so
+      // their approve callback is the same card path Claude's MCP bridge uses; their onLimit
+      // is a no-op for v1 (per-turn usage accounting is already complete over ACP).
+      const acpCommon = {
+        binary,
+        root,
+        model: s.model,
+        mode: s.mode,
+        env,
+        onEvent: common.onEvent,
+        pathEnv: common.pathEnv,
+        mcpServer: this.host.mcpServer(s.id, root),
+        approve: (toolName: string, input: Record<string, unknown>, toolUseId: string | null) =>
+          this.approvalFromAgent(s.id, toolName, input, toolUseId),
+        onLimit: () => undefined,
+      };
+      switch (harness) {
+        case 'claude-code':
+          live.external = new ClaudeCodeRunner({
+            ...common,
+            mcpConfigFile: await this.host.mcpConfig(s.id, root),
+            sessionId: s.claudeSessionId ?? null,
+            onSession: (sessionId) => {
+              s.claudeSessionId = sessionId;
+            },
+          });
+          break;
+        case 'codex':
+          // Codex's app server takes teammates' messages mid-turn; older Codex runs `exec`.
+          live.external = new ((await codexHasAppServer(binary, common.pathEnv))
+            ? CodexAppServerRunner
+            : CodexRunner)({
+            ...common,
+            mcpServer: this.host.mcpServer(s.id, root),
+            threadId: s.codexThreadId ?? null,
+            onThread: (threadId) => {
+              s.codexThreadId = threadId;
+            },
+          });
+          break;
+        case 'antigravity':
+          live.external = new AcpRunner({
+            ...acpCommon,
+            spec: AGY_SPEC,
+            sessionId: s.agySessionId ?? null,
+            onSession: (sessionId) => {
+              s.agySessionId = sessionId;
+            },
+          });
+          break;
+        case 'devin':
+          live.external = new AcpRunner({
+            ...acpCommon,
+            spec: DEVIN_SPEC,
+            sessionId: s.devinSessionId ?? null,
+            onSession: (sessionId) => {
+              s.devinSessionId = sessionId;
+            },
+          });
+          break;
+        default: {
+          const exhaustive: never = harness;
+          throw new Error(`No runner for harness ${String(exhaustive)}`);
+        }
+      }
     }
     const runner = live.external;
     // Both CLIs take text here; Markdown files go inline and images are left out (the UI says so).
@@ -1689,6 +1739,8 @@ export class AgentManager {
   private forgetCliSession(s: StoredConversation): void {
     delete s.claudeSessionId;
     delete s.codexThreadId;
+    delete s.agySessionId;
+    delete s.devinSessionId;
   }
 
   /** Resolves once the conversation has no turn running. */

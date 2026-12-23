@@ -17,7 +17,7 @@ const PAID_DETAIL =
   "Billed per use: by OpenRouter to the key on the machine that runs it, or by Kovan if you use Kovan's billing.";
 
 export function laneRoute(p: { harness: string | null; model: string | null }): LaneRoute {
-  const model = (p.model ?? '').replace(/^(claude-code|codex) · /, '');
+  const model = (p.model ?? '').replace(/^(claude-code|codex|antigravity|devin) · /, '');
   if (p.harness === 'claude-code')
     return {
       kind: 'subscription',
@@ -29,6 +29,20 @@ export function laneRoute(p: { harness: string | null; model: string | null }): 
     return {
       kind: 'subscription',
       key: 'Codex · your subscription',
+      values: {},
+      detail: SUBSCRIPTION_DETAIL,
+    };
+  if (p.harness === 'antigravity')
+    return {
+      kind: 'subscription',
+      key: 'Antigravity · your Google account',
+      values: {},
+      detail: SUBSCRIPTION_DETAIL,
+    };
+  if (p.harness === 'devin')
+    return {
+      kind: 'subscription',
+      key: 'Devin · your Cognition plan',
       values: {},
       detail: SUBSCRIPTION_DETAIL,
     };

@@ -388,7 +388,7 @@ export interface McpCheck {
 }
 
 export interface ExternalAgentInfo {
-  id: 'claude-code' | 'codex' | 'opencode' | 'cursor';
+  id: 'claude-code' | 'codex' | 'antigravity' | 'devin' | 'opencode' | 'cursor';
   name: string;
   command: string;
   path: string | null;

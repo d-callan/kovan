@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process';
 
-export type HarnessId = 'kovan' | 'claude-code' | 'codex';
+export type HarnessId = 'kovan' | 'claude-code' | 'codex' | 'antigravity' | 'devin';
 
 export interface ExternalAgent {
-  id: 'claude-code' | 'codex' | 'opencode' | 'cursor';
+  id: 'claude-code' | 'codex' | 'antigravity' | 'devin' | 'opencode' | 'cursor';
   name: string;
   command: string;
   path: string | null;
@@ -14,15 +14,40 @@ export interface ExternalAgent {
   reason: string | null;
 }
 
+/**
+ * Devin's CLI ships inside Devin Desktop and is frequently NOT on PATH (spike-verified):
+ * check the platform bundle locations as fallbacks. Linux first, then macOS, then Windows.
+ */
+const DEVIN_BUNDLE_PATHS: string[] = [
+  '/opt/Devin/resources/app/extensions/windsurf/devin/bin/devin',
+  '/Applications/Devin.app/Contents/Resources/app/extensions/windsurf/devin/bin/devin',
+  ...(process.platform === 'win32' && process.env['LOCALAPPDATA']
+    ? [
+        `${process.env['LOCALAPPDATA']}\\Programs\\Devin\\resources\\app\\extensions\\windsurf\\devin\\bin\\devin.exe`,
+      ]
+    : []),
+];
+
 const KNOWN: {
   id: ExternalAgent['id'];
   name: string;
   command: string;
   supported: boolean;
   note: string;
+  /** Absolute fallback paths checked when the command is not on PATH. */
+  fallbacks?: string[];
 }[] = [
   { id: 'claude-code', name: 'Claude Code', command: 'claude', supported: true, note: '' },
   { id: 'codex', name: 'Codex', command: 'codex', supported: true, note: '' },
+  { id: 'antigravity', name: 'Antigravity', command: 'agy', supported: true, note: '' },
+  {
+    id: 'devin',
+    name: 'Devin',
+    command: 'devin',
+    supported: true,
+    note: '',
+    fallbacks: DEVIN_BUNDLE_PATHS,
+  },
   {
     id: 'opencode',
     name: 'OpenCode',
@@ -79,11 +104,23 @@ export async function detectAgents(): Promise<ExternalAgent[]> {
   const lookup = process.platform === 'win32' ? 'where' : 'which';
   return Promise.all(
     KNOWN.map(async (k) => {
-      const found = await new Promise<string | null>((resolve) =>
+      let found = await new Promise<string | null>((resolve) =>
         execFile(lookup, [k.command], { env: { ...process.env, PATH: path } }, (error, stdout) =>
           resolve(error ? null : stdout.split('\n')[0]!.trim() || null),
         ),
       );
+      // Not on PATH: the bundle fallbacks (devin ships inside Devin Desktop).
+      if (!found && k.fallbacks) {
+        const { statSync } = await import('node:fs');
+        found =
+          k.fallbacks.find((p) => {
+            try {
+              return statSync(p).isFile();
+            } catch {
+              return false;
+            }
+          }) ?? null;
+      }
       const version = found ? await run(found, ['--version']) : null;
       return {
         id: k.id,

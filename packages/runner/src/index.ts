@@ -19,3 +19,5 @@ export * from './codex/args.js';
 export * from './codex/items.js';
 export * from './codex/stream.js';
 export * from './codex/detached.js';
+export * from './acp/client.js';
+export * from './acp/translate.js';

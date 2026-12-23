@@ -109,7 +109,7 @@ function agentLine(p: Participant): string {
     p.model === JEV_MODEL_ID
       ? 'JevRouter'
       : (p.model
-          ?.replace(/^(claude-code|codex) · /, '')
+          ?.replace(/^(claude-code|codex|antigravity|devin) · /, '')
           .replace(/^claude-(?=opus|sonnet|haiku)/, '') ?? null);
   return model && model !== 'default' ? `${harness} · ${model}` : harness;
 }

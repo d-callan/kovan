@@ -292,6 +292,8 @@ export function alertsOf(board: Board, userId: string | null, workspaceId?: stri
 }
 
 const HARNESS_NAMES: Record<string, string> = {
+  antigravity: 'Antigravity',
+  devin: 'Devin',
   kovan: 'Kovan',
   'claude-code': 'Claude Code',
   codex: 'Codex',

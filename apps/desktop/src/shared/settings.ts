@@ -27,7 +27,7 @@ export const SettingsSchema = z.object({
     .nullable()
     .default(null),
   agentMode: z.enum(['plan', 'request', 'allow', 'full']).default('request'),
-  agentHarness: z.enum(['kovan', 'claude-code', 'codex']).default('kovan'),
+  agentHarness: z.enum(['kovan', 'claude-code', 'codex', 'antigravity', 'devin']).default('kovan'),
   /** New conversations let JevRouter pick the agent (Claude Code, Codex or Kovan). */
   agentAuto: z.boolean().default(true),
   /** When an agent's account runs out, continue the conversation with the next one. */
@@ -39,7 +39,7 @@ export const SettingsSchema = z.object({
   agentOrder: z
     .array(
       z.object({
-        harness: z.enum(['kovan', 'claude-code', 'codex']),
+        harness: z.enum(['kovan', 'claude-code', 'codex', 'antigravity', 'devin']),
         model: z.string().min(1).max(200),
         /** One of the person's Claude or OpenAI accounts; missing: the first one added for that agent. */
         account: z.string().min(1).max(64).optional(),

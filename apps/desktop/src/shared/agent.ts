@@ -68,16 +68,18 @@ export type ReadyFix = 'provider' | 'billing' | 'accounts' | 'install' | 'order'
 /** Whether a conversation's agent can take a turn now, said before anything is sent. */
 export type Readiness = { ready: true } | { ready: false; why: string; fix: ReadyFix };
 
-/** Who runs the conversation: Kovan's own agent, or the user's Claude Code or Codex. */
-export type Harness = 'kovan' | 'claude-code' | 'codex';
+/** Who runs the conversation: Kovan's own agent, or one of the user's agent CLIs. */
+export type Harness = 'kovan' | 'claude-code' | 'codex' | 'antigravity' | 'devin';
 
 /** The agent CLIs Kovan can run, in chat and in the terminal. */
 export type ExternalHarness = Exclude<Harness, 'kovan'>;
 
 export const HARNESS_NAMES: Record<Harness, string> = {
   kovan: 'Kovan',
+  antigravity: 'Antigravity',
   'claude-code': 'Claude Code',
   codex: 'Codex',
+  devin: 'Devin',
 };
 
 /** One step of the person's order: an agent and the model it starts with. */
@@ -137,6 +139,13 @@ export const CODEX_MODELS: { id: string; label: string }[] = [
   { id: 'gpt-6-luna', label: 'GPT-6 Luna' },
   { id: 'gpt-5.6-terra', label: 'GPT-5.6 Terra' },
 ];
+
+/**
+ * Antigravity and Devin both deliver their live model catalog over ACP at runtime (agy's in
+ * `session/new`, devin's in a post-auth config update), so the static list is only a seed for
+ * before the first session connects. Never add entries here; the picker is runtime-populated.
+ */
+export const ACP_MODELS: { id: string; label: string }[] = [{ id: 'default', label: 'Default' }];
 
 export interface ConversationSummary {
   id: string;
@@ -481,6 +490,8 @@ export const JEV_MODEL_ID = 'kovan/jevrouter';
 const CLI_MODELS: Record<ExternalHarness, { id: string; label: string }[]> = {
   'claude-code': CLAUDE_MODELS,
   codex: CODEX_MODELS,
+  antigravity: ACP_MODELS,
+  devin: ACP_MODELS,
 };
 
 /** "Claude Code · Opus", "Codex", "Kovan · JevRouter", "Kovan · deepseek-ai/DeepSeek-V3". */

@@ -844,7 +844,12 @@ void app.whenReady().then(async () => {
       if (as?.login)
         return {
           file: cli.path,
-          args: agent === 'codex' ? ['login'] : ['auth', 'login'],
+          args:
+            agent === 'codex'
+              ? ['login']
+              : agent === 'antigravity'
+                ? ['login']
+                : ['auth', 'login'],
           env: { PATH: await userPath(), ...accountEnv },
         };
       const args =
@@ -855,7 +860,11 @@ void app.whenReady().then(async () => {
               '--append-system-prompt',
               KOVAN_APPEND_PROMPT,
             ]
-          : codexMcpArgs(mcpServerSpec(null, root));
+          : agent === 'codex'
+            ? codexMcpArgs(mcpServerSpec(null, root))
+            : // Antigravity and Devin terminals run their own interactive session as-is for v1:
+              // coordination-MCP injection into their interactive TUIs is a separate question.
+              [];
       return { file: cli.path, args, env: { PATH: await userPath(), ...accountEnv } };
     },
   });

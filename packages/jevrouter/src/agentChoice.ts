@@ -2,12 +2,14 @@ import type { Classification } from './classifier.js';
 import { tierFor, type Tier } from './policy.js';
 
 /** Who can run a conversation: Kovan's own agent, or the person's Claude Code or Codex. */
-export type AgentId = 'kovan' | 'claude-code' | 'codex';
+export type AgentId = 'kovan' | 'claude-code' | 'codex' | 'antigravity' | 'devin';
 
 export const AGENT_NAMES: Record<AgentId, string> = {
   kovan: 'Kovan',
+  antigravity: 'Antigravity',
   'claude-code': 'Claude Code',
   codex: 'Codex',
+  devin: 'Devin',
 };
 
 /** One step of the person's order, with what is known about it right now. */

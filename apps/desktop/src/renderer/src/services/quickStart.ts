@@ -42,7 +42,7 @@ async function whereToRun(ws: Workspace): Promise<string> {
     ready,
     machines,
     ws.repoUrl ?? null,
-    first === 'claude-code' || first === 'codex',
+    first === 'claude-code' || first === 'codex' || first === 'antigravity' || first === 'devin',
   );
 }
 

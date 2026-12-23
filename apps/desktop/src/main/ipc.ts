@@ -110,16 +110,16 @@ const ARGS: { [C in InvokeChannel]: z.ZodType<Parameters<InvokeContract[C]>> } =
     z.object({
       cols: int.min(1).max(1000),
       rows: int.min(1).max(1000),
-      agent: z.enum(['claude-code', 'codex']).optional(),
+      agent: z.enum(['claude-code', 'codex', 'antigravity', 'devin']).optional(),
       /** Runs the agent as one of the person's other accounts; `login` starts its sign-in. */
       account: z.string().max(64).optional(),
       login: z.boolean().optional(),
     }),
   ]) as unknown as z.ZodType<Parameters<InvokeContract['terminal:create']>>,
   'accounts:list': z.tuple([]),
-  'accounts:add': z.tuple([z.enum(['claude-code', 'codex']), str.max(40), z.boolean().optional()]),
+  'accounts:add': z.tuple([z.enum(['claude-code', 'codex', 'antigravity', 'devin']), str.max(40), z.boolean().optional()]),
   'accounts:remove': z.tuple([str.max(64)]),
-  'accounts:status': z.tuple([z.enum(['claude-code', 'codex']), str.max(64).nullable()]),
+  'accounts:status': z.tuple([z.enum(['claude-code', 'codex', 'antigravity', 'devin']), str.max(64).nullable()]),
   'terminal:write': z.tuple([int, str]),
   'terminal:resize': z.tuple([int, int.min(1).max(1000), int.min(1).max(1000)]),
   'terminal:kill': z.tuple([int]),
@@ -160,7 +160,7 @@ const ARGS: { [C in InvokeChannel]: z.ZodType<Parameters<InvokeContract[C]>> } =
         model: str.max(200),
         effort: z.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']).nullable(),
         mode: z.enum(['plan', 'request', 'allow', 'full']),
-        harness: z.enum(['kovan', 'claude-code', 'codex']),
+        harness: z.enum(['kovan', 'claude-code', 'codex', 'antigravity', 'devin']),
         auto: z.boolean(),
         account: z.string().max(64).optional(),
       })
@@ -171,7 +171,7 @@ const ARGS: { [C in InvokeChannel]: z.ZodType<Parameters<InvokeContract[C]>> } =
     z
       .object({
         auto: z.boolean(),
-        harness: z.enum(['kovan', 'claude-code', 'codex']),
+        harness: z.enum(['kovan', 'claude-code', 'codex', 'antigravity', 'devin']),
         model: str.max(200),
         account: z.string().max(64).optional(),
       })
@@ -226,7 +226,7 @@ const ARGS: { [C in InvokeChannel]: z.ZodType<Parameters<InvokeContract[C]>> } =
       sessionId: z.string().uuid().optional(),
       workspaceId: z.string().uuid(),
       branch: str.max(200).nullable(),
-      harness: z.enum(['kovan', 'claude-code', 'codex']),
+      harness: z.enum(['kovan', 'claude-code', 'codex', 'antigravity', 'devin']),
     }),
   ]),
   'session:switchBranch': z.tuple([str.min(1).max(200)]),

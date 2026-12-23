@@ -1326,6 +1326,9 @@ export class SessionService {
     if (harness === 'claude-code' || model?.startsWith('claude-code'))
       return 'their Claude subscription';
     if (harness === 'codex' || model?.startsWith('codex')) return 'their OpenAI subscription';
+    if (harness === 'antigravity' || model?.startsWith('antigravity'))
+      return 'their Google account';
+    if (harness === 'devin' || model?.startsWith('devin')) return 'their Cognition plan';
     if (model?.startsWith('@')) return `their ${model.split('/')[0]} provider`;
     return 'their OpenRouter key';
   }
