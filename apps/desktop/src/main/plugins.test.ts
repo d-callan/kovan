@@ -73,7 +73,8 @@ function gitRepo(dir: string) {
         GIT_COMMITTER_EMAIL: 't@t',
       },
     });
-  g('init', '-q', '-b', 'main');
+  g('init', '-q');
+  g('symbolic-ref', 'HEAD', 'refs/heads/main');
   return {
     commit: (message: string) => {
       g('add', '-A');

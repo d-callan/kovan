@@ -118,7 +118,8 @@ let bob: Machine;
 beforeEach(async () => {
   snapshots.clear();
   dir = await mkdtemp(join(tmpdir(), 'kovan-session-sync-'));
-  await sh(dir, 'init', '-q', '--bare', '-b', 'main', join(dir, 'remote.git'));
+  await sh(dir, 'init', '-q', '--bare', join(dir, 'remote.git'));
+  await sh(join(dir, 'remote.git'), 'symbolic-ref', 'HEAD', 'refs/heads/main');
   const seed = join(dir, 'seed');
   await sh(dir, 'clone', '-q', join(dir, 'remote.git'), seed);
   await writeFile(join(seed, 'seats.ts'), 'export const seats = 10;\nexport const rows = 2;\n');

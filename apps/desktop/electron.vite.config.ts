@@ -52,39 +52,61 @@ function csp(): Plugin {
   };
 }
 
-export default defineConfig({
-  main: {
-    // What a release build is built for; both are empty in development.
-    define: {
-      __KOVAN_SERVER_URL__: JSON.stringify(process.env['KOVAN_BUILD_SERVER_URL'] ?? ''),
-      __KOVAN_UPDATE_PUBLIC_KEY__: JSON.stringify(process.env['KOVAN_UPDATE_PUBLIC_KEY'] ?? ''),
-    },
-    build: {
-      externalizeDeps: { exclude: bundled },
-      rollupOptions: {
-        input: {
-          index: resolve(import.meta.dirname, 'src/main/index.ts'),
-          // Background agents: agentd, started by the app as Node, outlives its windows.
-          agentd: resolve(import.meta.dirname, '../../packages/agentd/src/index.ts'),
-          // The MCP bridge Claude Code starts for agentd's runs.
-          'claude-mcp': resolve(import.meta.dirname, '../../packages/runner/src/claude/mcpRun.ts'),
+const workspaceSources = {
+  '@kovan/shared': resolve(import.meta.dirname, '../../packages/shared/src/index.ts'),
+  '@kovan/git-engine': resolve(import.meta.dirname, '../../packages/git-engine/src/index.ts'),
+  '@kovan/harness': resolve(import.meta.dirname, '../../packages/harness/src/index.ts'),
+  '@kovan/model-gateway': resolve(import.meta.dirname, '../../packages/model-gateway/src/index.ts'),
+  '@kovan/jevrouter': resolve(import.meta.dirname, '../../packages/jevrouter/src/index.ts'),
+  '@kovan/mcp-client': resolve(import.meta.dirname, '../../packages/mcp-client/src/index.ts'),
+  '@kovan/mcp-coordination': resolve(
+    import.meta.dirname,
+    '../../packages/mcp-coordination/src/index.ts',
+  ),
+  '@kovan/runner': resolve(import.meta.dirname, '../../packages/runner/src/index.ts'),
+};
+
+export default defineConfig(({ command }) => {
+  const workspace = command === 'serve' ? workspaceSources : {};
+  return {
+    main: {
+      resolve: { alias: workspace },
+      // What a release build is built for; both are empty in development.
+      define: {
+        __KOVAN_SERVER_URL__: JSON.stringify(process.env['KOVAN_BUILD_SERVER_URL'] ?? ''),
+        __KOVAN_UPDATE_PUBLIC_KEY__: JSON.stringify(process.env['KOVAN_UPDATE_PUBLIC_KEY'] ?? ''),
+      },
+      build: {
+        externalizeDeps: { exclude: bundled },
+        rollupOptions: {
+          input: {
+            index: resolve(import.meta.dirname, 'src/main/index.ts'),
+            // Background agents: agentd, started by the app as Node, outlives its windows.
+            agentd: resolve(import.meta.dirname, '../../packages/agentd/src/index.ts'),
+            // The MCP bridge Claude Code starts for agentd's runs.
+            'claude-mcp': resolve(
+              import.meta.dirname,
+              '../../packages/runner/src/claude/mcpRun.ts',
+            ),
+          },
         },
       },
     },
-  },
-  preload: {
-    build: {
-      externalizeDeps: false,
-      rollupOptions: {
-        // Sandboxed preloads must be CommonJS.
-        output: { format: 'cjs', entryFileNames: '[name].cjs' },
+    preload: {
+      resolve: { alias: workspace },
+      build: {
+        externalizeDeps: false,
+        rollupOptions: {
+          // Sandboxed preloads must be CommonJS.
+          output: { format: 'cjs', entryFileNames: '[name].cjs' },
+        },
       },
     },
-  },
-  renderer: {
-    resolve: {
-      alias: { '@renderer': resolve(import.meta.dirname, 'src/renderer/src') },
+    renderer: {
+      resolve: {
+        alias: { '@renderer': resolve(import.meta.dirname, 'src/renderer/src'), ...workspace },
+      },
+      plugins: [react(), csp()],
     },
-    plugins: [react(), csp()],
-  },
+  };
 });

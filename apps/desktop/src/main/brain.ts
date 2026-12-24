@@ -74,8 +74,9 @@ export interface BrainEvents {
 }
 
 /**
- * The desktop side of the Brain: the session token (kept in the OS keychain via safeStorage),
- * REST calls, the browser sign-in hand-off and the realtime socket. Everything fails open:
+ * The desktop side of the Brain: the session token (kept in the OS keychain via safeStorage,
+ * or in a user-only file for a localhost server in development), REST calls, the browser sign-in
+ * hand-off and the realtime socket. Everything fails open:
  * without the server the app keeps working locally and reconnects on its own.
  */
 export class BrainClient {
@@ -107,6 +108,7 @@ export class BrainClient {
     private readonly dataDir: string,
     private readonly events: BrainEvents,
     private readonly appVersion: string,
+    private readonly allowDevTokenFile = false,
   ) {}
 
   /** The app's language: the server answers (errors, texts) in it. */
@@ -152,6 +154,16 @@ export class BrainClient {
     return join(this.dataDir, 'session.bin');
   }
 
+  private get devTokenFile() {
+    return join(this.dataDir, 'session.dev-token');
+  }
+
+  private async devToken(): Promise<string | null> {
+    if (!this.allowDevTokenFile) return null;
+    const token = (await readFile(this.devTokenFile, 'utf8').catch(() => '')).trim();
+    return token.startsWith('kvn_') ? token : null;
+  }
+
   async init(): Promise<void> {
     const idFile = join(this.dataDir, 'machine-id');
     this.machineId = (await readFile(idFile, 'utf8').catch(() => '')).trim();
@@ -159,6 +171,7 @@ export class BrainClient {
       this.machineId = randomUUID();
       await writeFile(idFile, this.machineId);
     }
+    const devToken = await this.devToken();
     if (safeStorage.isEncryptionAvailable()) {
       const stored = await readFile(this.tokenFile).catch(() => null);
       if (stored) {
@@ -168,7 +181,12 @@ export class BrainClient {
           await rm(this.tokenFile, { force: true });
         }
       }
-    }
+      if (!this.token && devToken) {
+        this.token = devToken;
+        await writeFile(this.tokenFile, safeStorage.encryptString(devToken));
+        await rm(this.devTokenFile, { force: true });
+      }
+    } else if (devToken) this.token = devToken;
     if (this.token) {
       // Load the account without blocking start-up; offline is fine.
       void this.refreshUser().then(
@@ -192,11 +210,16 @@ export class BrainClient {
     this.managed = null;
     if (!token) {
       await rm(this.tokenFile, { force: true });
+      await rm(this.devTokenFile, { force: true });
       return;
     }
-    // Without OS encryption the token lives only in memory for this run.
-    if (safeStorage.isEncryptionAvailable())
+    if (safeStorage.isEncryptionAvailable()) {
       await writeFile(this.tokenFile, safeStorage.encryptString(token));
+      await rm(this.devTokenFile, { force: true });
+    } else if (this.allowDevTokenFile) {
+      await writeFile(this.devTokenFile, token, { mode: 0o600 });
+      console.warn(`OS keychain unavailable; development sign-in saved in ${this.devTokenFile}`);
+    }
   }
 
   private setUser(user: User | null): void {

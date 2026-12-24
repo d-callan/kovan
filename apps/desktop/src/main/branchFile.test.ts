@@ -17,7 +17,8 @@ const git = (cwd: string, ...args: string[]) =>
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'kovan-branch-'));
   const origin = join(dir, 'origin.git');
-  git(dir, 'init', '-q', '--bare', '-b', 'main', origin);
+  git(dir, 'init', '-q', '--bare', origin);
+  git(origin, 'symbolic-ref', 'HEAD', 'refs/heads/main');
   // A machine clones, works on the session branch and pushes it.
   const machine = join(dir, 'machine');
   git(dir, 'clone', '-q', origin, machine);

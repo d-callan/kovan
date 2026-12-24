@@ -4,7 +4,7 @@ import {
   BILLING_CONSENT_VERSION,
   MANAGED_MARKUP,
   ROLE_WORDS,
-} from '@kovan/shared';
+} from '../../packages/shared/src/index.js';
 import { defineConfig } from 'vite';
 import { sitePlugin } from './plugins/site';
 

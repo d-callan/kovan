@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@kovan/shared": ["../../packages/shared/src/index.ts"]
+    }
+  }
+}

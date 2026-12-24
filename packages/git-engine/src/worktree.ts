@@ -10,28 +10,41 @@ export interface WorktreeInfo {
   main: boolean;
 }
 
-/** Every worktree of the repository `root` belongs to, the main checkout first. */
-export async function listWorktrees(root: string): Promise<WorktreeInfo[]> {
-  const out = await git(root, ['worktree', 'list', '--porcelain', '-z']);
+function parseWorktreeList(out: string, nul: boolean): WorktreeInfo[] {
   const list: WorktreeInfo[] = [];
   let current: WorktreeInfo | null = null;
-  for (const entry of out.split('\0')) {
+  const finish = () => {
+    if (current) list.push(current);
+    current = null;
+  };
+  for (const entry of out.split(nul ? '\0' : '\n')) {
     if (entry === '') {
-      if (current) list.push(current);
-      current = null;
+      finish();
       continue;
     }
     const space = entry.indexOf(' ');
     const key = space === -1 ? entry : entry.slice(0, space);
     const value = space === -1 ? '' : entry.slice(space + 1);
     if (key === 'worktree') {
-      if (current) list.push(current);
+      finish();
       current = { path: value, head: null, branch: null, main: list.length === 0 };
     } else if (current && key === 'HEAD') current.head = /^0+$/.test(value) ? null : value;
     else if (current && key === 'branch') current.branch = value.replace(/^refs\/heads\//, '');
   }
-  if (current) list.push(current);
+  finish();
   return list;
+}
+
+/** Every worktree of the repository `root` belongs to, the main checkout first. */
+export async function listWorktrees(root: string): Promise<WorktreeInfo[]> {
+  try {
+    return parseWorktreeList(await git(root, ['worktree', 'list', '--porcelain', '-z']), true);
+  } catch (error) {
+    // `-z` arrived after older LTS gits people still have; their plain porcelain output uses
+    // newline-separated fields and blank lines between worktrees.
+    if (!(error instanceof GitError) || !/unknown switch [`']z'/.test(error.stderr)) throw error;
+    return parseWorktreeList(await git(root, ['worktree', 'list', '--porcelain']), false);
+  }
 }
 
 /** The main checkout of the repository `root` is in (itself, when it is the main checkout). */

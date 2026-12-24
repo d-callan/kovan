@@ -118,6 +118,9 @@ const bindings = new Bindings(app.getPath('userData'));
 // Release builds talk to the server they were built for; KOVAN_SERVER_URL points anywhere else
 // (a self-hosted server, or a local one in development).
 const serverUrl = process.env['KOVAN_SERVER_URL'] ?? (BUILT_SERVER_URL || 'http://localhost:4807');
+const localhostServer = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$)/.test(
+  serverUrl,
+);
 // Dev builds may take the key from the environment; packaged builds only use the keychain.
 const keys = new ProviderKeys(
   app.getPath('userData'),
@@ -199,6 +202,7 @@ const brain = new BrainClient(
     },
   },
   app.getVersion(),
+  isDev && localhostServer,
 );
 /** This computer's own agentd: swarms sent to it keep going after the app quits. */
 const background = new BackgroundAgents({

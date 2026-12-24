@@ -41,7 +41,8 @@ async function share(from: string, to: string, ref: string): Promise<string> {
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'kovan-sync-'));
   remote = join(dir, 'remote.git');
-  await sh(dir, 'init', '-q', '--bare', '-b', 'main', remote);
+  await sh(dir, 'init', '-q', '--bare', remote);
+  await sh(remote, 'symbolic-ref', 'HEAD', 'refs/heads/main');
   const seed = await clone('seed');
   await writeFile(join(seed, 'a.txt'), 'one\ntwo\nthree\nfour\nfive\n');
   await writeFile(join(seed, 'b.txt'), 'bee\n');

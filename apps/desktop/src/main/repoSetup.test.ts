@@ -15,7 +15,8 @@ const hook = {
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'kovan-setup-'));
-  await git(root, ['init', '-b', 'main']);
+  await git(root, ['init']);
+  await git(root, ['symbolic-ref', 'HEAD', 'refs/heads/main']);
   await git(root, ['config', 'user.email', 't@kovan.test']);
   await git(root, ['config', 'user.name', 'T']);
   // The team already has a CLAUDE.md in the repo; the person has their own Claude hook.

@@ -9,7 +9,8 @@ let repo: string;
 
 beforeEach(async () => {
   repo = await mkdtemp(join(tmpdir(), 'kovan-commit-'));
-  await git(repo, ['init', '-q', '-b', 'main']);
+  await git(repo, ['init', '-q']);
+  await git(repo, ['symbolic-ref', 'HEAD', 'refs/heads/main']);
   await git(repo, ['config', 'user.email', 't@kovan.dev']);
   await git(repo, ['config', 'user.name', 'Test']);
   await writeFile(join(repo, 'a.js'), 'export const a = 1;\n');

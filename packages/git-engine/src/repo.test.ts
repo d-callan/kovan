@@ -21,7 +21,8 @@ let root: string;
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'kovan-git-'));
-  await git(root, ['init', '-q', '-b', 'main']);
+  await git(root, ['init', '-q']);
+  await git(root, ['symbolic-ref', 'HEAD', 'refs/heads/main']);
   await git(root, ['config', 'user.email', 'test@kovan.dev']);
   await git(root, ['config', 'user.name', 'Kovan Test']);
   await git(root, ['config', 'commit.gpgsign', 'false']);

@@ -1,4 +1,4 @@
-import { lstat, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { git, GitError, gitBuffer } from './git.js';
@@ -203,14 +203,22 @@ async function mergeBlobs(
   baseOid: string,
   theirOid: string,
 ): Promise<Buffer | null> {
-  const mine = (await git(root, ['hash-object', '-w', '--', path])).trim();
+  const dir = await mkdtemp(join(tmpdir(), 'kovan-merge-'));
+  const mine = join(dir, 'mine');
+  const base = join(dir, 'base');
+  const theirs = join(dir, 'theirs');
   try {
-    const oid = (await git(root, ['merge-file', '--object-id', mine, baseOid, theirOid])).trim();
-    return await gitBuffer(root, ['cat-file', 'blob', oid]);
+    await writeFile(mine, await readFile(join(root, path)));
+    await writeFile(base, await gitBuffer(root, ['cat-file', 'blob', baseOid]));
+    await writeFile(theirs, await gitBuffer(root, ['cat-file', 'blob', theirOid]));
+    await git(root, ['merge-file', mine, base, theirs]);
+    return await readFile(mine);
   } catch (error) {
     // A positive exit code counts the conflicts; binary files can't be merged at all.
     if (error instanceof GitError) return null;
     throw error;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 }
 

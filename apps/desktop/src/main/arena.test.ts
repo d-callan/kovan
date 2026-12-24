@@ -13,7 +13,8 @@ const sh = (cwd: string, ...args: string[]) => git(cwd, args);
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'kovan-arena-'));
   repo = join(dir, 'repo');
-  await sh(dir, 'init', '-q', '-b', 'main', repo);
+  await sh(dir, 'init', '-q', repo);
+  await sh(repo, 'symbolic-ref', 'HEAD', 'refs/heads/main');
   await sh(repo, 'config', 'user.email', 't@kovan.test');
   await sh(repo, 'config', 'user.name', 'T');
   await writeFile(
