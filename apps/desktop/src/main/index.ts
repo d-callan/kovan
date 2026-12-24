@@ -31,9 +31,10 @@ import { SwarmRunner } from '@kovan/runner';
 import { KOVAN_APPEND_PROMPT } from './harnesses/claudeCode.js';
 import { codexMcpArgs, type McpServerSpec } from './harnesses/codex.js';
 import { detectAgents, searchFirst, userPath, type ExternalAgent } from './harnesses/detect.js';
+import { listHarnessModels } from './harnesses/models.js';
 import { registerIpc, sendMenuCommand } from './ipc.js';
 import { askForAttention, notifyNative } from './notifications.js';
-import { HARNESS_NAMES } from '../shared/agent.js';
+import { CLI_MODELS, HARNESS_NAMES, TERMINAL_SIGNIN } from '../shared/agent.js';
 import type { EventChannel, EventContract } from '../shared/api.js';
 import { AgentManager, ProviderKeys } from './agents.js';
 import { AgentAccounts, signedIn } from './agentAccounts.js';
@@ -806,6 +807,22 @@ void app.whenReady().then(async () => {
     github,
     issues,
     externalAgents,
+    agentCliModels: async (harness, account) => {
+      if (harness === 'claude-code' || harness === 'codex') return CLI_MODELS[harness];
+      const cli = (await externalAgents()).find((a) => a.id === harness && a.supported);
+      if (!cli?.path)
+        throw new Error(`${HARNESS_NAMES[harness]} is not installed on this machine.`);
+      const resolved =
+        account ?? (await agentAccounts.list()).find((a) => a.harness === harness)?.id;
+      if (!resolved)
+        throw new Error(
+          `Add a ${HARNESS_NAMES[harness]} account first, in Settings → Agents → Accounts.`,
+        );
+      const accountEnv = await agentAccounts.env(harness, resolved);
+      if (!Object.keys(accountEnv).length)
+        throw new Error(`That ${HARNESS_NAMES[harness]} account isn't on this machine any more.`);
+      return listHarnessModels(harness, cli.path, { PATH: await userPath(), ...accountEnv });
+    },
     agentLimits: () => agentLimits.list(),
     background,
     skills,
@@ -838,18 +855,14 @@ void app.whenReady().then(async () => {
       // This computer's own sign-in is the person's to manage, in their own terminal.
       if (as?.login && (await agentAccounts.list()).find((a) => a.id === account)?.home)
         throw new Error(
-          `This account is ${HARNESS_NAMES[agent]}'s own sign-in on this computer: sign in by running ${agent === 'codex' ? '`codex login`' : '`claude` and typing /login'} in your terminal.`,
+          `This account is ${HARNESS_NAMES[agent]}'s own sign-in on this computer: sign in from your terminal with ${TERMINAL_SIGNIN[agent]}.`,
         );
       // Signing an account in: the CLI's own sign-in, in that account's folder.
       if (as?.login)
         return {
           file: cli.path,
           args:
-            agent === 'codex'
-              ? ['login']
-              : agent === 'antigravity'
-                ? ['login']
-                : ['auth', 'login'],
+            agent === 'codex' ? ['login'] : agent === 'antigravity' ? ['login'] : ['auth', 'login'],
           env: { PATH: await userPath(), ...accountEnv },
         };
       const args =

@@ -12,11 +12,30 @@ const shim = join(shimDir, 'fake-acp');
 const fake = join(import.meta.dirname, 'test', 'fake-acp-agent.mjs');
 writeFileSync(
   shim,
-  `#!/bin/sh\nif [ "$1" = "acp" ]; then exec ${process.execPath} ${fake}; fi\necho "bad args" >&2; exit 1\n`,
+  `#!/bin/sh\nif [ "$1" = "acp" ]; then exec ${process.execPath} ${fake} "$@"; fi\necho "bad args" >&2; exit 1\n`,
 );
 chmodSync(shim, 0o755);
 
-type Approve = (tool: string, input: Record<string, unknown>, id: string | null) => Promise<boolean>;
+type Approve = (
+  tool: string,
+  input: Record<string, unknown>,
+  id: string | null,
+) => Promise<boolean>;
+
+async function modelLog(root: string): Promise<Record<string, unknown>[]> {
+  for (let i = 0; i < 50; i++) {
+    try {
+      return readFileSync(join(root, 'acp-model-log.jsonl'), 'utf8')
+        .trim()
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+    } catch {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+  }
+  return [];
+}
 
 function acpRunner(
   events: AgentEvent[],
@@ -119,6 +138,54 @@ describe('AcpRunner over the fake ACP agent', () => {
     expect(config.mcpServers.kovan.command).toBe('node');
     expect(config.mcpServers.kovan.transport).toBe('stdio');
     expect(events.at(-1)).toMatchObject({ type: 'turn_end', reason: 'done' });
+    acp.dispose();
+  });
+
+  it('maps a full agy model variant onto the model and thought-level config options', async () => {
+    const events: AgentEvent[] = [];
+    const root = join(tmpdir(), `kovan-acp-model-${Date.now()}`);
+    mkdirSync(root, { recursive: true });
+    const acp = acpRunner(events, [], AGY_SPEC, async () => true, root);
+    acp.configure({ model: 'gemini-4-hydrogen-xhigh' });
+    await acp.send('fix the tests');
+    expect(await modelLog(root)).toEqual([
+      { configId: 'model', value: 'gemini-4-hydrogen' },
+      { configId: 'thought_level', value: 'xhigh' },
+    ]);
+    acp.dispose();
+  });
+
+  it('recycles an idle devin process so a later model choice applies to the next turn', async () => {
+    const events: AgentEvent[] = [];
+    const root = join(tmpdir(), `kovan-acp-devin-restart-${Date.now()}`);
+    mkdirSync(root, { recursive: true });
+    mkdirSync(join(root, '.git', 'info'), { recursive: true });
+    const acp = acpRunner(events, [], DEVIN_SPEC, async () => true, root);
+    await acp.send('first turn');
+    acp.configure({ model: 'swe-2-1-high' });
+    await acp.send('second turn');
+    expect(JSON.parse(readFileSync(join(root, 'acp-launch-args.json'), 'utf8'))).toEqual([
+      'acp',
+      '--model',
+      'swe-2-1-high',
+    ]);
+    expect(events.filter((e) => e.type === 'turn_end').length).toBe(2);
+    acp.dispose();
+  });
+
+  it('passes a chosen devin model to the verified acp launch flag', async () => {
+    const events: AgentEvent[] = [];
+    const root = join(tmpdir(), `kovan-acp-devin-model-${Date.now()}`);
+    mkdirSync(root, { recursive: true });
+    mkdirSync(join(root, '.git', 'info'), { recursive: true });
+    const acp = acpRunner(events, [], DEVIN_SPEC, async () => true, root);
+    acp.configure({ model: 'swe-2-1-medium' });
+    await acp.send('fix the tests');
+    expect(JSON.parse(readFileSync(join(root, 'acp-launch-args.json'), 'utf8'))).toEqual([
+      'acp',
+      '--model',
+      'swe-2-1-medium',
+    ]);
     acp.dispose();
   });
 });

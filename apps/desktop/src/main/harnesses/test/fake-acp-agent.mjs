@@ -4,6 +4,8 @@
 // permission for (waiting on the client's answer), finishes the tool per the answer, then
 // resolves the prompt with usage. A prompt whose text contains "slow" hangs until cancelled, so
 // the cancel path can be tested.
+import { appendFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 const send = (o) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\n');
@@ -50,6 +52,43 @@ function runTurn() {
 
 let pendingPermission = null;
 let slowTimer = null;
+writeFileSync(join(process.cwd(), 'acp-launch-args.json'), JSON.stringify(process.argv.slice(2)));
+
+const configOptions = [
+  {
+    id: 'model',
+    name: 'Model',
+    category: 'model',
+    type: 'select',
+    currentValue: 'gemini-helium',
+    options: [
+      { value: 'gemini-helium', name: 'Gemini Helium' },
+      { value: 'gemini-4-hydrogen', name: 'Gemini Hydrogen' },
+    ],
+  },
+  {
+    id: 'thought_level',
+    name: 'Thinking Level',
+    category: 'thought_level',
+    type: 'select',
+    currentValue: 'high',
+    options: [
+      { value: 'low', name: 'Low' },
+      { value: 'medium', name: 'Medium' },
+      { value: 'high', name: 'High' },
+      { value: 'xhigh', name: 'Extra' },
+    ],
+  },
+];
+
+function logConfig(configId, value) {
+  const option = configOptions.find((o) => o.id === configId);
+  if (option) option.currentValue = value;
+  appendFileSync(
+    join(process.cwd(), 'acp-model-log.jsonl'),
+    JSON.stringify({ configId, value }) + '\n',
+  );
+}
 
 function finishTurn(approved) {
   update({
@@ -107,12 +146,41 @@ createInterface({ input: process.stdin }).on('line', (line) => {
             { id: 'plan', name: 'Plan' },
           ],
         },
+        models: {
+          currentModelId: 'gemini-helium-high',
+          availableModels: [
+            { modelId: 'gemini-helium-low', name: 'Gemini Helium (Low)' },
+            { modelId: 'gemini-helium-medium', name: 'Gemini Helium (Medium)' },
+            { modelId: 'gemini-helium-high', name: 'Gemini Helium (High)' },
+            { modelId: 'gemini-helium-xhigh', name: 'Gemini Helium (XHigh)' },
+            { modelId: 'gemini-4-hydrogen-low', name: 'Gemini Hydrogen (Low)' },
+            { modelId: 'gemini-4-hydrogen-medium', name: 'Gemini Hydrogen (Medium)' },
+            { modelId: 'gemini-4-hydrogen-high', name: 'Gemini Hydrogen (High)' },
+            { modelId: 'gemini-4-hydrogen-xhigh', name: 'Gemini Hydrogen (XHigh)' },
+          ],
+        },
+        configOptions,
       },
     });
   } else if (m.method === 'session/load' || m.method === 'session/resume') {
     session = m.params.sessionId;
     send({ id: m.id, result: { sessionId: session } });
   } else if (m.method === 'session/set_mode') {
+    send({ id: m.id, result: {} });
+  } else if (m.method === 'session/set_config_option') {
+    const configId = m.params.configId ?? m.params.id;
+    const valid = configOptions.some(
+      (o) => o.id === configId && o.options.some((v) => v.value === m.params.value),
+    );
+    if (valid) {
+      logConfig(configId, m.params.value);
+      send({ id: m.id, result: { configOptions } });
+    } else send({ id: m.id, error: { code: -32602, message: 'invalid config option' } });
+  } else if (m.method === 'session/set_model') {
+    appendFileSync(
+      join(process.cwd(), 'acp-model-log.jsonl'),
+      JSON.stringify({ modelId: m.params.modelId }) + '\n',
+    );
     send({ id: m.id, result: {} });
   } else if (m.method === 'session/prompt') {
     promptId = m.id;

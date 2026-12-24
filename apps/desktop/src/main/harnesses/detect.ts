@@ -19,7 +19,9 @@ export interface ExternalAgent {
  * check the platform bundle locations as fallbacks. Linux first, then macOS, then Windows.
  */
 const DEVIN_BUNDLE_PATHS: string[] = [
+  '/usr/share/devin-desktop/resources/app/extensions/windsurf/devin/bin/devin',
   '/opt/Devin/resources/app/extensions/windsurf/devin/bin/devin',
+  '/opt/devin-desktop/resources/app/extensions/windsurf/devin/bin/devin',
   '/Applications/Devin.app/Contents/Resources/app/extensions/windsurf/devin/bin/devin',
   ...(process.platform === 'win32' && process.env['LOCALAPPDATA']
     ? [

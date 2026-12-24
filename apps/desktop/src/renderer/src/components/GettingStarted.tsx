@@ -42,7 +42,7 @@ function SignInFirst({ what }: { what: string }) {
 const FIX: Record<ReadyFix, { label: string; section: SettingsSection } | null> = {
   provider: { label: 'Add a model key', section: 'providers' },
   billing: { label: 'Set up Kovan billing', section: 'billing' },
-  accounts: { label: 'Add a Claude Code or Codex account', section: 'agents' },
+  accounts: { label: 'Add an agent account', section: 'agents' },
   install: { label: 'See what to install', section: 'agents' },
   order: { label: 'Choose which agents to use', section: 'agents' },
   wait: null,
@@ -74,8 +74,8 @@ function AiStep() {
       <h3>Get an AI agent ready</h3>
       <p>
         Your agent needs a model to think with. Any one of these works: a key from a model provider
-        such as OpenRouter, Kovan billing (you pay what the model costs, plus 5%), or your own
-        Claude Code or Codex account.
+        such as OpenRouter, Kovan billing (you pay what the model costs, plus 5%), or an account for
+        a supported agent CLI such as Claude Code, Codex, Antigravity or Devin.
       </p>
       {readiness === null ? (
         <p className="muted">Checking…</p>
@@ -100,7 +100,7 @@ function AiStep() {
             )}
             {readiness.fix !== 'accounts' && (
               <button className="btn" onClick={() => go('agents')}>
-                Use Claude Code or Codex
+                Use an agent CLI
               </button>
             )}
           </div>

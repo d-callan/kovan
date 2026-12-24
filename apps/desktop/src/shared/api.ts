@@ -589,6 +589,11 @@ export interface InvokeContract {
   'background:set': (enabled: boolean) => BackgroundStatus;
   /** Agent CLIs found on this machine (Claude Code, Codex, …). */
   'agents:external': (refresh: boolean) => ExternalAgentInfo[];
+  /** A CLI's live model catalog as one of the person's accounts (`default` is added by the UI). */
+  'agents:cliModels': (
+    harness: ExternalHarness,
+    account: string | null,
+  ) => { id: string; label: string }[];
   /** The skills Kovan's agent sees in this window's workspace. */
   'skills:list': () => SkillListing;
   /** Opens the person's skills folder (made if missing). */
@@ -785,6 +790,7 @@ export const INVOKE_CHANNELS = [
   'background:status',
   'background:set',
   'agents:external',
+  'agents:cliModels',
   'skills:list',
   'skills:openFolder',
   'mcp:list',

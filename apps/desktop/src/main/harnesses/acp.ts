@@ -22,6 +22,8 @@ export interface AcpHarnessSpec {
   resumeMethod: 'resume' | 'load';
   /** agy advertises `session/close`; devin has none in this version — just kill. */
   closeOnExit: boolean;
+  /** Whether `acp --model <id>` is a verified launch flag (devin yes; agy uses session config). */
+  launchModelFlag: boolean;
 }
 
 export const AGY_SPEC: AcpHarnessSpec = {
@@ -29,6 +31,7 @@ export const AGY_SPEC: AcpHarnessSpec = {
   mcpInjection: 'session',
   resumeMethod: 'resume',
   closeOnExit: true,
+  launchModelFlag: false,
 };
 
 export const DEVIN_SPEC: AcpHarnessSpec = {
@@ -36,6 +39,7 @@ export const DEVIN_SPEC: AcpHarnessSpec = {
   mcpInjection: 'devin-config',
   resumeMethod: 'load',
   closeOnExit: false,
+  launchModelFlag: true,
 };
 
 /** Kovan's permission modes as ACP mode ids, identical for both harnesses after the spikes. */
@@ -93,6 +97,12 @@ export class AcpRunner implements ExternalRunner {
   /** Whether this session was freshly created (vs resumed): the first prompt gets the coordination prepend. */
   private fresh = true;
   private readonly modeOf: Record<PermissionMode, string>;
+  private legacyModels = new Set<string>();
+  private modelConfigId: string | null = null;
+  private modelValues: string[] = [];
+  private thoughtConfigId: string | null = null;
+  private thoughtValues: string[] = [];
+  private restartForModel = false;
 
   constructor(private options: AcpRunnerOptions) {
     this.modeOf = options.spec.label === 'devin' ? DEVIN_MODE_MAP : MODE_MAP;
@@ -103,6 +113,7 @@ export class AcpRunner implements ExternalRunner {
   }
 
   configure(patch: { model?: string; mode?: PermissionMode }): void {
+    const modelChanged = patch.model !== undefined && patch.model !== this.options.model;
     this.options = { ...this.options, ...patch };
     if (!this.conn || !this.session) return;
     if (patch.mode) {
@@ -110,16 +121,123 @@ export class AcpRunner implements ExternalRunner {
         .request('session/set_mode', { sessionId: this.session, modeId: this.modeOf[patch.mode] })
         .catch(() => undefined);
     }
-    // Model switching mid-session has no verified channel in either harness; the next process
-    // spawn picks it up. The picker is runtime-populated work tracked in the plan.
+    if (patch.model && modelChanged) {
+      if (this.options.spec.launchModelFlag) {
+        // devin's verified model control is a process launch flag. Keep the ACP session id,
+        // recycle the idle process, and resume that session under the new model on the next turn.
+        if (this.turnInFlight) this.restartForModel = true;
+        else this.recycleProcessForModel();
+      } else void this.applyModel(patch.model);
+    }
   }
 
   stop(): void {
     this.stopped = true;
-    if (this.conn && this.session)
-      this.conn.notify('session/cancel', { sessionId: this.session });
+    if (this.conn && this.session) this.conn.notify('session/cancel', { sessionId: this.session });
     const conn = this.conn;
     setTimeout(() => stopGroup(conn?.child ?? null), 2000).unref();
+  }
+
+  private recycleProcessForModel(): void {
+    if (!this.conn || !this.session) return;
+    this.options = { ...this.options, sessionId: this.session };
+    const conn = this.conn;
+    this.conn = null;
+    this.session = null;
+    stopGroup(conn.child);
+  }
+
+  private readModelSurface(reply: Json | null): void {
+    if (!reply) return;
+    const models = (reply['models'] ?? {}) as Json;
+    const available = (
+      Array.isArray(models['availableModels']) ? models['availableModels'] : []
+    ) as Json[];
+    this.legacyModels = new Set(
+      available
+        .map((m) => m['modelId'] ?? m['id'])
+        .filter((id): id is string => typeof id === 'string'),
+    );
+    const configOptions = (
+      Array.isArray(reply['configOptions']) ? reply['configOptions'] : []
+    ) as Json[];
+    const option = (category: string): Json | undefined =>
+      configOptions.find(
+        (o) =>
+          o['category'] === category ||
+          o['id'] === category ||
+          o['configId'] === category ||
+          (category === 'thought_level' && (o['id'] === 'thought' || o['configId'] === 'thought')),
+      );
+    const values = (config: Json | undefined): string[] => {
+      const raw = config?.['options'];
+      const entries = ((Array.isArray(raw) ? raw : []) as unknown[]).flatMap((entry) => {
+        const grouped = (entry as Json)['options'];
+        return Array.isArray(grouped) ? grouped : [entry];
+      });
+      return entries
+        .map((entry) =>
+          typeof entry === 'string' ? entry : ((entry as Json)['value'] ?? (entry as Json)['id']),
+        )
+        .filter((value): value is string => typeof value === 'string');
+    };
+    const model = option('model');
+    this.modelConfigId =
+      (typeof model?.['configId'] === 'string' && model['configId']) ||
+      (typeof model?.['id'] === 'string' && model['id']) ||
+      null;
+    this.modelValues = values(model);
+    const thought = option('thought_level');
+    this.thoughtConfigId =
+      (typeof thought?.['configId'] === 'string' && thought['configId']) ||
+      (typeof thought?.['id'] === 'string' && thought['id']) ||
+      null;
+    this.thoughtValues = values(thought);
+  }
+
+  private async setConfigOption(configId: string, value: string): Promise<void> {
+    const conn = this.conn;
+    const sessionId = this.session;
+    if (!conn || !sessionId) return;
+    try {
+      await conn.request('session/set_config_option', { sessionId, configId, value });
+    } catch {
+      // The first implementations used `id` in the option object; tolerate that dialect too.
+      await conn
+        .request('session/set_config_option', { sessionId, id: configId, value })
+        .catch(() => undefined);
+    }
+  }
+
+  /**
+   * Applies a picker id. ACP has two model surfaces: the legacy full-variant list
+   * (`session/set_model`) and config selects. agy exposes `gemini-helium-high` as model
+   * `gemini-helium` + thought level `high`; devin versions vary, and the verified launch-time
+   * `--model` flag remains the fallback for a fresh process.
+   */
+  private async applyModel(model: string): Promise<void> {
+    const conn = this.conn;
+    const sessionId = this.session;
+    if (!conn || !sessionId || !model || model === 'default') return;
+    const direct = this.modelValues.includes(model) ? model : null;
+    const split = direct
+      ? null
+      : [...this.modelValues]
+          .sort((a, b) => b.length - a.length)
+          .map((base) => ({
+            base,
+            thought: model.startsWith(`${base}-`) ? model.slice(base.length + 1) : '',
+          }))
+          .find((x) => x.thought && this.thoughtValues.includes(x.thought));
+    if (this.modelConfigId && (direct || split)) {
+      const base = direct ?? split!.base;
+      await this.setConfigOption(this.modelConfigId, base);
+      if (split && this.thoughtConfigId && this.thoughtValues.includes(split.thought))
+        await this.setConfigOption(this.thoughtConfigId, split.thought);
+      return;
+    }
+    if (this.legacyModels.has(model))
+      await conn.request('session/set_model', { sessionId, modelId: model }).catch(() => undefined);
   }
 
   /** Devin's verified MCP workaround: the bridge registered in the lane root's local config. */
@@ -158,7 +276,9 @@ export class AcpRunner implements ExternalRunner {
     const o = this.options;
     if (this.conn) return;
     if (o.spec.mcpInjection === 'devin-config') await this.writeDevinMcpConfig();
-    const conn = new AcpConnection(o.binary, ['acp'], {
+    const args = ['acp'];
+    if (o.spec.launchModelFlag && o.model && o.model !== 'default') args.push('--model', o.model);
+    const conn = new AcpConnection(o.binary, args, {
       cwd: o.root,
       pathEnv: o.pathEnv,
       name: o.spec.label,
@@ -209,6 +329,7 @@ export class AcpRunner implements ExternalRunner {
         .catch(() => null);
       if (resumed && typeof resumed['sessionId'] === 'string') {
         sessionId = resumed['sessionId'];
+        this.readModelSurface(resumed);
         this.fresh = false;
       }
     }
@@ -229,13 +350,18 @@ export class AcpRunner implements ExternalRunner {
       if (typeof created['sessionId'] !== 'string')
         throw new Error(`${o.spec.label} opened no session`);
       sessionId = created['sessionId'];
+      this.readModelSurface(created);
       this.fresh = true;
     }
     this.session = sessionId;
-    if (sessionId !== o.sessionId) o.onSession(sessionId!);
+    if (sessionId !== o.sessionId) {
+      this.options = { ...this.options, sessionId };
+      o.onSession(sessionId!);
+    }
     await conn
       .request('session/set_mode', { sessionId, modeId: this.modeOf[o.mode] })
       .catch(() => undefined);
+    await this.applyModel(o.model);
   }
 
   /**
@@ -314,6 +440,10 @@ export class AcpRunner implements ExternalRunner {
     } finally {
       this.turnInFlight = false;
       if (this.translator === translator) this.translator = null;
+      if (this.restartForModel) {
+        this.restartForModel = false;
+        this.recycleProcessForModel();
+      }
     }
     if (this.stopped || stopReason === 'cancelled') translator.finish('stopped');
     else if (failure) translator.finish('error', failure);

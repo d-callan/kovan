@@ -27,8 +27,9 @@ import {
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { riskOf } from '@kovan/shared';
 import {
-  CLAUDE_MODELS,
-  CODEX_MODELS,
+  ACCOUNT_PROVIDER,
+  CLI_MODELS,
+  EXTERNAL_HARNESSES,
   foldEvents,
   HARNESS_NAMES,
   JEV_MODEL_ID,
@@ -219,9 +220,9 @@ function ProviderSetup({ billing }: { billing: boolean }) {
         <button className="start-card" onClick={() => openFix('accounts')}>
           <Bot size={20} />
           <span className="start-card-text">
-            <span className="start-card-title">My Claude Code or Codex</span>
+            <span className="start-card-title">My agent CLI</span>
             <span className="start-card-desc">
-              Uses the subscription you already pay for. Nothing extra to pay.
+              Use Claude Code, Codex, Antigravity or Devin with the account you already have.
             </span>
           </span>
         </button>
@@ -1040,8 +1041,7 @@ const NO_LIMIT: AgentLimit = {
 };
 
 function payer(harness: Harness, modelId: string, managed: boolean): string {
-  if (harness === 'claude-code') return 'your Claude account';
-  if (harness === 'codex') return 'your OpenAI account';
+  if (harness !== 'kovan') return `your ${ACCOUNT_PROVIDER[harness]} account`;
   const custom = parseCustomModelId(modelId);
   if (custom) return `your @${custom.provider} provider`;
   return managed ? 'you · Kovan managed (cost + 5%)' : 'your OpenRouter key';
@@ -1158,6 +1158,51 @@ export function Composer() {
   // Auto: JevRouter picks the agent from the first prompt, then the conversation keeps it.
   const autoOn = conversation ? conversation.auto === true : settings.agentAuto;
   const autoPending = autoOn && !conversation?.events.some((e) => e.type === 'auto');
+  // ACP agents know their current catalog; ask the CLI rather than freezing it into Kovan.
+  const catalogAccount =
+    harness === 'kovan'
+      ? null
+      : (account ?? accounts.find((a) => a.harness === harness)?.id ?? null);
+  const catalogKey = `${harness}:${catalogAccount ?? ''}`;
+  const [cliCatalog, setCliCatalog] = useState<Record<string, { id: string; label: string }[]>>({});
+  const [cliCatalogErrors, setCliCatalogErrors] = useState<Record<string, boolean>>({});
+  const [catalogRetry, setCatalogRetry] = useState(0);
+  useEffect(() => {
+    if (!isExternal || readiness?.ready === false || cliCatalog[catalogKey]) return;
+    let off = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    void api
+      .invoke('agents:cliModels', harness, catalogAccount)
+      .then((list) => {
+        if (off) return;
+        setCliCatalog((x) => ({ ...x, [catalogKey]: list }));
+        setCliCatalogErrors((x) => ({ ...x, [catalogKey]: false }));
+      })
+      .catch(() => {
+        if (off) return;
+        setCliCatalogErrors((x) => ({ ...x, [catalogKey]: true }));
+        // Signing in happens in another terminal or browser tab; try again shortly rather than
+        // making the person restart the app for the catalog to appear.
+        timer = setTimeout(() => !off && setCatalogRetry((n) => n + 1), 10_000);
+      });
+    return () => {
+      off = true;
+      clearTimeout(timer);
+    };
+  }, [isExternal, harness, catalogAccount, catalogKey, readiness?.ready, cliCatalog, catalogRetry]);
+  const harnessModels = useMemo(() => {
+    if (!isExternal) return [];
+    const out: { id: string; label: string }[] = [];
+    const seen = new Set<string>();
+    const known = [...CLI_MODELS[harness], ...(cliCatalog[catalogKey] ?? [])];
+    if (!known.some((model) => model.id === modelId)) known.push({ id: modelId, label: modelId });
+    for (const model of known) {
+      if (seen.has(model.id)) continue;
+      seen.add(model.id);
+      out.push(model);
+    }
+    return out;
+  }, [isExternal, harness, cliCatalog, catalogKey, modelId]);
   // Kovan's agent bills managed usage when that's the choice (or there's no own key).
   const managedNow = useStore(
     (st) =>
@@ -1428,7 +1473,7 @@ export function Composer() {
                 ? 'Into this turn · '
                 : ''}
         {autoPending
-          ? 'Auto picks Claude Code, Codex or Kovan'
+          ? 'Auto picks a ready agent'
           : `${HARNESS_NAMES[harness]} · ${modelName} · ${payer(harness, modelId, managedNow)}`}
       </div>
       <div className="composer-bar">
@@ -1489,7 +1534,7 @@ export function Composer() {
                 </span>
                 {autoOn && <Check size={13} />}
               </button>
-              {(['kovan', 'claude-code', 'codex'] as Harness[]).map((h) => {
+              {(['kovan', ...EXTERNAL_HARNESSES] as Harness[]).map((h) => {
                 const cli = h === 'kovan' ? null : externalAgents.find((x) => x.id === h);
                 const usageOf = (key: string) => {
                   const l = limitNow(
@@ -1524,8 +1569,8 @@ export function Composer() {
                   );
                 }
                 const mine = accounts.filter((a) => a.harness === h);
-                // Claude Code and Codex run only as an account added in Settings, never as the
-                // sign-in the CLI already has on this computer.
+                // External CLIs run only as an account added in Settings, never as the
+                // sign-in the CLI already has on this computer unless that sign-in was added.
                 if (mine.length === 0)
                   return (
                     <button
@@ -1573,7 +1618,7 @@ export function Composer() {
                         <span className="menu-hint">
                           {usageOf(`${h}#${a.id}`) ??
                             (cli?.supported
-                              ? `Your ${h === 'codex' ? 'OpenAI' : 'Claude'} account · coordinated over MCP`
+                              ? `Your ${ACCOUNT_PROVIDER[h]} account · coordinated by Kovan`
                               : (cli?.reason ?? 'Checking…'))}
                         </span>
                       </span>
@@ -1692,14 +1737,17 @@ export function Composer() {
           <select
             className="effort-select mono"
             value={modelId}
-            title={`${HARNESS_NAMES[harness]} model`}
+            title={`${HARNESS_NAMES[harness]} model${cliCatalogErrors[catalogKey] ? ' — catalog unavailable; check that the CLI is signed in' : ''}`}
             onChange={(e) => void configureConversation({ model: e.target.value })}
           >
-            {(harness === 'codex' ? CODEX_MODELS : CLAUDE_MODELS).map((m) => (
+            {harnessModels.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.label}
               </option>
             ))}
+            {cliCatalogErrors[catalogKey] && (
+              <option disabled>Could not load the CLI's catalog — check its sign-in</option>
+            )}
           </select>
         ) : (
           <div className="popover-anchor model-anchor">

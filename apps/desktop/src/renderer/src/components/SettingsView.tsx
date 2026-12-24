@@ -83,10 +83,12 @@ import {
   saveOpenRouterKey,
 } from '../services/agent';
 import {
-  CLAUDE_MODELS,
-  CODEX_MODELS,
+  ACCOUNT_PROVIDER,
+  CLI_MODELS,
   defaultOption,
+  EXTERNAL_HARNESSES,
   HARNESS_NAMES,
+  TERMINAL_SIGNIN,
   JEV_MODEL_ID,
   optionLabel,
   parseCustomModelId,
@@ -166,7 +168,7 @@ const SECTIONS: {
     icon: Bot,
     group: 'AI and agents',
     about:
-      "Start here: which AI agents work for you (Kovan's own, Claude Code, Codex), in what order, and what they may do.",
+      "Start here: which AI agents work for you (Kovan's own or a supported agent CLI), in what order, and what they may do.",
   },
   {
     id: 'providers',
@@ -1110,7 +1112,7 @@ function Billing() {
         <Group title="Pay for models through Kovan">
           <p className="setting-desc billing-intro">
             This Kovan server doesn't sell model usage, so there's nothing to pay here. Your agents
-            run on your own model key or your Claude Code and Codex accounts.
+            run on your own model key or an agent CLI account.
           </p>
           <div className="billing-actions">
             <button
@@ -2714,6 +2716,20 @@ function useAccountStatus(harness: ExternalHarness, account: string) {
   return status;
 }
 
+const SIGNIN_FLOW: Record<ExternalHarness, string> = {
+  'claude-code': 'type /login if it does not ask',
+  codex: 'it opens your browser',
+  antigravity: 'it opens your browser',
+  devin: 'it opens your browser',
+};
+
+const DEFAULT_MODEL_CHOICE: Record<ExternalHarness, string> = {
+  'claude-code': 'Auto pick by how hard the task is',
+  codex: 'Codex decide',
+  antigravity: 'Antigravity use its current model',
+  devin: 'Devin use its current model',
+};
+
 /** One added account: its sign-in, its usage, and a way to sign in only while it is signed out. */
 function AccountRow({ account: a, installed }: { account: AgentAccount; installed: boolean }) {
   const status = useAccountStatus(a.harness, a.id);
@@ -2749,8 +2765,7 @@ function AccountRow({ account: a, installed }: { account: AgentAccount; installe
       </div>
       {signedOut && a.home && (
         <span className="setting-desc">
-          Sign in from your terminal:{' '}
-          {a.harness === 'codex' ? 'codex login' : 'claude, then /login'}
+          Sign in from your terminal: {TERMINAL_SIGNIN[a.harness]}
         </span>
       )}
       {signedOut && !a.home && (
@@ -2773,7 +2788,7 @@ function AccountRow({ account: a, installed }: { account: AgentAccount; installe
 }
 
 /**
- * More than one Claude or OpenAI account: each signs in once, in its own folder, and can be
+ * More than one account for an agent CLI: each signs in once, in its own folder, and can be
  * ranked in the order on its own (when one runs out, the next takes over).
  */
 function AccountsGroup() {
@@ -2786,33 +2801,33 @@ function AccountsGroup() {
   return (
     <Group title="Accounts">
       <p className="setting-desc" style={{ margin: '0 0 8px' }}>
-        Kovan runs Claude Code and Codex as the accounts listed here. Use this computer's own
-        sign-in to work as you do in your terminal (your settings, MCP servers and instructions come
-        along), or add separate accounts that sign in here and keep their sign-in apart; with
-        several, rank them in your order below, and when one reaches its limit the conversation goes
-        on with the next.
+        Kovan runs supported agent CLIs as the accounts listed here. Use this computer's own sign-in
+        to work as you do in your terminal (your settings, MCP servers and instructions come along),
+        or add separate accounts that sign in here and keep their sign-in apart; with several, rank
+        them in your order below, and when one reaches its limit the conversation goes on with the
+        next.
       </p>
-      {(['claude-code', 'codex'] as ExternalHarness[])
-        .filter((h) => installed(h) && !accounts.some((a) => a.harness === h && a.home))
-        .map((h) => (
-          <Row
-            key={`home-${h}`}
-            title={`Use this computer's ${HARNESS_NAMES[h]}`}
-            desc={`The sign-in ${HARNESS_NAMES[h]} already has here, with your own settings. Kovan doesn't change them.`}
+      {EXTERNAL_HARNESSES.filter(
+        (h) => installed(h) && !accounts.some((a) => a.harness === h && a.home),
+      ).map((h) => (
+        <Row
+          key={`home-${h}`}
+          title={`Use this computer's ${HARNESS_NAMES[h]}`}
+          desc={`The sign-in ${HARNESS_NAMES[h]} already has here, with your own settings. Kovan doesn't change them.`}
+        >
+          <button
+            className="btn btn-sm btn-primary"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              void addAgentAccount(h, 'This computer', true).then(() => setBusy(false));
+            }}
           >
-            <button
-              className="btn btn-sm btn-primary"
-              disabled={busy}
-              onClick={() => {
-                setBusy(true);
-                void addAgentAccount(h, 'This computer', true).then(() => setBusy(false));
-              }}
-            >
-              <Plus size={13} /> Use it
-            </button>
-          </Row>
-        ))}
-      {(['claude-code', 'codex'] as ExternalHarness[]).map((h) => (
+            <Plus size={13} /> Use it
+          </button>
+        </Row>
+      ))}
+      {EXTERNAL_HARNESSES.map((h) => (
         <Fragment key={h}>
           {accounts
             .filter((a) => a.harness === h)
@@ -2823,15 +2838,18 @@ function AccountsGroup() {
       ))}
       <Row
         title="Add a separate account"
-        desc={`For another ${harness === 'codex' ? 'OpenAI' : 'Claude'} account (say, Work and Personal). A terminal opens with ${HARNESS_NAMES[harness]}'s own sign-in; finish it there (${harness === 'codex' ? 'it opens your browser' : 'type /login if it does not ask'}).`}
+        desc={`For another ${ACCOUNT_PROVIDER[harness]} account (say, Work and Personal). A terminal opens with ${HARNESS_NAMES[harness]}'s own sign-in; finish it there (${SIGNIN_FLOW[harness]}).`}
       >
         <select
           className="select"
           value={harness}
           onChange={(e) => setHarnessDraft(e.target.value as ExternalHarness)}
         >
-          <option value="claude-code">Claude Code</option>
-          <option value="codex">Codex</option>
+          {EXTERNAL_HARNESSES.map((h) => (
+            <option key={h} value={h}>
+              {HARNESS_NAMES[h]}
+            </option>
+          ))}
         </select>
         <input
           className="input"
@@ -2905,8 +2923,7 @@ function OrderGroup() {
       : null;
   };
   const hint = (o: AgentOption): string => {
-    if (o.harness === 'claude-code') return 'Your Claude account';
-    if (o.harness === 'codex') return 'Your OpenAI account';
+    if (o.harness !== 'kovan') return `Your ${ACCOUNT_PROVIDER[o.harness]} account`;
     if (o.model === JEV_MODEL_ID) return 'Pay-per-use · JevRouter picks the model';
     return `Pay-per-use · ${parseCustomModelId(o.model) ? (modelOf(o.model)?.provider ?? 'your provider') : 'OpenRouter'}`;
   };
@@ -2973,7 +2990,7 @@ function OrderGroup() {
         desc={
           draft.harness === 'kovan'
             ? 'Any model from the catalog, including your custom providers (Model keys & spend).'
-            : `A model of ${HARNESS_NAMES[draft.harness]}; Default lets ${draft.harness === 'claude-code' ? 'Auto pick by how hard the task is' : 'Codex decide'}.`
+            : `A model of ${HARNESS_NAMES[draft.harness]}; Default lets ${DEFAULT_MODEL_CHOICE[draft.harness]}.`
         }
       >
         <select
@@ -2981,7 +2998,7 @@ function OrderGroup() {
           value={draft.harness}
           onChange={(e) => setDraft(defaultOption(e.target.value as Harness))}
         >
-          {(['claude-code', 'codex', 'kovan'] as Harness[]).map((h) => (
+          {([...EXTERNAL_HARNESSES, 'kovan'] as Harness[]).map((h) => (
             <option key={h} value={h}>
               {HARNESS_NAMES[h]}
             </option>
@@ -3014,7 +3031,7 @@ function OrderGroup() {
               value={draft.model}
               onChange={(e) => setDraft({ ...draft, model: e.target.value })}
             >
-              {(draft.harness === 'claude-code' ? CLAUDE_MODELS : CODEX_MODELS).map((m) => (
+              {CLI_MODELS[draft.harness].map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.label}
                 </option>
@@ -3095,7 +3112,7 @@ function OrderGroup() {
       </Row>
       <Row
         title="Ask before pay-per-use"
-        desc="Once per conversation, before a switch moves it from a subscription (Claude Code, Codex) to Kovan's pay-per-use models."
+        desc="Once per conversation, before a switch moves it from an agent CLI subscription to Kovan's pay-per-use models."
       >
         <OnOff
           value={s.agentFailoverAskPaid}
@@ -3135,10 +3152,10 @@ function AgentsSection() {
         <>
           <Group title="Agents on this machine">
             <p className="setting-desc" style={{ margin: '0 0 8px' }}>
-              Kovan has an agent of its own, and can also run Claude Code and Codex if they're
-              installed here. Below: which are ready, the accounts they use, and the order Auto
-              tries them in. When an agent wants to do something you asked to approve, it asks in
-              the chat.
+              Kovan has an agent of its own, and can also run supported agent CLIs such as Claude
+              Code, Codex, Antigravity and Devin if they're installed here. Below: which are ready,
+              the accounts they use, and the order Auto tries them in. When an agent wants to do
+              something you asked to approve, it asks in the chat.
             </p>
             <div className="setting">
               <div className="setting-text">

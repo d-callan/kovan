@@ -308,6 +308,10 @@ const ARGS: { [C in InvokeChannel]: z.ZodType<Parameters<InvokeContract[C]>> } =
   'plugins:chooseFolder': z.tuple([]),
   'mcp:trust': z.tuple([z.string().regex(/^[0-9a-f]{32}$/), z.enum(['always', 'deny']).nullable()]),
   'agents:limits': z.tuple([]),
+  'agents:cliModels': z.tuple([
+    z.enum(['claude-code', 'codex', 'antigravity', 'devin']),
+    str.max(64).nullable(),
+  ]),
   'providers:setOpenRouterKey': z.tuple([str.min(10).max(300).nullable()]),
   'providers:custom:list': z.tuple([]),
   'providers:custom:save': z.tuple([
@@ -353,6 +357,11 @@ export interface IpcDeps {
   github: GithubClient;
   issues: Pick<IssueTool, 'draft' | 'similarIn' | 'file'>;
   externalAgents: (refresh: boolean) => Promise<ExternalAgentInfo[]>;
+  /** The live model catalog of an external CLI as one account. */
+  agentCliModels: (
+    harness: ExternalHarness,
+    account: string | null,
+  ) => Promise<{ id: string; label: string }[]>;
   agentLimits: () => Promise<AgentLimit[]>;
   background: BackgroundAgents;
   skills: SkillLibrary;
@@ -854,6 +863,7 @@ export function registerIpc(deps: IpcDeps): void {
     enabled ? deps.background.enable() : deps.background.disable(),
   );
   handle('agents:external', (_ctx, refresh) => deps.externalAgents(refresh));
+  handle('agents:cliModels', (_ctx, harness, account) => deps.agentCliModels(harness, account));
   handle('skills:list', (ctx) => deps.skills.listing(ctx.workspace?.root ?? null));
   const mcpRoot = (ctx: { workspace?: { root: string } | null }) => ctx.workspace?.root ?? null;
   handle('mcp:list', (ctx) => deps.mcp.listing(mcpRoot(ctx)));

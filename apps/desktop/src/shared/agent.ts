@@ -74,12 +74,31 @@ export type Harness = 'kovan' | 'claude-code' | 'codex' | 'antigravity' | 'devin
 /** The agent CLIs Kovan can run, in chat and in the terminal. */
 export type ExternalHarness = Exclude<Harness, 'kovan'>;
 
+/** Every external harness Kovan can run, in the order they are offered in Settings. */
+export const EXTERNAL_HARNESSES = ['claude-code', 'codex', 'antigravity', 'devin'] as const;
+
+/** What the backing account is called for each external CLI. */
+export const ACCOUNT_PROVIDER: Record<ExternalHarness, string> = {
+  'claude-code': 'Claude',
+  codex: 'OpenAI',
+  antigravity: 'Antigravity',
+  devin: 'Devin',
+};
+
 export const HARNESS_NAMES: Record<Harness, string> = {
   kovan: 'Kovan',
   antigravity: 'Antigravity',
   'claude-code': 'Claude Code',
   codex: 'Codex',
   devin: 'Devin',
+};
+
+/** How the person signs in to this computer's own CLI account from a terminal. */
+export const TERMINAL_SIGNIN: Record<ExternalHarness, string> = {
+  'claude-code': 'claude, then /login',
+  codex: 'codex login',
+  antigravity: 'agy login',
+  devin: 'devin auth login',
 };
 
 /** One step of the person's order: an agent and the model it starts with. */
@@ -141,9 +160,9 @@ export const CODEX_MODELS: { id: string; label: string }[] = [
 ];
 
 /**
- * Antigravity and Devin both deliver their live model catalog over ACP at runtime (agy's in
- * `session/new`, devin's in a post-auth config update), so the static list is only a seed for
- * before the first session connects. Never add entries here; the picker is runtime-populated.
+ * Antigravity and Devin model catalogs are dynamic and account-specific. Kovan queries the CLI
+ * for the selected account and merges that live list into the picker; this is only the fallback
+ * seed before the query finishes (or when the CLI is signed out). Never add entries here.
  */
 export const ACP_MODELS: { id: string; label: string }[] = [{ id: 'default', label: 'Default' }];
 
@@ -487,7 +506,7 @@ export function compactEvents(events: ConversationEvent[]): ConversationEvent[] 
 export const JEV_MODEL_ID = 'kovan/jevrouter';
 
 /** The models offered for an agent's CLI; Kovan's own come from the catalog. */
-const CLI_MODELS: Record<ExternalHarness, { id: string; label: string }[]> = {
+export const CLI_MODELS: Record<ExternalHarness, { id: string; label: string }[]> = {
   'claude-code': CLAUDE_MODELS,
   codex: CODEX_MODELS,
   antigravity: ACP_MODELS,
