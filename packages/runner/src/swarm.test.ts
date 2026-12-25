@@ -145,7 +145,14 @@ function fakeBrain(
           participants: [
             { userId: ME.id, name: 'alice', kind: 'human' },
             // An AI teammate this machine runs, for direct tasks.
-            { userId: TERN, name: 'Tern', kind: 'agent', hostId: ME.id },
+            {
+              userId: TERN,
+              name: 'Tern',
+              kind: 'agent',
+              hostId: ME.id,
+              harness: 'devin',
+              model: 'devin-default',
+            },
           ],
         },
       } as T;
@@ -443,6 +450,7 @@ function setup(
   const answers: { agent: string; prompt: string; tools: string[] }[] = [];
   const steers: { agent: string; text: string }[] = [];
   const runs: DetachedRun[] = [];
+  const preferences: ({ harness: string; model: string } | null | undefined)[] = [];
   const live = new Map<string, () => void>();
   const subs = new Map<string, { input: StartSubagent; attempt: number }>();
   const settleLater = (id: string, resolve: (o: SubagentOutcome) => void) => {
@@ -609,7 +617,15 @@ function setup(
     },
     checkoutOf: async () => '/repo',
     ...(options.execution !== undefined
-      ? { execution: async () => options.execution ?? null }
+      ? {
+          execution: async (
+            _agent: unknown,
+            preference?: { harness: string; model: string } | null,
+          ) => {
+            preferences.push(preference);
+            return options.execution ?? null;
+          },
+        }
       : {}),
     notify: (title, body) => notices.push(`${title}: ${body}`),
     approvalPollMs: 20,
@@ -697,6 +713,7 @@ function setup(
     answers,
     steers,
     runs,
+    preferences,
     maxSeen: () => maxSeen,
   };
 }
@@ -1719,6 +1736,7 @@ describe('Swarm chat', () => {
       model: 'devin-default',
       effort: null,
     });
+    expect(t.preferences).toEqual([{ harness: 'devin', model: 'devin-default' }]);
     expect(t.brain.executions).toEqual([
       {
         path: `/api/sessions/session-1/agents/${TERN}/execution`,

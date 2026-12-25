@@ -15,7 +15,7 @@ import { openSessionCheckout } from './sessions';
 import { t } from '../i18n';
 import { agentRoleById, suggestRoleIds, TEAMMATE_NAMES } from '@kovan/shared';
 import { roleInstructions } from './roleInstructions';
-import { JEV_MODEL_ID, parseCustomModelId } from '../../../shared/agent';
+import { JEV_MODEL_ID, parseCustomModelId, type AgentOption } from '../../../shared/agent';
 
 function request<T>(method: HttpMethod, path: string, body?: unknown): Promise<T> {
   return (
@@ -203,9 +203,13 @@ export async function retireAiAgent(agent: AiAgent): Promise<void> {
 }
 
 /** Adds an AI participant to a session. Work starts only when someone mentions or delegates to it. */
-export async function addAiToSession(session: Session, agentId: string): Promise<void> {
+export async function addAiToSession(
+  session: Session,
+  agentId: string,
+  execution?: AgentOption | null,
+): Promise<void> {
   try {
-    const execution = getState().settings.agentOrder[0];
+    execution ??= getState().settings.agentOrder[0] ?? null;
     const { session: updated } = await request<{ session: Session }>(
       'POST',
       `/api/sessions/${session.id}/agents`,

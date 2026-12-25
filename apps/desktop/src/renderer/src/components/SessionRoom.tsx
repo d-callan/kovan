@@ -1084,7 +1084,16 @@ const NO_AGENTS: never[] = [];
 /** Adds an AI participant to the session roster; it does not start work until asked. */
 function AddAiTeammate({ session }: { session: Session }) {
   const agents = useStore((s) => s.aiAgents[session.workspaceId]) ?? NO_AGENTS;
-  const execution = useStore((s) => s.settings.agentOrder[0]);
+  const order = useStore((s) => s.settings.agentOrder);
+  const accounts = useStore((s) => s.agentAccounts);
+  const [executionIndex, setExecutionIndex] = useState(0);
+  const execution = order[executionIndex] ?? order[0];
+  const accountName = (step: (typeof order)[number]) =>
+    step.account
+      ? (accounts.find((a) => a.id === step.account)?.name ?? 'removed account')
+      : step.harness !== 'kovan'
+        ? accounts.find((a) => a.harness === step.harness)?.name
+        : undefined;
   const free = agents.filter(
     (a) => !session.participants.some((p) => p.userId === a.id && p.mode === 'join'),
   );
@@ -1095,7 +1104,9 @@ function AddAiTeammate({ session }: { session: Session }) {
       <select
         className="select"
         value=""
-        onChange={(e) => e.target.value && void addAiToSession(session, e.target.value)}
+        onChange={(e) =>
+          e.target.value && void addAiToSession(session, e.target.value, execution ?? null)
+        }
       >
         <option value="">Add an AI participant…</option>
         {free.map((a) => (
@@ -1104,9 +1115,23 @@ function AddAiTeammate({ session }: { session: Session }) {
           </option>
         ))}
       </select>
+      {order.length > 0 && (
+        <select
+          className="select"
+          title="Execution on this machine"
+          value={executionIndex}
+          onChange={(e) => setExecutionIndex(Number(e.target.value))}
+        >
+          {order.map((step, i) => (
+            <option key={`${i}:${step.harness}:${step.model}:${step.account ?? ''}`} value={i}>
+              {optionLabel(step, undefined, accountName(step))}
+            </option>
+          ))}
+        </select>
+      )}
       <span className="small muted">
         {execution
-          ? `Runs with ${optionLabel(execution)} on your machine when delegated.`
+          ? `Runs with ${optionLabel(execution, undefined, accountName(execution))} on your machine when delegated.`
           : 'No runnable agent is configured here; it can join, but delegation needs Settings → Agents.'}{' '}
         Adding does not start work.
       </span>

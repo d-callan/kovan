@@ -63,10 +63,14 @@ export interface SwarmDeps {
   /** A turn of Kovan's agent in the session's checkout (the lead plans and reviews there). */
   run(run: DetachedRun): Promise<Extract<AgentEvent, { type: 'turn_end' }>>;
   /**
-   * The host machine's execution choice for a directly delegated AI teammate. Null uses the
-   * teammate's own catalog model on Kovan's built-in runner.
+   * The host machine's execution choice for a directly delegated AI teammate. `preference` is
+   * the harness/model stored on the lane when the teammate joined; null returns to the host's
+   * current default. A null binding uses the teammate's catalog model on Kovan's built-in runner.
    */
-  execution?(agent: AiAgent): Promise<ExecutionBinding | null>;
+  execution?(
+    agent: AiAgent,
+    preference?: { harness: string; model: string } | null,
+  ): Promise<ExecutionBinding | null>;
   /** The session's checkout on this machine, if it has one. */
   checkoutOf(session: Session): Promise<string | null>;
   /** Tells the person on this machine something (a task can't start here). */
@@ -444,7 +448,11 @@ export class SwarmRunner {
     const job = { queue: [task], agent: undefined as Agent | undefined };
     this.solo.set(agent.id, job);
     try {
-      while (job.queue.length) await this.solo1(session, root, agent, job.queue.shift()!, job);
+      while (job.queue.length)
+        await this.solo1(session, root, agent, job.queue.shift()!, job, {
+          harness: lane.harness,
+          model: lane.model,
+        });
     } finally {
       this.solo.delete(agent.id);
     }
@@ -456,6 +464,7 @@ export class SwarmRunner {
     agent: AiAgent,
     task: SoloTask,
     job: { queue: SoloTask[]; agent?: LiveAgent | undefined },
+    laneExecution?: { harness: string | null; model: string | null },
   ): Promise<void> {
     const { text, fromUserId, fromName, mention } = task;
     let stopped = false;
@@ -485,7 +494,11 @@ export class SwarmRunner {
     )
       .filter((l, i, all) => l !== '' || all[i - 1] !== '')
       .join('\n');
-    const executionPromise = this.deps.execution?.(agent);
+    const preference =
+      laneExecution?.harness && laneExecution.model
+        ? { harness: laneExecution.harness, model: laneExecution.model }
+        : null;
+    const executionPromise = this.deps.execution?.(agent, preference);
     const execution = executionPromise ? await executionPromise : null;
     // The binding is chosen here, when work starts, not when the participant was added: keep
     // what everyone sees in the lane honest if the host's execution order changed meanwhile.

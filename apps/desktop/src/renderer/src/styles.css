@@ -5685,9 +5685,14 @@ button.conflict-open {
 .add-ai {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   margin-top: 8px;
   color: var(--warn);
+}
+
+.add-ai > .small {
+  flex-basis: 100%;
 }
 
 .add-ai .select {

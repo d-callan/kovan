@@ -34,7 +34,7 @@ import { detectAgents, searchFirst, userPath, type ExternalAgent } from './harne
 import { listHarnessModels } from './harnesses/models.js';
 import { registerIpc, sendMenuCommand } from './ipc.js';
 import { askForAttention, notifyNative } from './notifications.js';
-import { CLI_MODELS, HARNESS_NAMES, TERMINAL_SIGNIN } from '../shared/agent.js';
+import { CLI_MODELS, EXTERNAL_HARNESSES, HARNESS_NAMES, TERMINAL_SIGNIN } from '../shared/agent.js';
 import type { EventChannel, EventContract } from '../shared/api.js';
 import { AgentManager, ProviderKeys } from './agents.js';
 import { AgentAccounts, signedIn } from './agentAccounts.js';
@@ -449,17 +449,33 @@ const swarms = new SwarmRunner({
   },
   subagents,
   run: runDetached,
-  execution: async () => {
-    // Directly delegated teammates use the host person's preferred explicit execution step.
-    // A leading Kovan step means the built-in runner; an external step runs that harness as the
-    // configured local account. Missing/invalid setup fails visibly rather than falling back.
+  execution: async (_agent, preference?) => {
+    // Directly delegated teammates use the execution chosen when they joined the session.
+    // Accounts remain host-scoped: the stored harness/model is matched back to this machine's
+    // configured steps here, falling back to the first step only for older participants.
     const current = await settings.get();
+    if (preference) {
+      if (preference.harness === 'kovan')
+        return { harness: 'kovan', model: preference.model, effort: current.agentEffort };
+      const harness = EXTERNAL_HARNESSES.find((h) => h === preference.harness);
+      if (harness) {
+        const step =
+          current.agentOrder.find((s) => s.harness === harness && s.model === preference.model) ??
+          current.agentOrder.find((s) => s.harness === harness);
+        return {
+          harness,
+          model: preference.model,
+          effort: null,
+          ...(step?.account ? { account: step.account } : {}),
+        };
+      }
+    }
     const step = current.agentOrder[0];
     if (!step || step.harness === 'kovan') return null;
     return {
       harness: step.harness,
       model: step.model,
-      effort: current.agentEffort,
+      effort: null,
       ...(step.account ? { account: step.account } : {}),
     };
   },
