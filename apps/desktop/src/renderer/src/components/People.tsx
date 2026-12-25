@@ -78,10 +78,11 @@ function InviteDialog({ defaultWorkspace }: { defaultWorkspace: string | null })
       >
         <DialogKeys onClose={close} />
         <div className="modal-head">
-          <h2 className="modal-title">Invite a teammate</h2>
+          <h2 className="modal-title">Invite a collaborator</h2>
           <p className="modal-desc">
-            An email invite brings them a link that joins with any account they sign in with. For a
-            GitHub username no email goes out: you get the link to send them yourself.
+            They join this workspace as a collaborator; this does not make them a full organization
+            member. An email invite brings them a link that joins with any account they sign in
+            with. For a GitHub username no email goes out: you get the link to send them yourself.
           </p>
           <button type="button" className="icon-btn modal-close" title="Close" onClick={close}>
             <X size={15} />
@@ -424,6 +425,7 @@ export function PeoplePage() {
   const signedIn = useStore((s) => s.signedIn);
   const me = useStore((s) => s.user);
   const workspaces = useStore((s) => s.teamWorkspaces);
+  const orgs = useStore((s) => s.orgs);
   const members = useStore((s) => s.members);
   const presence = useStore((s) => s.presence);
   const [picked, setFilter] = useState<string>('all');
@@ -512,14 +514,27 @@ export function PeoplePage() {
         )}
       </PageHeader>
       {signedIn && workspaces.length === 0 ? (
-        <EmptyState icon={<Users size={40} strokeWidth={1.2} />} title="No one here yet">
-          <p className="empty-text">
-            People join a workspace: a project folder you share. Add one, then invite teammates or
-            add AI teammates to it.
-          </p>
-          <button className="btn btn-primary btn-sm" onClick={() => void addWorkspace()}>
-            Add a workspace
-          </button>
+        <EmptyState
+          icon={<Users size={40} strokeWidth={1.2} />}
+          title={orgs.length === 0 ? 'Waiting for an invitation' : 'No one here yet'}
+        >
+          {orgs.length === 0 ? (
+            <p className="empty-text">
+              This account is not in an organization yet. Open the invitation link from your email,
+              or ask an organization owner or admin to invite you. Signing in by itself does not
+              create membership on a closed server.
+            </p>
+          ) : (
+            <>
+              <p className="empty-text">
+                People join a workspace: a project folder you share. Add one, then invite teammates
+                or add AI teammates to it.
+              </p>
+              <button className="btn btn-primary btn-sm" onClick={() => void addWorkspace()}>
+                Add a workspace
+              </button>
+            </>
+          )}
         </EmptyState>
       ) : (
         <>

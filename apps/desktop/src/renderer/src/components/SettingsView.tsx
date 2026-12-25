@@ -21,7 +21,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { t } from '../i18n';
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { DEFAULT_KEYBINDINGS, formatAccelerator } from '../../../shared/keybindings';
 import { accountOf, limitLabel, limitNow, type LimitAccount } from '../../../shared/limits';
 import type { Settings } from '../../../shared/settings';
@@ -42,9 +42,18 @@ import {
   type WorkspaceEventType,
   WORKSPACE_EVENTS,
   type OrgSettings,
+  type OrgMember,
+  type OrgInvite,
+  type OrgInviteRole,
+  type OrgRole,
+  type Project,
+  type ProjectInvite,
+  type ProjectParticipant,
   type UsageSummary,
   type Workspace,
   KOVAN_AVATAR,
+  canAdministerOrg,
+  isFullOrgRole,
 } from '@kovan/shared';
 import type {
   ExternalAgentInfo,
@@ -110,6 +119,7 @@ import {
   setRecommendedPlugins,
   createOrg,
   currentOrg,
+  loadTeam,
   renameOrg,
   setWorkspaceGitSync,
   reloadMembers,
@@ -399,6 +409,584 @@ function NewOrganization() {
   );
 }
 
+/** Full-member directory, invitations and role administration for one organization. */
+function OrganizationMembers({ org }: { org: OrgSettings }) {
+  const me = useStore((s) => s.user);
+  const [members, setMembers] = useState<OrgMember[] | null>(null);
+  const [invites, setInvites] = useState<OrgInvite[]>([]);
+  const [who, setWho] = useState('');
+  const [inviteRole, setInviteRole] = useState<OrgInviteRole>('member');
+  const [busy, setBusy] = useState(false);
+  const [lastLink, setLastLink] = useState<string | null>(null);
+  const admin = canAdministerOrg(org.role);
+  const full = isFullOrgRole(org.role);
+
+  const load = () => {
+    if (!full) {
+      setMembers(null);
+      setInvites([]);
+      return;
+    }
+    void request<{ members: OrgMember[] }>('GET', `/api/orgs/${org.id}/members`)
+      .then((r) => setMembers(r.members))
+      .catch(reportError);
+    if (admin)
+      void request<{ invites: OrgInvite[] }>('GET', `/api/orgs/${org.id}/invites`)
+        .then((r) => setInvites(r.invites))
+        .catch(reportError);
+    else setInvites([]);
+  };
+
+  useEffect(load, [org.id, org.role, admin, full]);
+
+  const inviteRoles: OrgInviteRole[] =
+    org.role === 'owner' ? ['member', 'admin', 'owner'] : ['member'];
+  const submitInvite = () => {
+    const value = who.trim().replace(/^@/, '');
+    if (!value) return;
+    const body = value.includes('@')
+      ? { email: value, role: inviteRole }
+      : { githubLogin: value, role: inviteRole };
+    setBusy(true);
+    void request<{ invite: OrgInvite }>('POST', `/api/orgs/${org.id}/invites`, body)
+      .then((r) => {
+        setWho('');
+        setLastLink(r.invite.link ?? null);
+        toast(
+          body.email
+            ? `Organization invitation sent to ${body.email}.`
+            : `Organization invitation ready for @${body.githubLogin}. Copy the link and send it yourself.`,
+        );
+        load();
+      })
+      .catch(reportError)
+      .finally(() => setBusy(false));
+  };
+
+  const changeRole = (member: OrgMember, role: OrgRole) => {
+    void request('PATCH', `/api/orgs/${org.id}/members/${member.userId}`, { role })
+      .then(() => {
+        toast(`${member.name} is now ${role}.`);
+        load();
+      })
+      .catch(reportError);
+  };
+
+  const remove = (member: OrgMember) => {
+    const self = member.userId === me?.id;
+    if (
+      !window.confirm(
+        self
+          ? `Leave ${org.name}? You will lose access to its workspaces and projects.`
+          : `Remove ${member.name} from ${org.name}? Their workspace and project access there ends.`,
+      )
+    )
+      return;
+    void request('DELETE', `/api/orgs/${org.id}/members/${member.userId}`)
+      .then(async () => {
+        if (self) await loadTeam();
+        else load();
+      })
+      .catch(reportError);
+  };
+
+  if (!full)
+    return (
+      <Group title="People">
+        <p className="setting-desc">
+          You are a project collaborator in {org.name}. The organization directory is only available
+          to full members; project participant lists stay scoped to each project.
+        </p>
+      </Group>
+    );
+
+  return (
+    <Group title="People in this organization">
+      <p className="setting-desc">
+        Owners and admins manage full membership. Project collaborators can appear here so an owner
+        or admin can promote them, but collaborators themselves cannot browse this directory.
+      </p>
+      {admin && (
+        <div className="org-invite-box">
+          <div className="org-invite-grid">
+            <input
+              className="input"
+              placeholder="GitHub username or email"
+              value={who}
+              onChange={(e) => setWho(e.target.value)}
+            />
+            <select
+              className="select"
+              value={inviteRole}
+              onChange={(e) => setInviteRole(e.target.value as OrgInviteRole)}
+            >
+              {inviteRoles.map((role) => (
+                <option key={role} value={role}>
+                  {role === 'member' ? 'Full member' : role[0]!.toUpperCase() + role.slice(1)}
+                </option>
+              ))}
+            </select>
+            <button
+              className="btn btn-sm btn-primary"
+              disabled={busy || !who.trim()}
+              onClick={submitInvite}
+            >
+              {busy ? 'Inviting…' : 'Invite full member'}
+            </button>
+          </div>
+          <p className="small muted">
+            Full members can see every project. To give someone access to only one project, use that
+            project&apos;s collaborator invitation instead.
+          </p>
+          {lastLink && (
+            <div className="org-invite-link">
+              <input
+                className="input mono"
+                readOnly
+                value={lastLink}
+                onFocus={(e) => e.target.select()}
+              />
+              <button
+                className="btn btn-sm"
+                onClick={() =>
+                  void navigator.clipboard
+                    .writeText(lastLink)
+                    .then(() => toast('Organization invite link copied.'))
+                }
+              >
+                Copy link
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      {members === null ? (
+        <p className="setting-desc">Loading people…</p>
+      ) : members.length === 0 ? (
+        <p className="setting-desc">No people found.</p>
+      ) : (
+        <div className="people settings-people">
+          {members.map((member) => {
+            const self = member.userId === me?.id;
+            const adminLimited =
+              org.role === 'admin' && (member.role === 'owner' || member.role === 'admin');
+            return (
+              <div key={member.userId} className="person">
+                <Avatar name={member.name} src={member.avatarUrl} size={30} />
+                <div className="person-text">
+                  <div>
+                    {member.name} {self && <span className="muted small">You</span>}
+                  </div>
+                  <div className="mono small muted">
+                    {[member.email, member.githubLogin && `@${member.githubLogin}`]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </div>
+                </div>
+                <div className="person-meta">
+                  {admin && !adminLimited ? (
+                    <select
+                      className="select role-select"
+                      value={member.role}
+                      onChange={(e) => changeRole(member, e.target.value as OrgRole)}
+                    >
+                      {(['owner', 'admin', 'member', 'collaborator'] as OrgRole[]).map((role) => (
+                        <option
+                          key={role}
+                          value={role}
+                          disabled={org.role === 'admin' && (role === 'owner' || role === 'admin')}
+                        >
+                          {role === 'member'
+                            ? 'Full member'
+                            : role === 'collaborator'
+                              ? 'Collaborator'
+                              : role[0]!.toUpperCase() + role.slice(1)}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span className="muted small">
+                      {member.role === 'member'
+                        ? 'Full member'
+                        : member.role[0]!.toUpperCase() + member.role.slice(1)}
+                    </span>
+                  )}
+                  {(admin || self) && (
+                    <button className="btn btn-sm btn-ghost" onClick={() => remove(member)}>
+                      {self ? 'Leave' : 'Remove'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {admin && invites.length > 0 && (
+        <>
+          <h3 className="settings-subhead">Pending organization invitations</h3>
+          <div className="people settings-people">
+            {invites.map((invite) => (
+              <div key={invite.id} className="person">
+                <Avatar name={invite.githubLogin ?? invite.email ?? '?'} size={30} />
+                <div className="person-text">
+                  <div className="mono">
+                    {invite.githubLogin ? `@${invite.githubLogin}` : invite.email}
+                  </div>
+                  <div className="small muted">
+                    Invited as {invite.role}; expires{' '}
+                    {new Date(invite.expiresAt).toLocaleDateString(undefined, {
+                      dateStyle: 'medium',
+                    })}
+                  </div>
+                </div>
+                <div className="person-meta">
+                  <button
+                    className="btn btn-sm btn-ghost"
+                    onClick={() =>
+                      void request('DELETE', `/api/orgs/${org.id}/invites/${invite.id}`)
+                        .then(load)
+                        .catch(reportError)
+                    }
+                  >
+                    Revoke
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </Group>
+  );
+}
+
+function ProjectAccessDetails({ project }: { project: Project }) {
+  const me = useStore((s) => s.user);
+  const [participants, setParticipants] = useState<ProjectParticipant[] | null>(null);
+  const [invites, setInvites] = useState<ProjectInvite[]>([]);
+
+  const load = () => {
+    void request<{ participants: ProjectParticipant[] }>(
+      'GET',
+      `/api/projects/${project.id}/participants`,
+    )
+      .then((r) => setParticipants(r.participants))
+      .catch(reportError);
+    if (project.canManage)
+      void request<{ invites: ProjectInvite[] }>('GET', `/api/projects/${project.id}/invites`)
+        .then((r) => setInvites(r.invites))
+        .catch(reportError);
+  };
+
+  useEffect(load, [project.id, project.canManage]);
+
+  const removeParticipant = (participant: ProjectParticipant) => {
+    const self = participant.userId === me?.id;
+    if (
+      !window.confirm(
+        self
+          ? `Leave ${project.name}?`
+          : `Remove ${participant.name} from ${project.name}? They keep no access through this project.`,
+      )
+    )
+      return;
+    void request('DELETE', `/api/projects/${project.id}/participants/${participant.userId}`)
+      .then(load)
+      .catch(reportError);
+  };
+
+  return (
+    <div className="project-access">
+      <div className="group-label">Participants</div>
+      {participants === null ? (
+        <p className="setting-desc">Loading participants…</p>
+      ) : participants.length === 0 ? (
+        <p className="setting-desc">
+          No explicit participants. Full organization members still have implicit access.
+        </p>
+      ) : (
+        participants.map((participant) => (
+          <div key={participant.userId} className="person project-person">
+            <Avatar name={participant.name} src={participant.avatarUrl} size={26} />
+            <div className="person-text">
+              <div>
+                {participant.name}{' '}
+                {participant.userId === me?.id && <span className="muted small">You</span>}
+              </div>
+              <div className="mono small muted">
+                {[participant.email, participant.githubLogin && `@${participant.githubLogin}`]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </div>
+            </div>
+            <div className="person-meta">
+              <span className="muted small">
+                {participant.role === 'owner' ? 'Project owner' : 'Collaborator'}
+              </span>
+              {(project.canManage || participant.userId === me?.id) && (
+                <button
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => removeParticipant(participant)}
+                >
+                  {participant.userId === me?.id ? 'Leave' : 'Remove'}
+                </button>
+              )}
+            </div>
+          </div>
+        ))
+      )}
+      {project.canManage && invites.length > 0 && (
+        <>
+          <div className="group-label">Pending project invitations</div>
+          {invites.map((invite) => (
+            <div key={invite.id} className="person project-person">
+              <Avatar name={invite.githubLogin ?? invite.email ?? '?'} size={26} />
+              <div className="person-text">
+                <div className="mono">
+                  {invite.githubLogin ? `@${invite.githubLogin}` : invite.email}
+                </div>
+                <div className="small muted">
+                  Expires{' '}
+                  {new Date(invite.expiresAt).toLocaleDateString(undefined, {
+                    dateStyle: 'medium',
+                  })}
+                </div>
+              </div>
+              <div className="person-meta">
+                <button
+                  className="btn btn-sm btn-ghost"
+                  onClick={() =>
+                    void request('DELETE', `/api/projects/${project.id}/invites/${invite.id}`)
+                      .then(load)
+                      .catch(reportError)
+                  }
+                >
+                  Revoke
+                </button>
+              </div>
+            </div>
+          ))}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Project visibility and collaborator invitations for the selected organization. */
+function OrganizationProjects({ org }: { org: OrgSettings }) {
+  const teamWorkspaces = useStore((s) => s.teamWorkspaces);
+  const workspaces = useMemo(
+    () => teamWorkspaces.filter((w) => w.orgId === org.id),
+    [teamWorkspaces, org.id],
+  );
+  const [projects, setProjects] = useState<Project[] | null>(null);
+  const [workspaceId, setWorkspaceId] = useState('');
+  const [name, setName] = useState('');
+  const [summary, setSummary] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [inviteFor, setInviteFor] = useState<string | null>(null);
+  const [inviteWho, setInviteWho] = useState('');
+  const [inviteLink, setInviteLink] = useState<string | null>(null);
+  const full = isFullOrgRole(org.role);
+
+  const load = () => {
+    void request<{ projects: Project[] }>('GET', `/api/orgs/${org.id}/projects`)
+      .then((r) => setProjects(r.projects))
+      .catch(reportError);
+  };
+
+  useEffect(() => {
+    setWorkspaceId((current) =>
+      current && workspaces.some((w) => w.id === current) ? current : (workspaces[0]?.id ?? ''),
+    );
+  }, [workspaces]);
+  useEffect(load, [org.id]);
+
+  const create = () => {
+    if (!workspaceId || !name.trim()) return;
+    setBusy(true);
+    void request<{ project: Project }>('POST', `/api/workspaces/${workspaceId}/projects`, {
+      name: name.trim(),
+      summary: summary.trim(),
+    })
+      .then(() => {
+        setName('');
+        setSummary('');
+        toast('Project created. Full organization members can see it now.');
+        load();
+      })
+      .catch(reportError)
+      .finally(() => setBusy(false));
+  };
+
+  const invite = (project: Project) => {
+    const value = inviteWho.trim().replace(/^@/, '');
+    if (!value) return;
+    const body = value.includes('@') ? { email: value } : { githubLogin: value };
+    setBusy(true);
+    void request<{ invite: ProjectInvite }>('POST', `/api/projects/${project.id}/invites`, body)
+      .then((r) => {
+        setInviteWho('');
+        setInviteLink(r.invite.link ?? null);
+        toast(
+          body.email
+            ? `Project invitation sent to ${body.email}.`
+            : `Project invitation ready for @${body.githubLogin}. Copy the link and send it yourself.`,
+        );
+      })
+      .catch(reportError)
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <Group title="Projects and collaborator access">
+      <p className="setting-desc">
+        Full organization members can see every project. A collaborator invitation creates explicit
+        access to one project only; it does not create full organization membership.
+      </p>
+      {full &&
+        (workspaces.length === 0 ? (
+          <p className="setting-desc">
+            Add or open a workspace in this organization before creating a project for it.
+          </p>
+        ) : (
+          <div className="org-invite-box">
+            <div className="project-create-grid">
+              <select
+                className="select"
+                value={workspaceId}
+                onChange={(e) => setWorkspaceId(e.target.value)}
+              >
+                {workspaces.map((workspace) => (
+                  <option key={workspace.id} value={workspace.id}>
+                    {workspace.name}
+                  </option>
+                ))}
+              </select>
+              <input
+                className="input"
+                placeholder="Project name"
+                value={name}
+                maxLength={120}
+                onChange={(e) => setName(e.target.value)}
+              />
+              <input
+                className="input"
+                placeholder="Summary (optional)"
+                value={summary}
+                maxLength={2000}
+                onChange={(e) => setSummary(e.target.value)}
+              />
+              <button
+                className="btn btn-sm btn-primary"
+                disabled={busy || !workspaceId || !name.trim()}
+                onClick={create}
+              >
+                {busy ? 'Creating…' : 'Create project'}
+              </button>
+            </div>
+          </div>
+        ))}
+      {projects === null ? (
+        <p className="setting-desc">Loading projects…</p>
+      ) : projects.length === 0 ? (
+        <p className="setting-desc">
+          {full ? 'No projects yet.' : 'No project invitations are active for this account yet.'}
+        </p>
+      ) : (
+        <div className="project-list">
+          {projects.map((project) => {
+            const workspace = workspaces.find((w) => w.id === project.workspaceId);
+            const open = openId === project.id;
+            const inviting = inviteFor === project.id;
+            return (
+              <div key={project.id} className="project-card">
+                <div className="project-main">
+                  <WorkspaceIcon name={project.name} color={project.color} />
+                  <div className="person-text">
+                    <div>{project.name}</div>
+                    <div className="small muted">
+                      {[workspace?.name ?? 'Workspace', project.summary || null]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </div>
+                  </div>
+                  <div className="person-meta">
+                    <span className="muted small">
+                      {project.access === 'owner'
+                        ? 'Project owner'
+                        : project.access === 'participant'
+                          ? 'Collaborator'
+                          : 'Through organization'}
+                    </span>
+                    <button
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => setOpenId(open ? null : project.id)}
+                    >
+                      {open ? 'Hide access' : 'Access'}
+                    </button>
+                    {project.canManage && (
+                      <button
+                        className="btn btn-sm"
+                        onClick={() => {
+                          setInviteFor(inviting ? null : project.id);
+                          setInviteLink(null);
+                        }}
+                      >
+                        Invite collaborator
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {inviting && (
+                  <div className="project-invite-form">
+                    <input
+                      className="input"
+                      placeholder="GitHub username or email"
+                      value={inviteWho}
+                      onChange={(e) => setInviteWho(e.target.value)}
+                    />
+                    <button
+                      className="btn btn-sm btn-primary"
+                      disabled={busy || !inviteWho.trim()}
+                      onClick={() => invite(project)}
+                    >
+                      {busy ? 'Inviting…' : 'Send project invite'}
+                    </button>
+                    {inviteLink && (
+                      <>
+                        <input
+                          className="input mono"
+                          readOnly
+                          value={inviteLink}
+                          onFocus={(e) => e.target.select()}
+                        />
+                        <button
+                          className="btn btn-sm"
+                          onClick={() =>
+                            void navigator.clipboard
+                              .writeText(inviteLink)
+                              .then(() => toast('Project invite link copied.'))
+                          }
+                        >
+                          Copy
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+                {open && <ProjectAccessDetails project={project} />}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </Group>
+  );
+}
+
 function Organization() {
   const orgs = useStore((s) => s.orgs);
   const signedIn = useStore((s) => s.signedIn);
@@ -420,7 +1008,7 @@ function Organization() {
         setOrg(loaded);
         setName(loaded.name);
         setDays(String(loaded.transcriptRetentionDays));
-        if (loaded.role !== 'owner') return;
+        if (!canAdministerOrg(loaded.role)) return;
         return request<{ entries: AuditEntry[] }>('GET', `/api/orgs/${id}/audit?limit=50`).then(
           (r) => {
             setEntries(r.entries);
@@ -432,9 +1020,21 @@ function Organization() {
   }, [id]);
 
   if (!signedIn) return <p className="setting-desc">Sign in to see your organization.</p>;
-  if (!id) return <NewOrganization />;
+  if (!id)
+    return (
+      <>
+        <Group title="No organization yet">
+          <p className="setting-desc">
+            This account is not in an organization yet. If someone invited you, open the invitation
+            link from your email and accept it first. On a closed hosted server, only an owner or
+            admin can invite you; authentication alone does not create membership.
+          </p>
+        </Group>
+        <NewOrganization />
+      </>
+    );
   if (!org) return <p className="setting-desc">Loading…</p>;
-  const owner = org.role === 'owner';
+  const owner = canAdministerOrg(org.role);
   const wanted = Number(days);
   const valid = Number.isInteger(wanted) && wanted >= 1 && wanted <= MAX_RETENTION_DAYS;
 
@@ -485,7 +1085,9 @@ function Organization() {
         )}
         <Row
           title="Name"
-          desc={owner ? 'How it shows for everyone in it.' : 'Only an owner can rename it.'}
+          desc={
+            owner ? 'How it shows for everyone in it.' : 'Only an owner or admin can rename it.'
+          }
         >
           <input
             className="input"
@@ -510,7 +1112,7 @@ function Organization() {
         </Row>
         <Row
           title="Keep transcripts for"
-          desc={`Session transcripts and the final changes of ended sessions hold code. They are redacted for secrets, encrypted, and deleted for good after this many days. ${owner ? 'A shorter time deletes older ones right away.' : 'Only an owner can change this.'}`}
+          desc={`Session transcripts and the final changes of ended sessions hold code. They are redacted for secrets, encrypted, and deleted for good after this many days. ${owner ? 'A shorter time deletes older ones right away.' : 'Only an owner or admin can change this.'}`}
         >
           <div className="retention">
             <input
@@ -535,6 +1137,8 @@ function Organization() {
           </div>
         </Row>
       </Group>
+      <OrganizationMembers org={org} />
+      <OrganizationProjects org={org} />
       <NewOrganization />
       {owner && (
         <Group title="Integrations: every workspace">

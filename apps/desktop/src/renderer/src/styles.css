@@ -5833,6 +5833,79 @@ button.conflict-open {
 }
 
 /* Settings: organization */
+.org-invite-box {
+  margin: 8px 0 14px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg2);
+}
+.org-invite-grid {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) 140px auto;
+  gap: 8px;
+  align-items: center;
+}
+.org-invite-box .small {
+  margin: 7px 0 0;
+}
+.org-invite-link {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+.org-invite-link .input {
+  flex: 1;
+}
+.settings-people {
+  margin-top: 6px;
+}
+.project-create-grid {
+  display: grid;
+  grid-template-columns: 150px minmax(140px, 0.8fr) minmax(180px, 1.2fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+.project-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.project-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg2);
+}
+.project-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+}
+.project-main .ws-icon {
+  flex: none;
+}
+.project-invite-form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 0 10px 10px;
+}
+.project-invite-form .input {
+  flex: 1;
+  min-width: 140px;
+}
+.project-access {
+  padding: 0 10px 8px;
+}
+.project-access .group-label {
+  margin: 8px 0 2px;
+}
+.project-person {
+  padding: 7px 0;
+}
 .retention {
   display: flex;
   align-items: center;

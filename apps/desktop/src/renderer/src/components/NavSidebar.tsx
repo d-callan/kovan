@@ -238,6 +238,7 @@ export function SideBar() {
   const side = useStore((s) => s.sideView);
   const width = useStore((s) => s.navWidth);
   const workspace = useStore((s) => s.workspace);
+  const noOrg = useStore((s) => s.signedIn && s.orgs.length === 0);
   // Files and source control need an open folder; without one the side bar offers to open it.
   const current: SideView =
     !workspace && side !== 'workspaces'
@@ -250,7 +251,7 @@ export function SideBar() {
       <aside className="side" style={{ width }} aria-label={t(SIDE_TITLES[current])}>
         <div className="side-title">
           <span>{t(SIDE_TITLES[current])}</span>
-          {current === 'workspaces' && (
+          {current === 'workspaces' && !noOrg && (
             <button
               className="icon-btn"
               title={t('Add a workspace')}
@@ -334,6 +335,7 @@ function WorkspacesList() {
   const team = useOrgWorkspaces();
   const orgs = useStore((s) => s.orgs);
   const org = useStore(currentOrg);
+  const noOrg = orgs.length === 0;
   const bindings = useStore((s) => s.bindings);
   const presence = useStore((s) => s.presence);
   const setupId = useStore((s) => s.setupWorkspaceId);
@@ -450,7 +452,13 @@ function WorkspacesList() {
           </div>
         ))}
         {team.length === 0 && localOnly.length === 0 && (
-          <div className="nav-empty">{t('No workspaces yet.')}</div>
+          <div className="nav-empty">
+            {noOrg
+              ? t(
+                  'No organization yet. Open your invitation or ask an owner or admin to invite you.',
+                )
+              : t('No workspaces yet.')}
+          </div>
         )}
       </div>
     </div>
