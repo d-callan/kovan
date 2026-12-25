@@ -3,7 +3,7 @@ import type { DeskAction, DeskRequest, ServerMessage } from '@kovan/shared';
 import { and, eq } from 'drizzle-orm';
 import { authorize } from '../authz.js';
 import type { Db } from '../db/client.js';
-import { handoffs, sessionParticipants, swarms } from '../db/schema.js';
+import { handoffs, sessionParticipants } from '../db/schema.js';
 import { badRequest, conflict, forbidden, notFound } from '../errors.js';
 import type { SessionService } from '../sessions/service.js';
 
@@ -32,12 +32,6 @@ interface Pending {
  */
 export class DeskService {
   private readonly pending = new Map<string, Pending>();
-  /**
-   * With none of the person's desktops online, a swarm can still start on a machine the
-   * workspace has (agentd): it resolves to that machine's name, or says why none can take it.
-   */
-  launchOnMachine?: (swarmId: string, userId: string) => Promise<string>;
-
   constructor(
     private readonly db: Db,
     private readonly out: DeskOut,
@@ -79,19 +73,6 @@ export class DeskService {
         if (h.status !== 'ready') throw conflict(`This handoff is ${h.status}`);
         return;
       }
-      case 'resume':
-      case 'launch': {
-        const [row] = await this.db.select().from(swarms).where(eq(swarms.id, action.swarmId));
-        if (!row || row.sessionId !== action.sessionId) throw notFound('Swarm not found');
-        const session = await this.sessions.visible(row.sessionId, userId);
-        await authorize(this.db, session.workspaceId, userId, 'session.start');
-        if (session.status !== 'active') throw conflict('This session has ended');
-        if (row.status !== (action.kind === 'launch' ? 'draft' : 'paused'))
-          throw conflict(`This swarm is ${row.status}`);
-        if (action.kind === 'resume' && row.launchedBy && row.launchedBy !== userId)
-          throw forbidden(`Only ${await this.sessions.nameOf(row.launchedBy)} can resume it`);
-        return;
-      }
       case 'prompt': {
         const row = await this.sessions.visible(action.sessionId, userId);
         await authorize(this.db, row.workspaceId, userId, 'session.join');
@@ -113,33 +94,8 @@ export class DeskService {
       action,
       createdAt: new Date().toISOString(),
     };
-    if (!this.out.isOnline(userId)) {
-      if ((action.kind === 'launch' || action.kind === 'resume') && this.launchOnMachine) {
-        let where: string;
-        try {
-          where = await this.launchOnMachine(action.swarmId, userId);
-        } catch (error) {
-          const why = error instanceof Error ? error.message : String(error);
-          throw conflict(
-            `Your computer is offline, and no machine of this workspace took it: ${why}`,
-          );
-        }
-        // Answered like a desktop would, after the phone has the request (its answer is on
-        // its way back while this goes out over the live connection).
-        setTimeout(
-          () =>
-            this.out.sendUser(userId, {
-              type: 'desk.done',
-              id: request.id,
-              ok: true,
-              message: `Started on ${where}.`,
-            }),
-          1000,
-        ).unref();
-        return request;
-      }
+    if (!this.out.isOnline(userId))
       throw conflict('Your computer is offline. Open Kovan on your desktop and try again.');
-    }
     const timer = setTimeout(
       () =>
         this.finish(

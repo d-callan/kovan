@@ -15,7 +15,6 @@ import type { CollabService } from './collab/service.js';
 import type { FlowService } from './sessions/flow.js';
 import type { SessionService } from './sessions/service.js';
 import type { SubagentService } from './sessions/subagents.js';
-import type { SwarmService } from './swarm/service.js';
 import type { BillingService } from './billing/service.js';
 import type { AppleSignIn } from './auth/apple.js';
 
@@ -30,7 +29,6 @@ export interface AppContext {
   collab: CollabService;
   flow: FlowService;
   subagents: SubagentService;
-  swarm: SwarmService;
   desk: DeskService;
   push: PushService;
   billing: BillingService;

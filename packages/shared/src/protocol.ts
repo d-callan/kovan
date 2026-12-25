@@ -143,7 +143,7 @@ export const CreateWorkspaceSchema = z.object({
 
 /**
  * What a workspace API key may do: `read` the workspace, `dispatch` work (start sessions, set
- * up and launch swarms), `control` running work (stop, pause, steer, reassign), `machine`: be
+ * up work), `control` running work (stop, steer), `machine`: be
  * a machine that runs agents (`agentd`): register, report in, take its work.
  */
 export const API_KEY_SCOPES = ['read', 'dispatch', 'control', 'machine'] as const;
@@ -368,18 +368,6 @@ export const DeskActionSchema = z.discriminatedUnion('kind', [
   }),
   /** Hand this person's own lane to a teammate. */
   z.object({ kind: z.literal('handoff'), sessionId: z.string().uuid(), toUserId: z.string() }),
-  /** Resume a paused swarm this person launched (it runs on their machine). */
-  z.object({
-    kind: z.literal('resume'),
-    swarmId: z.string().uuid(),
-    sessionId: z.string().uuid(),
-  }),
-  /** Start a swarm set up on the phone: it runs on this person's machine, on their key. */
-  z.object({
-    kind: z.literal('launch'),
-    swarmId: z.string().uuid(),
-    sessionId: z.string().uuid(),
-  }),
   /**
    * A prompt for this person's own agent in a session: a new turn when it is idle (joining the
    * session with a lane first if they have none), guidance when it is working.

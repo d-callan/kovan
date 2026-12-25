@@ -43,7 +43,6 @@ import type { PluginManager } from './plugins.js';
 import type { SubagentRunner } from '@kovan/runner';
 import type { ArenaRunner } from './arena.js';
 import { changeImpact } from '@kovan/runner';
-import type { SwarmRunner } from '@kovan/runner';
 import type { Session, SessionPr } from '@kovan/shared';
 
 const str = z.string();
@@ -288,12 +287,10 @@ const ARGS: { [C in InvokeChannel]: z.ZodType<Parameters<InvokeContract[C]>> } =
     z.object({ title: str.min(1).max(250), body: str.max(60_000), base: str.min(1).max(200) }),
   ]),
   'pr:refresh': z.tuple([z.string().uuid()]),
-  'swarm:launch': z.tuple([z.string().uuid()]),
   'arena:start': z.tuple([ArenaRequestSchema]),
   'arena:stop': z.tuple([]),
   'arena:running': z.tuple([]),
   'arena:runs': z.tuple([]),
-  'swarm:running': z.tuple([z.string().uuid()]),
   'models:list': z.tuple([z.boolean()]),
   'models:checkedAt': z.tuple([]),
   'providers:status': z.tuple([]),
@@ -364,7 +361,6 @@ export interface IpcDeps {
   checkouts: SessionCheckouts;
   sessionSync: SessionSync;
   subagents: SubagentRunner;
-  swarms: SwarmRunner;
   arena: ArenaRunner;
   github: GithubClient;
   issues: Pick<IssueTool, 'draft' | 'similarIn' | 'file'>;
@@ -837,13 +833,10 @@ export function registerIpc(deps: IpcDeps): void {
     await deps.brain.request('POST', `/api/sessions/${sessionId}/pr`, pr);
     return pr;
   });
-  // The swarm runs on this machine, in the session's checkout this window has open.
-  handle('swarm:launch', (ctx, swarmId) => deps.swarms.launch(swarmId, requireGitRoot(ctx)));
   handle('arena:start', (ctx, request) => deps.arena.start(requireGitRoot(ctx), request));
   handle('arena:stop', () => deps.arena.stop());
   handle('arena:running', () => deps.arena.isRunning());
   handle('arena:runs', () => deps.arena.runs());
-  handle('swarm:running', (_ctx, swarmId) => deps.swarms.isRunning(swarmId));
   handle('pr:refresh', async (ctx, sessionId) => {
     const root = requireGitRoot(ctx);
     const { session } = await deps.brain.request<{ session: Session }>(

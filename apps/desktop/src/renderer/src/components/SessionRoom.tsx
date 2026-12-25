@@ -55,12 +55,11 @@ import { handOff, lockPath, steer, takeOverLane, unlockPath } from '../services/
 import { discardSubagent, retrySubagent, startSubagent, subagentPath } from '../services/sync';
 import { openWorkspace } from '../services/workspace';
 import { ReplayView } from './ReplayView';
-import { SwarmRoom } from './SwarmRoom';
 import { SessionFiles } from '../fileOpener';
 import { TaskGraph } from './TaskGraph';
 import { loadMachines, workspaceMode } from '../services/team';
 import { laneRoute, taskCostAt, type Subagent } from '@kovan/shared';
-import { addAiToSession } from '../services/swarm';
+import { addAiToSession } from '../services/agents';
 import { PlanPanel } from './PlanPanel';
 import { Avatar } from './ui';
 
@@ -733,18 +732,6 @@ const ACTIVITY_FILTERS: { id: string; label: string; kinds: string[] | null }[] 
   },
   { id: 'takeovers', label: 'Takeovers', kinds: ['takeover_requested', 'handed_over'] },
   {
-    id: 'swarm',
-    label: 'Swarm',
-    kinds: [
-      'agent_added',
-      'swarm_launched',
-      'swarm_paused',
-      'swarm_done',
-      'swarm_stopped',
-      'reassigned',
-    ],
-  },
-  {
     id: 'git',
     label: 'Git',
     kinds: [
@@ -1143,7 +1130,6 @@ function Rail({ session, width }: { session: Session; width: number }) {
   const [open, setOpen] = useState<Record<string, boolean>>({
     people: true,
     comments: true,
-    swarm: true,
     plan: true,
     activity: true,
   });
@@ -1269,7 +1255,6 @@ export function SessionRoom() {
   const setTab = (roomTab: typeof tab) => setState({ roomTab });
   const conversation = useStore((s) => s.conversation);
   const session = room?.session ?? null;
-  const swarm = useStore((s) => (session ? (s.swarms[session.id]?.swarm ?? null) : null));
   // Another session opens on its lanes.
   const sessionId = session?.id;
   useEffect(() => setState({ roomTab: 'lanes' }), [sessionId]);
@@ -1369,15 +1354,7 @@ export function SessionRoom() {
           >
             Replay
           </button>
-          {swarm && swarm.status !== 'draft' && (
-            <button
-              className={tab === 'swarm' ? 'on' : ''}
-              title="The swarm's agents talking to each other, and you to them"
-              onClick={() => setTab('swarm')}
-            >
-              Swarm
-            </button>
-          )}
+
           {session.status === 'ended' && (
             <button className={tab === 'diff' ? 'on' : ''} onClick={() => setTab('diff')}>
               Final diff
@@ -1387,9 +1364,7 @@ export function SessionRoom() {
       </header>
       <SessionFiles session={session}>
         <div className="room-body">
-          {tab === 'swarm' && swarm ? (
-            <SwarmRoom session={session} swarm={swarm} />
-          ) : tab === 'tasks' ? (
+          {tab === 'tasks' ? (
             <TaskGraph session={session} />
           ) : tab === 'replay' ? (
             <ReplayView session={session} />

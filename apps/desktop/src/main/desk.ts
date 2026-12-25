@@ -1,5 +1,4 @@
 import type { DeskAction, Member, ServerMessage, Session } from '@kovan/shared';
-import type { SessionForCheckout } from '@kovan/runner';
 
 export interface DeskDeps {
   request<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T>;
@@ -14,8 +13,6 @@ export interface DeskDeps {
   ): Promise<{ status: string; resume: string | null }>;
   continueWith(handoffId: string): Promise<{ resume: string | null }>;
   handoff(sessionId: string, toUserId: string): Promise<unknown>;
-  checkout(session: SessionForCheckout): Promise<{ root: string }>;
-  launchSwarm(swarmId: string, root: string): Promise<unknown>;
   /** A prompt for the person's own lane: a new turn, or guidance for the one running. */
   prompt(session: Session, text: string): Promise<'started' | 'steered'>;
 }
@@ -69,7 +66,7 @@ export class Desk {
   }
 
   private canDo(action: DeskAction, session: Session): Promise<boolean> {
-    return action.kind === 'resume' || action.kind === 'launch' || action.kind === 'prompt'
+    return action.kind === 'prompt'
       ? this.deps.hasWorkspace(session.workspaceId)
       : this.deps.canCarry(session.id, session.workspaceId);
   }
@@ -90,19 +87,6 @@ export class Desk {
       case 'handoff':
         await this.deps.handoff(session.id, action.toUserId);
         return `Handed to ${await this.nameIn(session, action.toUserId)}. Your agent stopped at a checkpoint and its work was snapshotted.`;
-      case 'resume':
-      case 'launch': {
-        const { root } = await this.deps.checkout({
-          id: session.id,
-          workspaceId: session.workspaceId,
-          title: session.title,
-          branch: session.branch,
-        });
-        await this.deps.launchSwarm(action.swarmId, root);
-        return action.kind === 'resume'
-          ? 'The swarm is running again on your desktop.'
-          : 'The swarm is running on your desktop, on your key.';
-      }
       case 'prompt':
         return (await this.deps.prompt(session, action.text)) === 'steered'
           ? 'Your agent is working: it takes this before its next step.'

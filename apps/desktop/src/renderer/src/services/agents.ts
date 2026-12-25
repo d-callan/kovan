@@ -4,14 +4,11 @@ import type {
   Learning,
   ServerMessage,
   Session,
-  Swarm,
-  SwarmMessage,
   Workspace,
 } from '@kovan/shared';
 import type { HttpMethod } from '../../../shared/api';
 import { getState, reportError, setState, toast } from '../store';
 import { api } from './api';
-import { openSessionCheckout } from './sessions';
 import { t } from '../i18n';
 import { agentRoleById, suggestRoleIds, TEAMMATE_NAMES } from '@kovan/shared';
 import { roleInstructions } from './roleInstructions';
@@ -25,37 +22,12 @@ function request<T>(method: HttpMethod, path: string, body?: unknown): Promise<T
   ) as Promise<T>;
 }
 
-const EMPTY = { swarm: null, messages: [] as SwarmMessage[] };
-
-export function initSwarm(): void {
+export function initAgents(): void {
   api.on('brain:message', handle);
 }
 
 function handle(message: ServerMessage): void {
   switch (message.type) {
-    case 'swarm': {
-      const sw = message.swarm;
-      setState((s) => ({
-        swarms: {
-          ...s.swarms,
-          [sw.sessionId]: { ...(s.swarms[sw.sessionId] ?? EMPTY), swarm: sw },
-        },
-      }));
-      return;
-    }
-    case 'swarm.message': {
-      const m = message.message;
-      setState((s) => {
-        const current = s.swarms[message.sessionId] ?? EMPTY;
-        // A message comes again when it reaches an agent: replace it.
-        const known = current.messages.some((x) => x.id === m.id);
-        const messages = known
-          ? current.messages.map((x) => (x.id === m.id ? m : x))
-          : [...current.messages, m].slice(-200);
-        return { swarms: { ...s.swarms, [message.sessionId]: { ...current, messages } } };
-      });
-      return;
-    }
     case 'learning': {
       const l = message.learning;
       setState((s) => {
@@ -117,7 +89,7 @@ export async function createAiAgent(workspaceId: string, input: AiAgentInput): P
 
 /**
  * Creates AI teammates from catalog roles: a person's name each, the model the person already
- * chose, editing freely (a swarm's work happens in its own copies), and a monthly limit of $10
+ * chose, editing freely and a monthly limit of $10
  * each for an owner. Returns the new teammates in the order of `roleIds`.
  */
 export async function createTeammates(workspaceId: string, roleIds: string[]): Promise<AiAgent[]> {
@@ -229,125 +201,6 @@ export async function addAiToSession(
   }
 }
 
-// ---------- swarms ----------
-
-export async function loadSwarm(sessionId: string): Promise<void> {
-  const r = await request<{ swarm: Swarm | null; messages: SwarmMessage[] }>(
-    'GET',
-    `/api/sessions/${sessionId}/swarm`,
-  ).catch(() => null);
-  if (r) setState((s) => ({ swarms: { ...s.swarms, [sessionId]: r } }));
-}
-
-export interface SwarmSettings {
-  goal: string;
-  leadAgentId: string | null;
-  agentIds: string[];
-  budget: number | null;
-  /** Most one task may spend; null: no per-task limit. */
-  taskBudget: number | null;
-  /** Another agent reviews each change before it joins. */
-  review: boolean;
-  maxParallel: number;
-  mode: Swarm['mode'];
-}
-
-/** Saves the swarm's settings (before its first agent starts, or while paused). */
-export async function saveSwarm(sessionId: string, settings: SwarmSettings): Promise<Swarm | null> {
-  try {
-    const { swarm } = await request<{ swarm: Swarm }>(
-      'PUT',
-      `/api/sessions/${sessionId}/swarm`,
-      settings,
-    );
-    setState((s) => ({
-      swarms: { ...s.swarms, [sessionId]: { ...(s.swarms[sessionId] ?? EMPTY), swarm } },
-    }));
-    return swarm;
-  } catch (error) {
-    reportError(error);
-    return null;
-  }
-}
-
-/**
- * Launches the swarm: on this computer, in the session's own checkout, or on a registered
- * machine (`on`: its id or "auto"). A session already on a machine resumes there.
- */
-export async function launchSwarm(
-  session: Session,
-  swarm: Swarm,
-  on: 'here' | 'auto' | (string & {}) = 'here',
-): Promise<void> {
-  try {
-    if (session.machine || on !== 'here') {
-      const r = await request<{ swarm: Swarm }>('POST', `/api/swarms/${swarm.id}/launch`, {
-        machine: session.machine ? null : on,
-      });
-      setState((s) => ({
-        swarms: {
-          ...s.swarms,
-          [session.id]: { ...(s.swarms[session.id] ?? EMPTY), swarm: r.swarm },
-        },
-      }));
-      const { session: now } = await request<{ session: Session }>(
-        'GET',
-        `/api/sessions/${session.id}`,
-      ).catch(() => ({ session }));
-      toast(
-        `The swarm is running on ${now.machine?.name ?? 'the machine'}. Its lanes show up here as its agents start.`,
-      );
-      return;
-    }
-    if (!(await openSessionCheckout(session))) return;
-    setState({ view: 'session' });
-    await api.invoke('swarm:launch', swarm.id);
-    toast('The swarm is running on this machine. Its agents bill your provider key.');
-  } catch (error) {
-    reportError(error);
-  }
-}
-
-export async function setSwarmStatus(swarm: Swarm, status: 'paused' | 'stopped'): Promise<void> {
-  await request('POST', `/api/swarms/${swarm.id}/status`, { status, reason: null }).catch(
-    reportError,
-  );
-}
-
-export async function controlAgent(
-  swarm: Swarm,
-  action: 'stop' | 'reassign',
-  agentId: string,
-  toId?: string,
-): Promise<void> {
-  await request('POST', `/api/swarms/${swarm.id}/control`, {
-    action,
-    agentId,
-    ...(toId ? { toId } : {}),
-  }).catch(reportError);
-}
-
-export async function sendSwarmMessage(
-  swarm: Swarm,
-  toId: string | null,
-  text: string,
-  /** The message it answers. */
-  replyTo: string | null = null,
-): Promise<boolean> {
-  try {
-    await request('POST', `/api/swarms/${swarm.id}/messages`, {
-      toId,
-      text,
-      replyTo,
-      kind: replyTo ? 'answer' : 'note',
-    });
-    return true;
-  } catch (error) {
-    reportError(error);
-    return false;
-  }
-}
-
 // ---------- learning ----------
 
 export async function loadLearnings(workspaceId: string): Promise<void> {
@@ -377,7 +230,7 @@ export async function loadAgentSpend(workspaceId: string): Promise<AgentSpendSta
     .catch(() => null);
 }
 
-/** Sets (or removes, with null) the workspace's monthly limit for agent swarms. Owners only. */
+/** Sets (or removes, with null) the workspace's monthly limit for AI teammates. Owners only. */
 export async function setAgentMonthlyLimit(
   workspaceId: string,
   agentMonthlyLimit: number | null,
@@ -395,7 +248,7 @@ export async function setAgentMonthlyLimit(
 }
 
 /** Prices (USD per million tokens) by model, from Kovan's catalog: when the app's own list
- * couldn't load (no key, the provider down), a swarm's estimate still has them. */
+ * couldn't load (no key, the provider down), agent cost estimates still have them. */
 let catalogPrices: Promise<Record<string, { input: number; output: number }>> | null = null;
 
 export function loadCatalogPrices(): Promise<Record<string, { input: number; output: number }>> {

@@ -123,7 +123,7 @@ import {
 } from '../services/team';
 import { formatCost, MODES } from './AgentPanel';
 import { forgetRecent } from '../services/workspace';
-import { loadAgentSpend, setAgentMonthlyLimit } from '../services/swarm';
+import { loadAgentSpend, setAgentMonthlyLimit } from '../services/agents';
 import { GithubMark } from './Logo';
 import { ModelsPage } from './ModelsPage';
 import { ArenaView } from './ArenaView';

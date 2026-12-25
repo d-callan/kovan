@@ -6,7 +6,7 @@ export * from './run.js';
 export * from './sessionCheckouts.js';
 export * from './sessionGit.js';
 export * from './subagents.js';
-export * from './swarm.js';
+export * from './teammates.js';
 export * from './verify.js';
 export * from './commandPolicy.js';
 export * from './claude/claudeStream.js';

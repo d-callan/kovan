@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { addMemory, loadMemories, loadRetired, updateMemory } from '../services/collab';
-import { loadLearnings, updateLearning } from '../services/swarm';
+import { loadLearnings, updateLearning } from '../services/agents';
 import { addWorkspace, signIn } from '../services/team';
 import { openFile } from '../services/editor';
 import { activeTeamWorkspace, setState, useStore } from '../store';

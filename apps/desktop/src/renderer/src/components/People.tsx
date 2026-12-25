@@ -20,7 +20,7 @@ import {
   createDefaultTeam,
   createTeammates,
   type AiAgentInput,
-} from '../services/swarm';
+} from '../services/agents';
 import { notify, setState, useStore } from '../store';
 import { loadModels } from '../services/agent';
 import { PageHeader } from './PageHeader';

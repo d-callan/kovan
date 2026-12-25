@@ -1,7 +1,7 @@
 import type { AiAgent } from '@kovan/shared';
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
 import { insertMention, mentionMatches, mentionQuery } from '../../../shared/mentions';
-import { loadAiAgents } from '../services/swarm';
+import { loadAiAgents } from '../services/agents';
 import { reloadMembers } from '../services/team';
 import { useStore } from '../store';
 import { Avatar } from './ui';

@@ -1,4 +1,4 @@
-import { can, swarmBadge, type Session, type Workspace } from '@kovan/shared';
+import { can, type Session, type Workspace } from '@kovan/shared';
 import { t } from '../i18n';
 import { DialogKeys } from './DialogKeys';
 import {
@@ -121,42 +121,6 @@ function ago(iso: string): string {
   return hours < 48 ? t('{n}h ago', { n: hours }) : t('{n}d ago', { n: Math.round(hours / 24) });
 }
 
-/** The card's swarm line: its state, its tasks by state, and spend against the budget. */
-function SwarmLine({ session }: { session: Session }) {
-  const swarm = session.swarm!;
-  const t = session.tasks;
-  const parts = [
-    t.running && `${t.running} running`,
-    t.waiting && `${t.waiting} waiting`,
-    session.taskApprovals.length && `${session.taskApprovals.length} need approval`,
-    t.done && `${t.done} done`,
-    t.failed && `${t.failed} failed`,
-    t.blocked && `${t.blocked} blocked`,
-  ].filter(Boolean);
-  const share = swarm.budget ? Math.min(100, (swarm.spent / swarm.budget) * 100) : 0;
-  return (
-    <div className="session-card-swarm" title={swarm.pausedReason ?? undefined}>
-      <div className="small">
-        <span className={`swarm-status ${swarmBadge(swarm).tone}`}>
-          {swarmBadge(swarm).label.toUpperCase()}
-        </span>{' '}
-        <span className={t.failed || t.blocked ? 'swarm-line-bad' : 'muted'}>
-          {parts.join(' · ') || 'no tasks yet'}
-        </span>
-      </div>
-      <div className="session-card-plan">
-        <div className={`plan-bar ${share >= 100 ? 'full' : ''}`}>
-          <span style={{ width: `${share}%` }} />
-        </div>
-        <span className="muted small mono">
-          {formatCost(swarm.spent)}
-          {swarm.budget !== null ? ` / ${formatCost(swarm.budget)}` : ''}
-        </span>
-      </div>
-    </div>
-  );
-}
-
 function SessionCard({ session }: { session: Session }) {
   const state = sessionState(session);
   const sponsors = session.running.map((r) => nameOf(session, r.userId));
@@ -188,7 +152,6 @@ function SessionCard({ session }: { session: Session }) {
           </span>
         </div>
       )}
-      {session.swarm && <SwarmLine session={session} />}
       {session.touchedFiles.length > 0 && (
         <div className="session-card-files mono">
           <FileCode2 size={11} /> {session.touchedFiles.slice(0, 2).join(', ')}
@@ -230,18 +193,10 @@ function Alerts({ sessions }: { sessions: Session[] }) {
       .filter((p) => p.state === 'awaiting' && p.userId !== userId)
       .map((p) => ({ session: s, p })),
   );
-  // Tasks a swarm won't start without a yes, and swarms that stopped themselves (budget, limit).
+  // Tasks that wait for a person's approval.
   const taskAsks = sessions.flatMap((s) => s.taskApprovals.map((a) => ({ session: s, a })));
-  const pausedSwarms = sessions.filter(
-    (s) => s.swarm?.status === 'paused' && s.swarm.pausedReason && s.status === 'active',
-  );
   if (
-    approvals.length +
-      handoffs.length +
-      outcomes.length +
-      awaiting.length +
-      taskAsks.length +
-      pausedSwarms.length ===
+    approvals.length + handoffs.length + outcomes.length + awaiting.length + taskAsks.length ===
     0
   )
     return null;
@@ -258,7 +213,7 @@ function Alerts({ sessions }: { sessions: Session[] }) {
             <CircleHelp size={14} className="alert-icon" />
             <div className="alert-text">
               <div>
-                A swarm task needs a yes: <b>{a.title}</b>
+                A task needs a yes: <b>{a.title}</b>
               </div>
               <div className="muted small">
                 {a.reason} · {session.title}
@@ -286,20 +241,6 @@ function Alerts({ sessions }: { sessions: Session[] }) {
           </div>
         );
       })}
-      {pausedSwarms.map((s) => (
-        <div key={`sw:${s.id}`} className="alert alert-danger">
-          <Hand size={14} className="alert-icon" />
-          <div className="alert-text">
-            <div>A swarm paused itself: {s.swarm!.pausedReason}</div>
-            <div className="muted small">
-              {s.title} · raise the budget and resume, or stop it, in the session
-            </div>
-          </div>
-          <button className="btn btn-sm btn-primary" onClick={() => void openSession(s.id)}>
-            Open
-          </button>
-        </div>
-      ))}
       {awaiting.map(({ session, p }) => (
         <div key={`aw:${session.id}:${p.userId}`} className="alert alert-danger">
           <Hand size={14} className="alert-icon" />

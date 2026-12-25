@@ -2,9 +2,9 @@ import type { ServerMessage } from '@kovan/shared';
 import { getState } from '../store';
 import { api } from './api';
 import { loadComments, loadMemories, loadPlan } from './collab';
+import { loadAiAgents } from './agents';
 import { loadActivity } from './flow';
 import { loadSessions } from './sessions';
-import { loadAiAgents, loadSwarm } from './swarm';
 import { loadSubagents } from './sync';
 
 /**
@@ -21,7 +21,6 @@ async function resync(workspaceId: string): Promise<void> {
     loadAiAgents(workspaceId),
     loadComments(workspaceId),
     loadMemories(workspaceId),
-    ...sessions.filter((id) => s.swarms[id]).map((id) => loadSwarm(id)),
     ...(room ? [loadPlan(room), loadActivity(room), loadSubagents(room)] : []),
   ]);
 }

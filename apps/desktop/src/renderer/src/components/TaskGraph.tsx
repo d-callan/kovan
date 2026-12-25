@@ -1,9 +1,7 @@
 import { t } from '../i18n';
-import { can, graphColumns, swarmBadge, type PlanStep, type Session } from '@kovan/shared';
-import { Pause, Square } from 'lucide-react';
+import { can, graphColumns, type PlanStep, type Session } from '@kovan/shared';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { answerStepApproval, loadPlan } from '../services/collab';
-import { controlAgent, setSwarmStatus } from '../services/swarm';
 import { workspaceMode } from '../services/team';
 import { useStore } from '../store';
 
@@ -26,7 +24,6 @@ const usd = (n: number) => `$${n < 1 ? n.toFixed(4) : n.toFixed(2)}`;
  */
 export function TaskGraph({ session }: { session: Session }) {
   const plan = useStore((s) => s.plans[session.id]);
-  const swarm = useStore((s) => s.swarms[session.id]?.swarm ?? null);
   const workspace = useStore((s) => s.teamWorkspaces.find((w) => w.id === session.workspaceId));
   const members = useStore((s) => s.members[session.workspaceId]?.members);
   const me = useStore((s) => s.user?.id);
@@ -41,7 +38,6 @@ export function TaskGraph({ session }: { session: Session }) {
   const columns = graphColumns(steps.map((s) => ({ ...s, key: s.id })));
   const role = workspace?.role;
   const canApprove = Boolean(role && can(role, 'approval.answer')) && session.status === 'active';
-  const canSteer = Boolean(role && can(role, 'agent.steer')) && session.status === 'active';
   const nameOf = (id: string | null) =>
     session.participants.find((p) => p.userId === id)?.name ??
     members?.find((m) => m.userId === id)?.name ??
@@ -100,28 +96,11 @@ export function TaskGraph({ session }: { session: Session }) {
             .join(' · ')}
         </span>
         <span className="spacer" />
-        {swarm && (
-          <span className="mono small">
-            Swarm {swarmBadge(swarm).label.toLowerCase()} · {usd(swarm.spent)}
-            {swarm.budget !== null ? ` of ${usd(swarm.budget)}` : ''}
-          </span>
-        )}
-        {swarm?.status === 'running' && canSteer && (
-          <>
-            <button className="btn btn-sm" onClick={() => void setSwarmStatus(swarm, 'paused')}>
-              <Pause size={12} /> Pause
-            </button>
-            <button className="btn btn-sm" onClick={() => void setSwarmStatus(swarm, 'stopped')}>
-              <Square size={11} /> Stop
-            </button>
-          </>
-        )}
       </div>
-      {swarm?.pausedReason && <div className="swarm-reason">{swarm.pausedReason}</div>}
       {steps.length === 0 ? (
         <div className="replay-empty muted">
-          No tasks yet. A swarm's lead splits its goal into tasks here; people add plan steps in the
-          Plan section.
+          No tasks yet. People add plan steps in the Plan section; delegated tasks and their states
+          appear here.
         </div>
       ) : (
         <div className="task-graph" ref={box}>
@@ -176,21 +155,6 @@ export function TaskGraph({ session }: { session: Session }) {
                       )}
                     </div>
                   )}
-                  {s.runState === 'running' &&
-                    swarm?.status === 'running' &&
-                    canSteer &&
-                    s.ownerId &&
-                    swarm.agents.some((a) => a.agentId === s.ownerId) && (
-                      <div className="task-node-actions">
-                        <button
-                          className="btn btn-sm"
-                          title={`Stop ${nameOf(s.ownerId)}'s work on this task`}
-                          onClick={() => void controlAgent(swarm, 'stop', s.ownerId!)}
-                        >
-                          <Square size={11} /> Stop task
-                        </button>
-                      </div>
-                    )}
                   {s.approval && s.approval !== 'pending' && (
                     <div className="muted small">
                       {s.approval} by {s.approvedBy === me ? 'you' : nameOf(s.approvedBy)}

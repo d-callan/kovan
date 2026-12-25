@@ -27,7 +27,7 @@ import { GithubClient } from './github.js';
 import { SessionCheckouts } from '@kovan/runner';
 import { SessionSync } from './sessionSync.js';
 import { SubagentRunner } from '@kovan/runner';
-import { SwarmRunner } from '@kovan/runner';
+import { TeammateRunner } from '@kovan/runner';
 import { KOVAN_APPEND_PROMPT } from './harnesses/claudeCode.js';
 import { codexMcpArgs, type McpServerSpec } from './harnesses/codex.js';
 import { detectAgents, searchFirst, userPath, type ExternalAgent } from './harnesses/detect.js';
@@ -184,10 +184,10 @@ const brain = new BrainClient(
       void flow.onMessage(message).catch((error: unknown) => console.warn('Lane flow:', error));
       void desk.onMessage(message).catch((error: unknown) => console.warn('Desk:', error));
       sessionSync.onMessage(message);
-      swarms.onMessage(message);
+      teammates.onMessage(message);
       // Someone wrote in the lane of an AI teammate this machine runs.
       if (message.type === 'steer' && message.laneUserId !== brain.status().user?.id)
-        void swarms
+        void teammates
           .direct({
             sessionId: message.sessionId,
             agentId: message.laneUserId,
@@ -441,14 +441,13 @@ const arena = new ArenaRunner({
   onProgress: (progress) => broadcast('arena:progress', progress),
 });
 
-const swarms = new SwarmRunner({
+const teammates = new TeammateRunner({
   request: (method, path, body, options) => brain.request(method, path, body, options),
   me: () => brain.status().user,
   laneEvent: (sessionId, event, touched, agentId) => {
     if (brain.status().signedIn) brain.laneEvent(sessionId, event, touched, agentId);
   },
   subagents,
-  run: runDetached,
   execution: async (_agent, preference?) => {
     // Directly delegated teammates use the execution chosen when they joined the session.
     // Accounts remain host-scoped: the stored harness/model is matched back to this machine's
@@ -502,8 +501,6 @@ const desk = new Desk({
   takeover: (sessionId, laneUserId) => flow.takeover(sessionId, laneUserId),
   continueWith: (handoffId) => flow.continueWith(handoffId),
   handoff: (sessionId, toUserId) => flow.handoff(sessionId, toUserId),
-  checkout: (session) => checkouts.ensure(session),
-  launchSwarm: (swarmId, root) => swarms.launch(swarmId, root),
   prompt: (session, text) => flow.prompt(session, text),
 });
 const github = new GithubClient({
@@ -837,7 +834,6 @@ void app.whenReady().then(async () => {
     checkouts,
     sessionSync,
     subagents,
-    swarms,
     arena,
     github,
     issues,
@@ -934,24 +930,12 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 
-let swarmsPaused = false;
-app.on('before-quit', (event) => {
-  // Swarms this app runs pause first (a moment), so nobody takes them for still working.
-  if (!swarmsPaused) {
-    swarmsPaused = true;
-    if (swarms.runningIds().length) {
-      event.preventDefault();
-      void swarms
-        .pauseAll('The app running it was closed: resume it to go on')
-        .finally(() => app.quit());
-      return;
-    }
-  }
+app.on('before-quit', () => {
   for (const ctx of contexts.values()) ctx.close();
   sessionSync.detachAll();
   liveDiffs.stop();
   subagents.stopAll();
-  swarms.stopAll();
+  teammates.stopAll();
   arena.stop();
   // MCP servers started for agents stop with the app.
   void mcp.stop();

@@ -24,10 +24,10 @@ import {
 import { api } from './api';
 import { completeStep } from './onboarding';
 import { loadPlan } from './collab';
+import { loadAiAgents } from './agents';
 import { loadActivity } from './flow';
 import { openTeamWorkspace, reloadMembers } from './team';
 import { attachSync, loadSubagents } from './sync';
-import { loadAiAgents, loadSwarm } from './swarm';
 import { openWorkspace } from './workspace';
 
 function request<T>(method: HttpMethod, path: string, body?: unknown): Promise<T> {
@@ -315,7 +315,6 @@ export async function openSession(sessionId: string): Promise<void> {
     void loadPlan(sessionId);
     void loadActivity(sessionId);
     void loadSubagents(sessionId);
-    void loadSwarm(sessionId);
     void loadAiAgents(session.workspaceId);
     void reloadMembers(session.workspaceId);
     // The room starts empty each time it opens, so the server sends it everything again (a

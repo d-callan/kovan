@@ -13,7 +13,6 @@ import { registerDeskRoutes } from './desk/routes.js';
 import { registerPushRoutes } from './push/routes.js';
 import { registerCollabRoutes } from './collab/routes.js';
 import { registerSessionRoutes } from './sessions/routes.js';
-import { registerSwarmRoutes } from './swarm/routes.js';
 import { registerBillingRoutes } from './billing/routes.js';
 import { signInCode } from './auth/code.js';
 import { messagePage } from './auth/pages.js';
@@ -124,14 +123,8 @@ export async function buildApp(
     );
     registerAuthRoutes(scoped, ctx);
   });
-  // Requests made for one run of a swarm: refused once the swarm was launched again elsewhere.
-  app.addHook('preHandler', async (req) => {
-    const fence = req.headers['x-kovan-fence'];
-    if (typeof fence === 'string') await ctx.swarm.checkFence(fence);
-  });
   registerApiRoutes(app, ctx);
   registerSessionRoutes(app, ctx);
-  registerSwarmRoutes(app, ctx);
   registerBillingRoutes(app, ctx);
   registerCollabRoutes(app, ctx);
   registerDeskRoutes(app, ctx);

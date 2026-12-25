@@ -572,9 +572,6 @@ export interface InvokeContract {
   ) => SessionPr;
   /** Checks the PR on GitHub; a merged PR completes the session. */
   'pr:refresh': (sessionId: string) => SessionPr | null;
-  /** Launches (or resumes) the session's swarm on this machine; you pay for its agents. */
-  'swarm:launch': (swarmId: string) => Swarm;
-  'swarm:running': (swarmId: string) => boolean;
   /** Runs the same task for several configurations of Kovan's agent, apart from your checkout. */
   'arena:start': (request: ArenaRequest) => { arenaId: string; commit: string };
   'arena:stop': () => void;
@@ -779,8 +776,6 @@ export const INVOKE_CHANNELS = [
   'impact:working',
   'pr:create',
   'pr:refresh',
-  'swarm:launch',
-  'swarm:running',
   'arena:start',
   'arena:stop',
   'arena:running',

@@ -31,8 +31,6 @@ import type {
   Workspace,
   AiAgent,
   Learning,
-  Swarm,
-  SwarmMessage,
 } from '@kovan/shared';
 import type { ModelInfo } from '@kovan/model-gateway';
 import type {
@@ -197,8 +195,6 @@ interface State {
   subagents: Record<string, Subagent[]>;
   /** AI teammates per workspace. */
   aiAgents: Record<string, AiAgent[]>;
-  /** Each session's swarm and its chat. */
-  swarms: Record<string, { swarm: Swarm | null; messages: SwarmMessage[] }>;
   /** Shared knowledge and this person's own preferences, per workspace. */
   learnings: Record<string, Learning[]>;
   conversations: ConversationSummary[];
@@ -251,8 +247,8 @@ interface State {
   /** Approval cards waiting in live sessions, across workspaces (the alerts strip). */
   approvals: SessionApproval[];
   room: Room | null;
-  /** What the open session shows: its lanes, task graph, replay, final diff or swarm chat. */
-  roomTab: 'lanes' | 'tasks' | 'replay' | 'diff' | 'swarm';
+  /** What the open session shows: its lanes, task graph, replay or final diff. */
+  roomTab: 'lanes' | 'tasks' | 'replay' | 'diff';
   boardWorkspace: string | null;
   boardTab: 'active' | 'history';
   newSessionOpen: boolean;
@@ -326,7 +322,6 @@ export const useStore = create<State>(() => ({
   sync: null,
   subagents: {},
   aiAgents: {},
-  swarms: {},
   learnings: {},
   conversations: [],
   conversation: null,

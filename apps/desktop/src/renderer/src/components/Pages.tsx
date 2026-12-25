@@ -1,16 +1,9 @@
-import {
-  swarmBadge,
-  type Participant,
-  type Session,
-  type Swarm,
-  type SwarmMessage,
-} from '@kovan/shared';
+import type { Participant, Session } from '@kovan/shared';
 import { t } from '../i18n';
-import { Bot, ChevronsUpDown, FolderGit2, Hexagon, Minus, Plus, Workflow } from 'lucide-react';
+import { Bot, ChevronsUpDown, FolderGit2, Minus, Plus, Workflow } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { HARNESS_NAMES, type Harness } from '../../../shared/agent';
 import { loadSessions, openSession } from '../services/sessions';
-import { loadSwarm } from '../services/swarm';
 import { addWorkspace } from '../services/team';
 import { showView, useStore } from '../store';
 import { PageHeader } from './PageHeader';
@@ -20,8 +13,8 @@ const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 2;
 const GRID = 24;
 
-const COL = { repo: 40, session: 300, agent: 560, swarm: 860 };
-const W = { repo: 210, session: 220, agent: 250, swarm: 260 };
+const COL = { repo: 40, session: 300, agent: 560 };
+const W = { repo: 210, session: 220, agent: 250 };
 const AGENT_H = 52;
 const GAP = 12;
 const SESSION_H = 44;
@@ -31,14 +24,12 @@ const BLOCK_GAP = 36;
 interface AgentNode {
   key: string;
   participant: Participant;
-  task: string | null;
   y: number;
 }
 interface SessionNode {
   session: Session;
   y: number;
   agents: AgentNode[];
-  swarm: { swarm: Swarm; messages: SwarmMessage[]; y: number; h: number } | null;
 }
 interface RepoNode {
   id: string;
@@ -50,10 +41,7 @@ interface RepoNode {
 const NO_SESSIONS: Session[] = [];
 
 /** Lays repositories, their live sessions and the agents in them out in columns. */
-function layout(
-  repos: { id: string; name: string; sessions: Session[] }[],
-  swarms: Record<string, { swarm: Swarm | null; messages: SwarmMessage[] }>,
-): RepoNode[] {
+function layout(repos: { id: string; name: string; sessions: Session[] }[]): RepoNode[] {
   let y = 40;
   const out: RepoNode[] = [];
   for (const repo of repos) {
@@ -61,29 +49,15 @@ function layout(
     const start = y;
     const sessions: SessionNode[] = [];
     for (const session of repo.sessions) {
-      const sw = swarms[session.id]?.swarm ?? null;
       const lanes = session.participants.filter((p) => p.mode === 'join');
       const top = y;
       const agents = lanes.map((p, i) => ({
         key: `${session.id}:${p.userId}`,
         participant: p,
-        task: sw?.agents.find((a) => a.agentId === p.userId)?.task ?? null,
         y: top + i * (AGENT_H + GAP),
       }));
       const height = Math.max(SESSION_H, agents.length * (AGENT_H + GAP) - GAP);
-      const swarmAgents = agents.filter((a) =>
-        sw?.agents.some((x) => x.agentId === a.participant.userId),
-      );
-      const swarm =
-        sw && swarmAgents.length
-          ? {
-              swarm: sw,
-              messages: swarms[session.id]?.messages ?? [],
-              y: (swarmAgents[0]!.y + swarmAgents.at(-1)!.y + AGENT_H) / 2 - 50,
-              h: 100,
-            }
-          : null;
-      sessions.push({ session, y: top + height / 2 - SESSION_H / 2, agents, swarm });
+      sessions.push({ session, y: top + height / 2 - SESSION_H / 2, agents });
       y += height + BLOCK_GAP;
     }
     const end = y - BLOCK_GAP;
@@ -109,7 +83,6 @@ export function AgentsPage() {
   const isMac = useStore((s) => s.isMac);
   const workspaces = useStore((s) => s.teamWorkspaces);
   const sessions = useStore((s) => s.sessions);
-  const swarms = useStore((s) => s.swarms);
   const [filter, setFilter] = useState('all');
   const [zoom, setZoom] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
@@ -118,19 +91,6 @@ export function AgentsPage() {
   useEffect(() => {
     if (signedIn) void loadSessions();
   }, [signedIn]);
-  // Swarm chats for the sessions that have one.
-  const withSwarm = useMemo(
-    () =>
-      Object.values(sessions)
-        .flat()
-        .filter((s) => s.swarm)
-        .map((s) => s.id)
-        .join(','),
-    [sessions],
-  );
-  useEffect(() => {
-    for (const id of withSwarm.split(',').filter(Boolean)) void loadSwarm(id);
-  }, [withSwarm]);
 
   const repos = useMemo(
     () =>
@@ -138,9 +98,8 @@ export function AgentsPage() {
         workspaces
           .filter((w) => filter === 'all' || w.id === filter)
           .map((w) => ({ id: w.id, name: w.name, sessions: sessions[w.id] ?? NO_SESSIONS })),
-        swarms,
       ),
-    [workspaces, sessions, swarms, filter],
+    [workspaces, sessions, filter],
   );
 
   const clampZoom = (z: number) =>
@@ -213,7 +172,7 @@ export function AgentsPage() {
             className="graph-plane"
             style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})` }}
           >
-            <svg className="graph-links" width={1200} height={4000}>
+            <svg className="graph-links" width={900} height={4000}>
               {repos.flatMap((r) =>
                 r.sessions.flatMap((s) => [
                   <path
@@ -232,24 +191,6 @@ export function AgentsPage() {
                       )}
                     />
                   )),
-                  ...(s.swarm
-                    ? s.agents
-                        .filter((a) =>
-                          s.swarm!.swarm.agents.some((x) => x.agentId === a.participant.userId),
-                        )
-                        .map((a) => (
-                          <path
-                            key={`w${a.key}`}
-                            className="swarm"
-                            d={link(
-                              COL.agent + W.agent,
-                              a.y + AGENT_H / 2,
-                              COL.swarm,
-                              s.swarm!.y + s.swarm!.h / 2,
-                            )}
-                          />
-                        ))
-                    : []),
                 ]),
               )}
             </svg>
@@ -269,14 +210,7 @@ export function AgentsPage() {
                       style={{ left: COL.session, top: s.y, width: W.session }}
                       onClick={() => void openSession(s.session.id)}
                     >
-                      <div className="node-kicker">
-                        SESSION
-                        {s.session.swarm && (
-                          <span className="node-swarm-tag">
-                            <Hexagon size={9} /> Swarm
-                          </span>
-                        )}
-                      </div>
+                      <div className="node-kicker">SESSION</div>
                       <div className="node-title">{s.session.title}</div>
                     </button>
                     {s.agents.map((a) => {
@@ -303,43 +237,15 @@ export function AgentsPage() {
                             </span>
                           </div>
                           <div className="node-text">
-                            {a.task ??
-                              (p.kind === 'agent' && p.hostName
-                                ? `Runs on ${p.hostName}'s machine`
-                                : p.state === 'waiting'
-                                  ? 'Needs a yes'
-                                  : '')}
+                            {p.kind === 'agent' && p.hostName
+                              ? `Runs on ${p.hostName}'s machine`
+                              : p.state === 'waiting'
+                                ? 'Needs a yes'
+                                : ''}
                           </div>
                         </div>
                       );
                     })}
-                    {s.swarm && (
-                      <div
-                        className="node node-swarm"
-                        style={{ left: COL.swarm, top: s.swarm.y, width: W.swarm }}
-                        onClick={() => void openSession(s.session.id)}
-                        {...pressable(
-                          () => void openSession(s.session.id),
-                          `The swarm in ${s.session.title}: open the session`,
-                        )}
-                      >
-                        <div className="node-swarm-head">
-                          <Hexagon size={10} /> SWARM ·{' '}
-                          {s.swarm.swarm.status === 'running'
-                            ? 'LIVE'
-                            : swarmBadge(s.swarm.swarm).label.toUpperCase()}
-                        </div>
-                        {s.swarm.messages.slice(-3).map((m) => (
-                          <div key={m.id} className="node-swarm-msg">
-                            <b>{m.fromName}</b> → {m.toName ?? 'all'} {m.text}
-                          </div>
-                        ))}
-                        {s.swarm.messages.length === 0 && (
-                          <div className="node-swarm-msg muted">{s.swarm.swarm.goal}</div>
-                        )}
-                        <div className="node-swarm-foot">Click to open the swarm chat</div>
-                      </div>
-                    )}
                   </div>
                 ))}
               </div>

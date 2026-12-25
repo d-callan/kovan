@@ -24,8 +24,6 @@ function setup(over: Partial<DeskDeps> = {}) {
     takeover: vi.fn(async () => ({ status: 'requested', resume: null })),
     continueWith: vi.fn(async () => ({ resume: 'Resuming at step 2 of 3.' })),
     handoff: vi.fn(async () => ({})),
-    checkout: vi.fn(async () => ({ root: '/work/lobby' })),
-    launchSwarm: vi.fn(async () => ({})),
     prompt: vi.fn(async () => 'started' as const),
     ...over,
   };
@@ -73,36 +71,6 @@ describe('work asked for on the phone', () => {
     });
     await desk.onMessage(ask({ kind: 'handoff', sessionId: 's1', toUserId: 'bob' }));
     expect(deps.handoff).not.toHaveBeenCalled();
-  });
-
-  it('resumes a swarm in the session’s checkout and reports a failure as one', async () => {
-    const { desk, deps, calls } = setup({
-      launchSwarm: vi.fn(async () => {
-        throw new Error('The budget is spent ($1.00 of $1.00): raise it first');
-      }),
-    });
-    await desk.onMessage(ask({ kind: 'resume', swarmId: 'sw1', sessionId: 's1' }));
-    expect(deps.checkout).toHaveBeenCalledWith({
-      id: 's1',
-      workspaceId: 'w1',
-      title: 'Lobby race',
-      branch: 'kovan/lobby',
-    });
-    expect(deps.launchSwarm).toHaveBeenCalledWith('sw1', '/work/lobby');
-    expect(done(calls)).toMatchObject({
-      ok: false,
-      message: 'The budget is spent ($1.00 of $1.00): raise it first',
-    });
-  });
-
-  it('launches a swarm set up on the phone in the session’s checkout', async () => {
-    const { desk, deps, calls } = setup();
-    await desk.onMessage(ask({ kind: 'launch', swarmId: 'sw1', sessionId: 's1' }));
-    expect(deps.launchSwarm).toHaveBeenCalledWith('sw1', '/work/lobby');
-    expect(done(calls)).toMatchObject({
-      ok: true,
-      message: 'The swarm is running on your desktop, on your key.',
-    });
   });
 
   it('prompts the person’s own agent wherever the workspace is set up', async () => {

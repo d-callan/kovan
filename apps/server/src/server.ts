@@ -19,7 +19,6 @@ import { Hub } from './realtime/hub.js';
 import { CollabService } from './collab/service.js';
 import { FlowService } from './sessions/flow.js';
 import { SubagentService } from './sessions/subagents.js';
-import { SwarmService } from './swarm/service.js';
 import { BillingService } from './billing/service.js';
 import { StripeClient } from './billing/stripe.js';
 import { SessionService } from './sessions/service.js';
@@ -69,7 +68,6 @@ export async function createContext(config: Config, options: StartOptions = {}) 
   const sessions = new SessionService(db, enc, hub, (m) => console.warn(m));
   const flow = new FlowService(db, enc, hub, sessions);
   const subagents = new SubagentService(db, hub, sessions);
-  const swarm = new SwarmService(db, enc, hub, sessions);
   const desk = new DeskService(db, hub, sessions);
   const senders = pushSenders(config, (m) => console.warn(m));
   const push = new PushService(
@@ -81,7 +79,6 @@ export async function createContext(config: Config, options: StartOptions = {}) 
   );
   sessions.push = push;
   flow.push = push;
-  swarm.push = push;
   const billing = new BillingService(
     db,
     config,
@@ -99,31 +96,10 @@ export async function createContext(config: Config, options: StartOptions = {}) 
     console.warn(m),
   );
   sessions.events = events;
-  swarm.events = events;
   events.start();
   const eventSweep = setInterval(() => void events.sweep().catch(() => {}), 6 * 3_600_000);
   eventSweep.unref();
   const machines = new Machines(db);
-  desk.launchOnMachine = async (swarmId, userId) => {
-    const { swarm: launched } = await swarm.launch(swarmId, userId, 'auto');
-    const session = await sessions.row(launched.sessionId);
-    return (session.machineId && (await machines.nameOf(session.machineId))) || 'a machine';
-  };
-  swarm.chooseMachine = (workspaceId, choice) => machines.choose(workspaceId, choice);
-  swarm.machineUser = (machineId) => machines.userOf(machineId);
-  // Work on a machine that went quiet is paused, not left looking busy (or done).
-  const lostCheck = setInterval(
-    () =>
-      void machines
-        .lost()
-        .then((lost) =>
-          Promise.all(lost.map((l) => swarm.machineLost(l.swarmId, l.sessionId, l.machine))),
-        )
-        .then(() => swarm.sweepLaunchers())
-        .catch(() => {}),
-    30_000,
-  );
-  lostCheck.unref();
   const idempotency = new Idempotency(db);
   const idempotencySweep = setInterval(() => void idempotency.sweep().catch(() => {}), 3_600_000);
   idempotencySweep.unref();
@@ -135,7 +111,6 @@ export async function createContext(config: Config, options: StartOptions = {}) 
   });
   sessions.start();
   const collab = new CollabService(db, hub, sessions);
-  swarm.planChanged = (sessionId) => collab.changed(sessionId);
   collab.push = push;
   const ctx: AppContext = {
     config,
@@ -148,7 +123,6 @@ export async function createContext(config: Config, options: StartOptions = {}) 
     collab,
     flow,
     subagents,
-    swarm,
     desk,
     push,
     billing,
@@ -167,7 +141,6 @@ export async function createContext(config: Config, options: StartOptions = {}) 
     clearInterval(auditSweep);
     clearInterval(idempotencySweep);
     clearInterval(eventSweep);
-    clearInterval(lostCheck);
     events.close();
     await sessions.close();
     hub.close();

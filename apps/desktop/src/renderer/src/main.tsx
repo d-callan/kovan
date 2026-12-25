@@ -9,7 +9,7 @@ import { initCollab } from './services/collab';
 import { initLiveAgents } from './services/liveAgents';
 import { initFlow } from './services/flow';
 import { initSync } from './services/sync';
-import { initSwarm } from './services/swarm';
+import { initAgents } from './services/agents';
 import { initSessions } from './services/sessions';
 import { initTeam } from './services/team';
 import { initUpdates, installUpdate } from './services/settings';
@@ -63,7 +63,7 @@ async function boot(): Promise<void> {
   initFlow();
   initSync();
   initUpdates();
-  initSwarm();
+  initAgents();
   void loadModels();
   void loadExternalAgents();
   await restoreWorkspace();
