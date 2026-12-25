@@ -13,6 +13,7 @@ import type { Mailer } from './mail.js';
 import type { Hub } from './realtime/hub.js';
 import type { CollabService } from './collab/service.js';
 import type { FlowService } from './sessions/flow.js';
+import type { AgentService } from './agents/service.js';
 import type { SessionService } from './sessions/service.js';
 import type { SubagentService } from './sessions/subagents.js';
 import type { BillingService } from './billing/service.js';
@@ -26,6 +27,7 @@ export interface AppContext {
   providers: Partial<Record<'github' | 'google', OAuthProvider>>;
   hub: Hub;
   sessions: SessionService;
+  agents: AgentService;
   collab: CollabService;
   flow: FlowService;
   subagents: SubagentService;

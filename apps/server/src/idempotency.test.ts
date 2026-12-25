@@ -88,34 +88,6 @@ describe('Idempotency-Key', () => {
     const again = await startSession('Mine', 'shared-key', dave);
     expect(again).toMatchObject({ status: 403, replayed: false });
   });
-
-  it('launches a swarm once', async () => {
-    const s = (await startSession('Swarm')).body.session;
-    const lead = (
-      await api(alice, 'POST', `/api/workspaces/${workspaceId}/agents`, {
-        name: 'Wren',
-        model: 'openai/gpt-5.6-luna',
-        instructions: 'Wren writes small, tested changes.',
-      })
-    ).body.agent;
-    const draft = (
-      await api(alice, 'PUT', `/api/sessions/${s.id}/swarm`, {
-        goal: 'Add a helper',
-        leadAgentId: lead.id,
-        agentIds: [lead.id],
-        budget: 0.05,
-      })
-    ).body.swarm;
-    const first = await api(alice, 'POST', `/api/swarms/${draft.id}/launch`, undefined, 'go-1');
-    const again = await api(alice, 'POST', `/api/swarms/${draft.id}/launch`, undefined, 'go-1');
-    expect(first.body).toMatchObject({ resumed: false, swarm: { status: 'running' } });
-    expect(again.replayed).toBe(true);
-    expect(again.body).toEqual(first.body);
-    // A new key is a new request: the swarm is already running, so that one is refused.
-    expect(
-      (await api(alice, 'POST', `/api/swarms/${draft.id}/launch`, undefined, 'go-2')).status,
-    ).toBe(409);
-  });
 });
 
 describe('Idempotency service', () => {

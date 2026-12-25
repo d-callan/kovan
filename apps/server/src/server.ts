@@ -21,6 +21,7 @@ import { FlowService } from './sessions/flow.js';
 import { SubagentService } from './sessions/subagents.js';
 import { BillingService } from './billing/service.js';
 import { StripeClient } from './billing/stripe.js';
+import { AgentService } from './agents/service.js';
 import { SessionService } from './sessions/service.js';
 import { AppleSignIn } from './auth/apple.js';
 
@@ -67,6 +68,7 @@ export async function createContext(config: Config, options: StartOptions = {}) 
   });
   const sessions = new SessionService(db, enc, hub, (m) => console.warn(m));
   const flow = new FlowService(db, enc, hub, sessions);
+  const agents = new AgentService(db, enc, hub, sessions);
   const subagents = new SubagentService(db, hub, sessions);
   const desk = new DeskService(db, hub, sessions);
   const senders = pushSenders(config, (m) => console.warn(m));
@@ -79,6 +81,7 @@ export async function createContext(config: Config, options: StartOptions = {}) 
   );
   sessions.push = push;
   flow.push = push;
+  agents.push = push;
   const billing = new BillingService(
     db,
     config,
@@ -120,6 +123,7 @@ export async function createContext(config: Config, options: StartOptions = {}) 
     providers,
     hub,
     sessions,
+    agents,
     collab,
     flow,
     subagents,

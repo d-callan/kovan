@@ -280,10 +280,15 @@ describe('sessions', () => {
     );
     expect(resolved['approval']).toMatchObject({ status: 'approved', answeredBy: bob.id });
     // Everyone can see afterwards who let it run.
-    const feed = (await api(alice, 'GET', `/api/sessions/${s.id}/activity`)).body.activity as {
-      kind: string;
-      text: string;
-    }[];
+    let feed: { kind: string; text: string }[] = [];
+    for (let tries = 0; tries < 20; tries++) {
+      feed = (await api(alice, 'GET', `/api/sessions/${s.id}/activity`)).body.activity as {
+        kind: string;
+        text: string;
+      }[];
+      if (feed.some((x) => x.kind === 'approval_answered')) break;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
     expect(feed.find((x) => x.kind === 'approval_answered')?.text).toBe(
       "bob approved alice's agent: Run this?",
     );

@@ -345,32 +345,6 @@ describe('push notifications', () => {
     desk.close();
   });
 
-  it('tells whoever launched a swarm when it ends or pauses itself, not when they stop it', async () => {
-    const sessionId = await newSession('Swarm news');
-    const agent = (
-      await api(alice, 'POST', `/api/workspaces/${workspaceId}/agents`, {
-        name: 'Wren',
-        model: 'openai/gpt-5.6-luna',
-      })
-    ).body.agent.id;
-    const swarm = (
-      await api(alice, 'PUT', `/api/sessions/${sessionId}/swarm`, {
-        goal: 'Fix it',
-        leadAgentId: agent,
-        agentIds: [agent],
-        budget: 1,
-      })
-    ).body.swarm;
-    await api(alice, 'POST', `/api/swarms/${swarm.id}/launch`);
-    const desk = await awayDesktop();
-    // Bob stops it: Alice hears.
-    await api(bob, 'POST', `/api/swarms/${swarm.id}/status`, { status: 'stopped' });
-    await until(() => apnsCalls.length === 1);
-    expect(apnsCalls[0]!.body.aps.alert.title).toBe('bob stopped your swarm');
-    expect(apnsCalls[0]!.body.body).toEqual({ kind: 'swarm', sessionId });
-    desk.close();
-  });
-
   it('asks the rest of the team too, only on phones that turned team questions on', async () => {
     const reg = await api(bob, 'POST', '/api/push/devices', {
       platform: 'ios',

@@ -8,6 +8,7 @@ import { readFile } from 'node:fs/promises';
 import { eq, sql } from 'drizzle-orm';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { ZodError } from 'zod';
+import { registerAgentRoutes } from './agents/routes.js';
 import { registerApiRoutes } from './api/routes.js';
 import { registerDeskRoutes } from './desk/routes.js';
 import { registerPushRoutes } from './push/routes.js';
@@ -124,6 +125,7 @@ export async function buildApp(
     registerAuthRoutes(scoped, ctx);
   });
   registerApiRoutes(app, ctx);
+  registerAgentRoutes(app, ctx);
   registerSessionRoutes(app, ctx);
   registerBillingRoutes(app, ctx);
   registerCollabRoutes(app, ctx);
