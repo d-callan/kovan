@@ -327,10 +327,16 @@ function TaskBox({ session, participant }: { session: Session; participant: Part
             : participant.hostName
               ? t("Runs on {host}'s machine · paid by {host}", { host: participant.hostName })
               : t('Not running on any machine')}
+          {!running && canAsk && ' · starts only when you send it'}
         </span>
         <span className="spacer" />
         {canAsk && (
-          <button className="send-btn" title="Send (Enter)" disabled={!text.trim()} onClick={send}>
+          <button
+            className="send-btn"
+            title={running ? 'Send guidance (Enter)' : 'Delegate this task (Enter)'}
+            disabled={!text.trim()}
+            onClick={send}
+          >
             <ArrowUp size={14} />
           </button>
         )}

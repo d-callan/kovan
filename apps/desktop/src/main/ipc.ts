@@ -717,12 +717,15 @@ export function registerIpc(deps: IpcDeps): void {
     const root = gitRoot(ctx);
     return root ? isConnected(root) : false;
   });
-  handle('session:steer', (ctx, sessionId, laneUserId, text) => {
-    const id = randomUUID();
+  handle('session:steer', async (ctx, sessionId, laneUserId, text) => {
     const me = deps.brain.status().user?.id;
     const local = ctx.agents?.laneConversation(sessionId);
-    if (laneUserId === me && local) return { sent: ctx.agents!.steer(local, { id, text }) };
-    return { sent: deps.brain.steer(sessionId, laneUserId, id, text) };
+    if (laneUserId === me && local)
+      return { sent: ctx.agents!.steer(local, { id: randomUUID(), text }) };
+    // Use the HTTP endpoint rather than fire-and-forget websocket steering: authorization,
+    // offline-host and ended-session failures come back here instead of disappearing silently.
+    await deps.brain.request('POST', `/api/sessions/${sessionId}/steer`, { laneUserId, text });
+    return { sent: true };
   });
   handle('session:takeover', (_ctx, sessionId, laneUserId) =>
     deps.flow.takeover(sessionId, laneUserId),

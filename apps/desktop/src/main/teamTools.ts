@@ -451,9 +451,15 @@ export class TeamTools {
         text: `${member.name} has no agent in this session. Leave a comment for them instead.`,
         isError: true,
       };
-    if (!this.brain.steer(sessionId, member.userId, randomUUID(), text.slice(0, 10_000)))
-      return { text: "Kovan is offline; the message wasn't sent.", isError: true };
-    return { text: `Sent to ${member.name}'s agent; it gets it before its next step.` };
+    try {
+      await this.brain.request('POST', `/api/sessions/${sessionId}/steer`, {
+        laneUserId: member.userId,
+        text: text.slice(0, 10_000),
+      });
+      return { text: `Sent to ${member.name}'s agent; it gets it before its next step.` };
+    } catch (error) {
+      return { text: `Not sent: ${(error as Error).message}`, isError: true };
+    }
   }
 
   private async recordMemory(
