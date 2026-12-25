@@ -54,6 +54,15 @@ export function registerMachineRoutes(app: FastifyInstance, ctx: AppContext): vo
     return { ok: true };
   });
 
+  app.post('/api/sessions/:id/machine-retry', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const row = await sessions.visible(id, user.id);
+    await authorize(db, row.workspaceId, user.id, 'session.start');
+    await machines.retry(id, user.id);
+    return { session: await sessions.announce(id) };
+  });
+
   app.put('/api/sessions/:id/checkout', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = z.object({ id: z.string() }).parse(req.params);

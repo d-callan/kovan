@@ -51,6 +51,16 @@ function backgroundNotify(title: string, body: string): void {
   void api.invoke('app:notify', title, body);
 }
 
+/** Asks the owning machine connector to retry assigned instructions after failure or a stall. */
+export async function retryMachineRun(sessionId: string): Promise<void> {
+  try {
+    await request('POST', `/api/sessions/${sessionId}/machine-retry`);
+    toast('Asked the machine connector to retry.');
+  } catch (error) {
+    reportError(error);
+  }
+}
+
 // ---------- loading ----------
 
 export function initSessions(): void {

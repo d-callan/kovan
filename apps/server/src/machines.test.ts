@@ -258,6 +258,15 @@ describe('machines', () => {
       .where(eq(machines.id, session.machine.id));
     const stalled = (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session;
     expect(stalled.machineOnline).toBe(false);
+    expect((await api(bob, 'POST', `/api/sessions/${session.id}/machine-retry`)).status).toBe(403);
+    expect((await api(alice, 'POST', `/api/sessions/${session.id}/machine-retry`)).status).toBe(
+      200,
+    );
+    const retry = await api(key, 'POST', `/api/machines/${session.machine.id}/heartbeat`, {});
+    expect(retry.body.work[0]).toMatchObject({
+      sessionId: session.id,
+      instructions: 'Fix the cart total and run its tests.',
+    });
   });
 
   it('say where their checkout is, and that shows on the session and in events', async () => {

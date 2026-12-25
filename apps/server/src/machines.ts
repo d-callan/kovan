@@ -227,6 +227,33 @@ export class Machines {
       .where(eq(sessions.id, sessionId));
   }
 
+  /** Explicitly retries pending machine instructions after a failure or offline stall. */
+  async retry(sessionId: string, userId: string): Promise<void> {
+    const [row] = await this.db
+      .select({
+        machineId: sessions.machineId,
+        instructions: sessions.instructions,
+        startedAt: sessions.machineStartedAt,
+        error: sessions.machineError,
+      })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId));
+    if (!row?.machineId || !row.instructions) throw notFound('Machine assignment not found');
+    const [machine] = await this.db.select().from(machines).where(eq(machines.id, row.machineId));
+    if (!machine) throw notFound('Machine not found');
+    if ((await this.principalOf(userId)) !== machine.ownerId)
+      throw forbidden('Only the machine owner can retry its assigned work.');
+    const online = Date.now() - machine.lastSeenAt.getTime() < ONLINE_MS;
+    if (row.startedAt && !row.error && online)
+      throw conflict(
+        'The machine connector is still healthy; wait for it or end the session first.',
+      );
+    await this.db
+      .update(sessions)
+      .set({ machineStartedAt: null, machineError: null, updatedAt: new Date() })
+      .where(eq(sessions.id, sessionId));
+  }
+
   /** Active sessions assigned to machines that stopped reporting. */
   async lost(): Promise<{ sessionId: string; machine: string }[]> {
     return this.db

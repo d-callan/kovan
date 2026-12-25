@@ -45,6 +45,7 @@ import {
   leaveSession,
   openSession,
   openSessionCheckout,
+  retryMachineRun,
   sessionState,
   watchSession,
 } from '../services/sessions';
@@ -697,6 +698,11 @@ function SessionTab({ session }: { session: Session }) {
                     : 'Waiting for the machine connector'}
             </div>
             {session.worktreePath && <div className="muted rail-path">{session.worktreePath}</div>}
+            {(session.machineError || session.machineOnline === false) && (
+              <button className="btn btn-sm" onClick={() => void retryMachineRun(session.id)}>
+                Retry on this machine
+              </button>
+            )}
           </div>
         </div>
       )}
