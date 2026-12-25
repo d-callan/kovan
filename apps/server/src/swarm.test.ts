@@ -135,6 +135,24 @@ describe('AI teammates', () => {
       model: 'default',
     });
 
+    // Only the machine running the teammate reports the execution chosen when work starts.
+    expect(
+      (
+        await api(alice, 'PATCH', `/api/sessions/${s.id}/agents/${lark.id}/execution`, {
+          harness: 'devin',
+          model: 'swe-2-1-medium',
+        })
+      ).status,
+    ).toBe(403);
+    const execution = await api(bob, 'PATCH', `/api/sessions/${s.id}/agents/${lark.id}/execution`, {
+      harness: 'devin',
+      model: 'swe-2-1-medium',
+    });
+    expect(execution.status).toBe(200);
+    expect(
+      execution.body.session.participants.find((p: { userId: string }) => p.userId === lark.id),
+    ).toMatchObject({ harness: 'devin', model: 'swe-2-1-medium' });
+
     const a = await connect(h, alice.token);
     await a.waitFor((m) => m.type === 'welcome');
     a.send({

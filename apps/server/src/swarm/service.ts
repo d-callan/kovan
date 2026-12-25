@@ -286,6 +286,42 @@ export class SwarmService {
     return { workspaceId: row.a.workspaceId, name: row.name };
   }
 
+  /** The machine running an AI teammate reports the execution actually chosen for its task. */
+  async updateExecution(
+    sessionId: string,
+    userId: string,
+    agentId: string,
+    execution: { harness: string; model: string },
+  ): Promise<void> {
+    const session = await this.sessions.row(sessionId);
+    if (session.status !== 'active') throw conflict('This session has ended');
+    const agent = await this.agentRow(agentId);
+    if (agent.a.workspaceId !== session.workspaceId || agent.a.archivedAt)
+      throw notFound('AI teammate not found');
+    const [lane] = await this.db
+      .select({ hostId: sessionParticipants.hostId, leftAt: sessionParticipants.leftAt })
+      .from(sessionParticipants)
+      .where(
+        and(
+          eq(sessionParticipants.sessionId, sessionId),
+          eq(sessionParticipants.userId, agentId),
+        ),
+      );
+    if (!lane || lane.leftAt) throw notFound('AI teammate is not in this session');
+    if (lane.hostId !== userId)
+      throw forbidden('Only the machine running this AI teammate can report its execution');
+    await this.db
+      .update(sessionParticipants)
+      .set({ harness: execution.harness, model: execution.model })
+      .where(
+        and(
+          eq(sessionParticipants.sessionId, sessionId),
+          eq(sessionParticipants.userId, agentId),
+        ),
+      );
+    await this.sessions.announce(sessionId);
+  }
+
   /**
    * Puts an AI teammate in a session with its own lane, ready for work on the caller's machine
    * (on their key). Adding it starts no turn; anyone may steer or prompt it, and only that

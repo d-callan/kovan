@@ -487,6 +487,14 @@ export class SwarmRunner {
       .join('\n');
     const executionPromise = this.deps.execution?.(agent);
     const execution = executionPromise ? await executionPromise : null;
+    // The binding is chosen here, when work starts, not when the participant was added: keep
+    // what everyone sees in the lane honest if the host's execution order changed meanwhile.
+    void this.deps
+      .request('PATCH', `/api/sessions/${session.id}/agents/${agent.id}/execution`, {
+        harness: execution?.harness ?? 'kovan',
+        model: execution?.model ?? agent.model,
+      })
+      .catch(() => undefined);
     const outcome = await new Promise<SubagentOutcome>((resolve) => {
       this.deps.laneEvent(
         session.id,

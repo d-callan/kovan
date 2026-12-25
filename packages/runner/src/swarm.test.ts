@@ -86,6 +86,7 @@ function fakeBrain(
   const locks: { path: string; userId: string; userName: string }[] = [];
   const hires: Record<string, unknown>[] = [];
   const learnings: Record<string, unknown>[] = [];
+  const executions: Record<string, unknown>[] = [];
   /** The fences requests carried, and whether the swarm was launched again elsewhere. */
   const fences: (string | undefined)[] = [];
   const moved = { now: false };
@@ -158,6 +159,10 @@ function fakeBrain(
       } as T;
     if (method === 'POST' && path.endsWith('/mention/answer')) {
       answers.push(b);
+      return { ok: true } as T;
+    }
+    if (method === 'PATCH' && path.endsWith('/execution')) {
+      executions.push({ path, ...b });
       return { ok: true } as T;
     }
     if (method === 'POST' && /^\/api\/agents\/[^/]+\/spend$/.test(path)) {
@@ -314,6 +319,7 @@ function fakeBrain(
     fences,
     moved,
     learnings,
+    executions,
     runs,
     agentSpend,
     answers,
@@ -1713,6 +1719,13 @@ describe('Swarm chat', () => {
       model: 'devin-default',
       effort: null,
     });
+    expect(t.brain.executions).toEqual([
+      {
+        path: `/api/sessions/session-1/agents/${TERN}/execution`,
+        harness: 'devin',
+        model: 'devin-default',
+      },
+    ]);
     expect(
       t.lanes.some(
         (lane) =>

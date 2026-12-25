@@ -93,6 +93,15 @@ export function registerSwarmRoutes(app: FastifyInstance, ctx: AppContext): void
     });
     return { session: await ctx.sessions.view(id) };
   });
+  app.patch('/api/sessions/:id/agents/:agentId/execution', async (req) => {
+    const user = await requireUser(ctx, req);
+    const params = z.object({ id: z.string(), agentId: z.string().uuid() }).parse(req.params);
+    const input = z
+      .object({ harness: z.string().trim().min(1).max(40), model: z.string().trim().min(1).max(200) })
+      .parse(req.body);
+    await swarm.updateExecution(params.id, user.id, params.agentId, input);
+    return { session: await ctx.sessions.view(params.id) };
+  });
   // An AI teammate called into a conversation with @: it joins if needed and gets the request.
   app.post('/api/sessions/:id/mention', async (req) => {
     const user = await requireUser(ctx, req);
