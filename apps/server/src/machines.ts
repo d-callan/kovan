@@ -184,13 +184,14 @@ export class Machines {
         harness: sessions.machineHarness,
         model: sessions.machineModel,
         startedAt: sessions.machineStartedAt,
+        completedAt: sessions.machineCompletedAt,
         error: sessions.machineError,
       })
       .from(sessions)
       .where(and(eq(sessions.machineId, machineId), eq(sessions.status, 'active')));
     return rows.map((row) => ({
       sessionId: row.sessionId,
-      ...(row.instructions && !row.startedAt && !row.error
+      ...(row.instructions && !row.startedAt && !row.completedAt && !row.error
         ? {
             instructions: row.instructions,
             ...(row.harness ? { harness: row.harness } : {}),
@@ -250,7 +251,12 @@ export class Machines {
       );
     await this.db
       .update(sessions)
-      .set({ machineStartedAt: null, machineError: null, updatedAt: new Date() })
+      .set({
+        machineStartedAt: null,
+        machineCompletedAt: null,
+        machineError: null,
+        updatedAt: new Date(),
+      })
       .where(eq(sessions.id, sessionId));
   }
 

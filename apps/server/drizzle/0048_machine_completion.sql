@@ -1,0 +1,1 @@
+ALTER TABLE "sessions" ADD COLUMN "machine_completed_at" timestamp with time zone;

@@ -373,6 +373,7 @@ export class SessionService {
         machineHarness: r.machineId ? r.machineHarness : null,
         machineModel: r.machineId ? r.machineModel : null,
         machineStartedAt: r.machineId ? iso(r.machineStartedAt) : null,
+        machineCompletedAt: r.machineId ? iso(r.machineCompletedAt) : null,
         machineError: r.machineId ? r.machineError : null,
         machineOnline: r.machineId
           ? Date.now() - machineNames.get(r.machineId)!.lastSeenAt.getTime() < 90_000
@@ -1122,6 +1123,31 @@ export class SessionService {
               reason,
               error: typeof e['error'] === 'string' ? redactText(e['error']).slice(0, 300) : null,
             });
+          if (row.machineId && row.instructions && !row.machineCompletedAt) {
+            const [machine] = await this.db
+              .select({ ownerId: machines.ownerId, userId: machines.userId })
+              .from(machines)
+              .where(eq(machines.id, row.machineId));
+            if (machine?.ownerId === userId || machine?.userId === userId) {
+              const finishedAt = new Date();
+              await this.db
+                .update(sessions)
+                .set({
+                  machineStartedAt: row.machineStartedAt ?? finishedAt,
+                  machineCompletedAt: finishedAt,
+                  updatedAt: finishedAt,
+                  ...(reason === 'error' || reason === 'step_limit'
+                    ? {
+                        machineError:
+                          typeof e['error'] === 'string'
+                            ? e['error'].slice(0, 1000)
+                            : `The machine run ended because of ${reason}.`,
+                      }
+                    : {}),
+                })
+                .where(eq(sessions.id, sessionId));
+            }
+          }
           if (reason === 'stopped' || reason === 'error')
             await this.activity(
               row,

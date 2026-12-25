@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { machines } from './db/schema.js';
 import { ONLINE_MS } from './machines.js';
-import { auth, oauthLogin, startHarness, type Harness } from './test/harness.js';
+import { auth, connect, oauthLogin, startHarness, type Harness } from './test/harness.js';
 
 let h: Harness;
 let alice: string; // owner
@@ -267,6 +267,35 @@ describe('machines', () => {
       sessionId: session.id,
       instructions: 'Fix the cart total and run its tests.',
     });
+
+    await api(alice, 'POST', `/api/sessions/${session.id}/join`, { mode: 'join' });
+    const c = await connect(h, alice);
+    await c.waitFor((m) => m.type === 'welcome');
+    c.send({ type: 'session.subscribe', sessionId: session.id });
+    await c.waitFor((m) => m.type === 'session.snapshot');
+    c.send({
+      type: 'lane.events',
+      sessionId: session.id,
+      events: [
+        { type: 'turn_start', turnId: 'machine-turn', model: 'claude-code · sonnet' },
+        { type: 'turn_end', turnId: 'machine-turn', reason: 'done', cost: 0.01 },
+      ],
+    });
+    await c.waitFor((m) => m.type === 'lane.events');
+    c.close();
+    await expect
+      .poll(
+        async () =>
+          (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session
+            .machineCompletedAt,
+      )
+      .not.toBeNull();
+    const done = (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session;
+    expect(done.machineError).toBeNull();
+    expect(Date.parse(done.machineStartedAt)).toBeGreaterThan(Date.now() - 60_000);
+    expect(Date.parse(done.machineCompletedAt)).toBeGreaterThan(Date.now() - 60_000);
+    const finished = await api(key, 'POST', `/api/machines/${session.machine.id}/heartbeat`, {});
+    expect(finished.body.work).toEqual([{ sessionId: session.id }]);
   });
 
   it('say where their checkout is, and that shows on the session and in events', async () => {

@@ -87,6 +87,7 @@ export const SessionSchema = z.object({
   machineHarness: z.string().nullable().optional(),
   machineModel: z.string().nullable().optional(),
   machineStartedAt: z.string().nullable().optional(),
+  machineCompletedAt: z.string().nullable().optional(),
   machineError: z.string().nullable().optional(),
   machineOnline: z.boolean().optional(),
   machineLastSeenAt: z.string().nullable().optional(),
