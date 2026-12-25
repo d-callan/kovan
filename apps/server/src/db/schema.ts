@@ -438,6 +438,7 @@ export const sessions = pgTable(
     machineHarness: text('machine_harness'),
     machineModel: text('machine_model'),
     machineStartedAt: timestamp('machine_started_at', { withTimezone: true }),
+    machineRunHeartbeatAt: timestamp('machine_run_heartbeat_at', { withTimezone: true }),
     machineCompletedAt: timestamp('machine_completed_at', { withTimezone: true }),
     machineError: text('machine_error'),
     createdAt: createdAt(),

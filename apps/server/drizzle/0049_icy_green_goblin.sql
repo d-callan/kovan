@@ -1,0 +1,1 @@
+ALTER TABLE "sessions" ADD COLUMN "machine_run_heartbeat_at" timestamp with time zone;

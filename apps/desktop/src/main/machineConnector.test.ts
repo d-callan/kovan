@@ -148,7 +148,9 @@ describe('machine connector', () => {
     expect(c.isAssigned('s1')).toBe(true);
     await c.tick();
     expect(requests.filter((r) => r.path === '/api/orgs/o1/machines')).toHaveLength(1);
-    expect(requests.filter((r) => r.path === '/api/machines/m1/heartbeat')).toHaveLength(1);
+    const heartbeats = requests.filter((r) => r.path === '/api/machines/m1/heartbeat');
+    expect(heartbeats).toHaveLength(1);
+    expect((heartbeats[0]?.body as { activeSessions?: string[] }).activeSessions).toEqual(['s1']);
     expect(checkout).toHaveBeenCalledTimes(1);
   });
 
@@ -184,6 +186,16 @@ describe('machine connector', () => {
     await c.tick();
     state.started = false;
     await c.tick();
+    expect(prompts).toHaveLength(1);
+    expect(state.started).toBe(true);
+  });
+
+  it('sends instructions into an already-running lane this connector did not start', async () => {
+    const requests: { method: string; path: string; body?: unknown }[] = [];
+    const checkout = vi.fn(async (_session: Session) => '/tmp/session-checkout');
+    const prompts: { session: Session; text: string; execution?: unknown }[] = [];
+    const state = { started: false, running: true };
+    await connector(requests, checkout, true, prompts, state).tick();
     expect(prompts).toHaveLength(1);
     expect(state.started).toBe(true);
   });

@@ -695,13 +695,18 @@ function SessionTab({ session }: { session: Session }) {
                   ? `Completed ${new Date(session.machineCompletedAt).toLocaleString()}`
                   : session.machineOnline === false
                     ? 'Machine offline: the connector may have crashed or gone to sleep'
-                    : session.machineStartedAt
-                      ? `Started ${new Date(session.machineStartedAt).toLocaleString()}`
-                      : 'Waiting for the machine connector'}
+                    : session.machineStartedAt && session.machineRunActive === false
+                      ? 'Machine run stalled: the connector is online but the harness is no longer active'
+                      : session.machineStartedAt
+                        ? `Started ${new Date(session.machineStartedAt).toLocaleString()}`
+                        : 'Waiting for the machine connector'}
             </div>
             {session.worktreePath && <div className="muted rail-path">{session.worktreePath}</div>}
             {(session.machineError ||
-              (session.machineOnline === false && !session.machineCompletedAt)) && (
+              (session.machineOnline === false && !session.machineCompletedAt) ||
+              (session.machineStartedAt &&
+                session.machineRunActive === false &&
+                !session.machineCompletedAt)) && (
               <button className="btn btn-sm" onClick={() => void retryMachineRun(session.id)}>
                 Retry on this machine
               </button>

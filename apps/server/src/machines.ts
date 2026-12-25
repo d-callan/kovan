@@ -6,7 +6,7 @@ import {
   type MachineHeartbeatSchema,
   type RegisterMachineSchema,
 } from '@kovan/shared';
-import { and, eq, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { Db } from './db/client.js';
 import { apiKeys, machines, orgMembers, sessions, users, workspaces } from './db/schema.js';
@@ -74,10 +74,11 @@ export class Machines {
   /** The machine's report: it is alive, and what it has now. */
   async heartbeat(machineId: string, userId: string, input: Heartbeat): Promise<Machine> {
     const row = await this.own(machineId, userId);
+    const seenAt = new Date();
     const [updated] = await this.db
       .update(machines)
       .set({
-        lastSeenAt: new Date(),
+        lastSeenAt: seenAt,
         ...(input.connectorVersion !== undefined
           ? { connectorVersion: input.connectorVersion }
           : {}),
@@ -89,6 +90,17 @@ export class Machines {
       })
       .where(eq(machines.id, row.id))
       .returning();
+    if (input.activeSessions?.length)
+      await this.db
+        .update(sessions)
+        .set({ machineRunHeartbeatAt: seenAt })
+        .where(
+          and(
+            eq(sessions.machineId, row.id),
+            eq(sessions.status, 'active'),
+            inArray(sessions.id, input.activeSessions),
+          ),
+        );
     return (await this.toMachines([updated!]))[0]!;
   }
 
@@ -215,14 +227,20 @@ export class Machines {
       .where(eq(sessions.id, sessionId));
     if (!row || row.machineId !== machineId) throw notFound('Machine assignment not found');
     await this.own(machineId, userId);
+    const reportedAt = new Date();
     await this.db
       .update(sessions)
       .set(
         outcome === 'started'
-          ? { machineStartedAt: new Date(), machineError: null, updatedAt: new Date() }
+          ? {
+              machineStartedAt: reportedAt,
+              machineRunHeartbeatAt: reportedAt,
+              machineError: null,
+              updatedAt: reportedAt,
+            }
           : {
               machineError: (error ?? 'The machine could not start the work.').slice(0, 1000),
-              updatedAt: new Date(),
+              updatedAt: reportedAt,
             },
       )
       .where(eq(sessions.id, sessionId));
@@ -235,6 +253,8 @@ export class Machines {
         machineId: sessions.machineId,
         instructions: sessions.instructions,
         startedAt: sessions.machineStartedAt,
+        runHeartbeatAt: sessions.machineRunHeartbeatAt,
+        completedAt: sessions.machineCompletedAt,
         error: sessions.machineError,
       })
       .from(sessions)
@@ -244,20 +264,54 @@ export class Machines {
     if (!machine) throw notFound('Machine not found');
     if ((await this.principalOf(userId)) !== machine.ownerId)
       throw forbidden('Only the machine owner can retry its assigned work.');
-    const online = Date.now() - machine.lastSeenAt.getTime() < ONLINE_MS;
-    if (row.startedAt && !row.error && online)
-      throw conflict(
-        'The machine connector is still healthy; wait for it or end the session first.',
-      );
+    const now = Date.now();
+    const online = now - machine.lastSeenAt.getTime() < ONLINE_MS;
+    const runSeenAt = row.runHeartbeatAt ?? row.startedAt;
+    const runActive = Boolean(
+      row.startedAt &&
+      !row.error &&
+      !row.completedAt &&
+      runSeenAt &&
+      now - runSeenAt.getTime() < ONLINE_MS,
+    );
+    if (runActive && online)
+      throw conflict('The machine run is still active; wait for it or end the session first.');
     await this.db
       .update(sessions)
       .set({
         machineStartedAt: null,
+        machineRunHeartbeatAt: null,
         machineCompletedAt: null,
         machineError: null,
         updatedAt: new Date(),
       })
       .where(eq(sessions.id, sessionId));
+  }
+
+  /** Current lease state for every unfinished machine run, for stall transition announcements. */
+  async leaseStates(): Promise<{ sessionId: string; active: boolean }[]> {
+    const rows = await this.db
+      .select({
+        sessionId: sessions.id,
+        startedAt: sessions.machineStartedAt,
+        runHeartbeatAt: sessions.machineRunHeartbeatAt,
+      })
+      .from(sessions)
+      .where(
+        and(
+          eq(sessions.status, 'active'),
+          isNotNull(sessions.machineId),
+          isNotNull(sessions.instructions),
+          isNotNull(sessions.machineStartedAt),
+          isNull(sessions.machineCompletedAt),
+          isNull(sessions.machineError),
+        ),
+      );
+    const now = Date.now();
+    return rows.map((row) => {
+      const seenAt = row.runHeartbeatAt ?? row.startedAt!;
+      return { sessionId: row.sessionId, active: now - seenAt.getTime() < ONLINE_MS };
+    });
   }
 
   /** Active sessions assigned to machines that stopped reporting. */

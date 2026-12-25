@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { machines } from './db/schema.js';
+import { machines, sessions as sessionRows } from './db/schema.js';
 import { ONLINE_MS } from './machines.js';
 import { auth, connect, oauthLogin, startHarness, type Harness } from './test/harness.js';
 
@@ -296,6 +296,63 @@ describe('machines', () => {
     expect(Date.parse(done.machineCompletedAt)).toBeGreaterThan(Date.now() - 60_000);
     const finished = await api(key, 'POST', `/api/machines/${session.machine.id}/heartbeat`, {});
     expect(finished.body.work).toEqual([{ sessionId: session.id }]);
+  });
+
+  it('leases active machine runs and lets owners retry stalled harnesses', async () => {
+    await endAll();
+    const made = await api(founder, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+      title: 'Leased',
+      branch: 'kovan/leased',
+      machine: 'auto',
+      instructions: 'Fix the cart lease and run its tests.',
+    });
+    expect(made.status).toBe(200);
+    const session = made.body.session;
+    const key = session.machine.name === 'pi' ? piKey : macKey;
+    await api(key, 'POST', `/api/machines/${session.machine.id}/heartbeat`, {});
+    expect(
+      (
+        await api(key, 'POST', `/api/sessions/${session.id}/machine-run`, {
+          machineId: session.machine.id,
+          outcome: 'started',
+        })
+      ).status,
+    ).toBe(200);
+    let view = (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session;
+    expect(view.machineRunActive).toBe(true);
+    expect(Date.parse(view.machineRunHeartbeatAt)).toBeGreaterThan(Date.now() - 60_000);
+    expect(await h.ctx.machines.leaseStates()).toEqual([{ sessionId: session.id, active: true }]);
+
+    const expired = new Date(Date.now() - ONLINE_MS - 1000);
+    await h.ctx.db
+      .update(sessionRows)
+      .set({ machineStartedAt: expired, machineRunHeartbeatAt: expired })
+      .where(eq(sessionRows.id, session.id));
+    view = (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session;
+    expect(view.machineOnline).toBe(true);
+    expect(view.machineRunActive).toBe(false);
+    expect(await h.ctx.machines.leaseStates()).toEqual([{ sessionId: session.id, active: false }]);
+
+    const live = await api(key, 'POST', `/api/machines/${session.machine.id}/heartbeat`, {
+      activeSessions: [session.id],
+    });
+    expect(live.status).toBe(200);
+    view = (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session;
+    expect(view.machineRunActive).toBe(true);
+    expect((await api(alice, 'POST', `/api/sessions/${session.id}/machine-retry`)).status).toBe(
+      409,
+    );
+
+    await h.ctx.db
+      .update(sessionRows)
+      .set({ machineRunHeartbeatAt: expired })
+      .where(eq(sessionRows.id, session.id));
+    view = (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session;
+    expect(view.machineOnline).toBe(true);
+    expect(view.machineRunActive).toBe(false);
+    expect((await api(alice, 'POST', `/api/sessions/${session.id}/machine-retry`)).status).toBe(
+      200,
+    );
   });
 
   it('say where their checkout is, and that shows on the session and in events', async () => {

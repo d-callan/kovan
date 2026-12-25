@@ -105,6 +105,29 @@ export async function createContext(config: Config, options: StartOptions = {}) 
   const eventSweep = setInterval(() => void events.sweep().catch(() => {}), 6 * 3_600_000);
   eventSweep.unref();
   const machines = new Machines(db);
+  const machineLeaseStates = new Map<string, boolean>();
+  let machineLeasePrimed = false;
+  const sweepMachineLeases = async () => {
+    try {
+      const states = await machines.leaseStates();
+      const current = new Set<string>();
+      for (const state of states) {
+        current.add(state.sessionId);
+        const previous = machineLeaseStates.get(state.sessionId);
+        machineLeaseStates.set(state.sessionId, state.active);
+        if (machineLeasePrimed && previous !== undefined && previous !== state.active)
+          await sessions.announce(state.sessionId);
+      }
+      for (const sessionId of machineLeaseStates.keys())
+        if (!current.has(sessionId)) machineLeaseStates.delete(sessionId);
+      machineLeasePrimed = true;
+    } catch (error) {
+      console.warn('Machine lease sweep:', error);
+    }
+  };
+  const machineLeaseSweep = setInterval(() => void sweepMachineLeases(), 30_000);
+  machineLeaseSweep.unref();
+  void sweepMachineLeases();
   const projects = new Projects(db);
   const organizations = new Organizations(db);
   const idempotency = new Idempotency(db);
@@ -151,6 +174,7 @@ export async function createContext(config: Config, options: StartOptions = {}) 
     clearInterval(auditSweep);
     clearInterval(idempotencySweep);
     clearInterval(eventSweep);
+    clearInterval(machineLeaseSweep);
     events.close();
     await sessions.close();
     hub.close();

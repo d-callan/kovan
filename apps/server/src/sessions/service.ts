@@ -48,6 +48,7 @@ import {
 } from '../db/schema.js';
 import { conflict, forbidden, notFound } from '../errors.js';
 import { redact, redactText } from './redact.js';
+import { ONLINE_MS } from '../machines.js';
 
 /** Flush a lane's buffered events to the database after this many, or on a timer. */
 const FLUSH_EVENTS = 200;
@@ -373,10 +374,20 @@ export class SessionService {
         machineHarness: r.machineId ? r.machineHarness : null,
         machineModel: r.machineId ? r.machineModel : null,
         machineStartedAt: r.machineId ? iso(r.machineStartedAt) : null,
+        machineRunHeartbeatAt: r.machineId ? iso(r.machineRunHeartbeatAt) : null,
+        machineRunActive: r.machineId
+          ? Boolean(
+              r.machineStartedAt &&
+              !r.machineCompletedAt &&
+              !r.machineError &&
+              (r.machineRunHeartbeatAt ?? r.machineStartedAt) &&
+              Date.now() - (r.machineRunHeartbeatAt ?? r.machineStartedAt)!.getTime() < ONLINE_MS,
+            )
+          : undefined,
         machineCompletedAt: r.machineId ? iso(r.machineCompletedAt) : null,
         machineError: r.machineId ? r.machineError : null,
         machineOnline: r.machineId
-          ? Date.now() - machineNames.get(r.machineId)!.lastSeenAt.getTime() < 90_000
+          ? Date.now() - machineNames.get(r.machineId)!.lastSeenAt.getTime() < ONLINE_MS
           : undefined,
         machineLastSeenAt: r.machineId ? iso(machineNames.get(r.machineId)!.lastSeenAt) : null,
       };

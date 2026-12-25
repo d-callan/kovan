@@ -207,6 +207,8 @@ export const MachineHeartbeatSchema = z.object({
   slots: z.number().int().min(1).max(32).optional(),
   agents: z.array(MachineAgentSchema).max(20).optional(),
   repos: z.array(MachineRepoSchema).max(50).optional(),
+  /** Assigned sessions whose agent process is actively running on the machine right now. */
+  activeSessions: z.array(z.string().uuid()).max(32).optional(),
 });
 
 export const MachineSchema = z.object({

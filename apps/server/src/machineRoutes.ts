@@ -51,6 +51,7 @@ export function registerMachineRoutes(app: FastifyInstance, ctx: AppContext): vo
       })
       .parse(req.body);
     await machines.reportRun(id, body.machineId, user.id, body.outcome, body.error);
+    await sessions.announce(id);
     return { ok: true };
   });
 

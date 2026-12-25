@@ -48,6 +48,7 @@ export class MachineConnector {
   private again = false;
   private readonly machineIds = new Map<string, string>();
   private readonly prepared = new Set<string>();
+  private readonly launched = new Set<string>();
   private assigned = new Set<string>();
   private readonly retryAfter = new Map<string, number>();
 
@@ -105,6 +106,9 @@ export class MachineConnector {
             slots: 2,
             agents,
             repos: orgRepos.map(({ remote, path }) => ({ remote, path })),
+            activeSessions: [...this.assigned].filter((sessionId) =>
+              this.deps.laneRunning(sessionId),
+            ),
           };
           const known = this.machineIds.get(orgId);
           const response = known
@@ -175,12 +179,14 @@ export class MachineConnector {
       `/api/sessions/${sessionId}`,
     );
     try {
-      if (!this.deps.laneRunning(sessionId))
+      if (!(this.deps.laneRunning(sessionId) && this.launched.has(sessionId))) {
         await this.deps.prompt(
           session,
           work.instructions,
           work.harness ? { harness: work.harness, model: work.model ?? null } : undefined,
         );
+        this.launched.add(sessionId);
+      }
     } catch (error) {
       await this.deps
         .request('POST', `/api/sessions/${sessionId}/machine-run`, {
