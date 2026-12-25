@@ -1,9 +1,10 @@
 import type { AgentEvent, PermissionMode } from '@kovan/harness';
+import { git } from '@kovan/git-engine';
 import type { ExternalRunner } from '@kovan/runner';
 import { AcpConnection, AcpUpdateTranslator, stopGroup, type McpServerSpec } from '@kovan/runner';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { KOVAN_APPEND_PROMPT } from './claudeCode.js';
 
 type Json = Record<string, unknown>;
@@ -263,13 +264,23 @@ export class AcpRunner implements ExternalRunner {
       }),
       { mode: 0o600 },
     );
-    // Keep the lane's checkout clean: exclude it locally (never touching .gitignore).
-    const exclude = join(o.root, '.git', 'info', 'exclude');
+    // Keep the lane's checkout clean: exclude it locally (never touching .gitignore). In a
+    // worktree `.git` is a file, so ask git where the shared exclude file really is.
+    const located = await git(o.root, ['rev-parse', '--git-path', 'info/exclude'])
+      .then((out) => out.trim())
+      .catch(() => '');
+    const exclude = located
+      ? isAbsolute(located)
+        ? located
+        : join(o.root, located)
+      : join(o.root, '.git', 'info', 'exclude');
     const lines = await readFile(exclude, 'utf8').catch(() => '');
-    if (!lines.includes('.devin/config.local.json'))
+    if (!lines.includes('.devin/config.local.json')) {
+      await mkdir(dirname(exclude), { recursive: true }).catch(() => undefined);
       await writeFile(exclude, `${lines.trimEnd()}\n.devin/config.local.json\n`).catch(
         () => undefined,
       );
+    }
   }
 
   private async connect(): Promise<void> {

@@ -4,9 +4,23 @@ import type { Effort } from '@kovan/model-gateway';
 /** What a swarm needs of an agent while it works: is it busy, guide it, stop it. */
 export type LiveAgent = Pick<Agent, 'running' | 'steer' | 'stop'>;
 
-/** A Kovan agent outside any conversation (a subagent): its own events, its own approvals. */
+export type DetachedHarness = 'kovan' | 'claude-code' | 'codex' | 'antigravity' | 'devin';
+
+/** The host-scoped execution binding for one detached worker. */
+export interface ExecutionBinding {
+  harness: DetachedHarness;
+  model: string;
+  effort: Effort | null;
+  account?: string | undefined;
+}
+
+/** An agent outside any conversation (a subagent): its own events, its own approvals. */
 export interface DetachedRun {
   root: string;
+  /** Missing means Kovan's built-in agent, the original detached runner. */
+  harness?: DetachedHarness | undefined;
+  /** Which configured CLI account runs it, for external harnesses. */
+  account?: string | undefined;
   model: string;
   effort: Effort | null;
   mode: PermissionMode;

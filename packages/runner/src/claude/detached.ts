@@ -48,6 +48,8 @@ export interface ClaudeDetachedOptions {
   pathEnv: string;
   /** Claude Code's own report of the account limit. */
   onLimit?: (info: Record<string, unknown>) => void;
+  /** The account it runs as: its folder (CLAUDE_CONFIG_DIR); empty for the CLI's own sign-in. */
+  env?: Record<string, string>;
   /** JevRouter's classifier, for teammates set to JevRouter; without it Jev uses its rules. */
   jev?: JevClassifier;
   /** Answers the agent's questions (see `claudeDecider`); without it the agent decides. */
@@ -234,7 +236,7 @@ export async function runClaudeDetached(
     proc = runJsonLines(
       o.binary,
       args,
-      { cwd: run.root, pathEnv: o.pathEnv, name: 'Claude Code', input: true },
+      { cwd: run.root, pathEnv: o.pathEnv, name: 'Claude Code', input: true, env: o.env ?? {} },
       (line) => {
         if (input!.line(line)) parser.push(line);
       },

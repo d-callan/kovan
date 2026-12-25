@@ -1,4 +1,5 @@
 import type { AgentEvent } from '@kovan/harness';
+import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -138,6 +139,33 @@ describe('AcpRunner over the fake ACP agent', () => {
     expect(config.mcpServers.kovan.command).toBe('node');
     expect(config.mcpServers.kovan.transport).toBe('stdio');
     expect(events.at(-1)).toMatchObject({ type: 'turn_end', reason: 'done' });
+    acp.dispose();
+  });
+
+  it('excludes devin’s local MCP config correctly in a linked git worktree', async () => {
+    const base = join(tmpdir(), `kovan-acp-worktree-${Date.now()}`);
+    const repo = join(base, 'repo');
+    const worktree = join(base, 'worktree');
+    mkdirSync(repo, { recursive: true });
+    const inRepo = (args: string[], cwd = repo) =>
+      execFileSync('git', args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+    inRepo(['init', '-q']);
+    inRepo(['config', 'user.email', 'test@example.com']);
+    inRepo(['config', 'user.name', 'Test']);
+    writeFileSync(join(repo, 'file.txt'), 'start\n');
+    inRepo(['add', 'file.txt']);
+    inRepo(['commit', '-qm', 'start']);
+    inRepo(['worktree', 'add', '-q', worktree]);
+
+    const events: AgentEvent[] = [];
+    const acp = acpRunner(events, [], DEVIN_SPEC, async () => true, worktree);
+    await acp.send('fix the tests');
+
+    expect(readFileSync(join(repo, '.git', 'info', 'exclude'), 'utf8')).toContain(
+      '.devin/config.local.json',
+    );
+    const status = execFileSync('git', ['status', '--short'], { cwd: worktree }).toString();
+    expect(status).not.toContain('.devin/config.local.json');
     acp.dispose();
   });
 

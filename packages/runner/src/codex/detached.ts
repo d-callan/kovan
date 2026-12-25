@@ -31,6 +31,8 @@ export interface CodexDetachedOptions {
   /** Node (or the app itself run as Node) to start the MCP server with. */
   nodePath: string;
   pathEnv: string;
+  /** The account it runs as: its folder (CODEX_HOME); empty for the CLI's own sign-in. */
+  env?: Record<string, string>;
 }
 
 /**
@@ -258,7 +260,7 @@ export async function runCodexDetached(
   const proc = runJsonLines(
     o.binary,
     ['app-server', '-c', 'approval_policy="on-request"', ...codexMcpArgs(mcp)],
-    { cwd: run.root, pathEnv: o.pathEnv, name: 'Codex', input: true },
+    { cwd: run.root, pathEnv: o.pathEnv, name: 'Codex', input: true, env: o.env ?? {} },
     onLine,
   );
   child = proc.child;

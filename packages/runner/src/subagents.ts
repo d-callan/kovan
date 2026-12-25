@@ -40,6 +40,8 @@ export interface StartSubagent {
   task: string;
   model: string;
   effort: DetachedRun['effort'];
+  harness?: DetachedRun['harness'];
+  account?: string | undefined;
   /** The parent lane's permissions: a subagent may run commands only when the parent may freely. */
   parentMode: DetachedRun['mode'];
   /** An AI teammate doing this task for a swarm, instead of an anonymous subagent. */
@@ -354,6 +356,8 @@ export class SubagentRunner {
 
     const end = await this.deps.run({
       root: local.root,
+      ...(input.harness ? { harness: input.harness } : {}),
+      ...(input.account ? { account: input.account } : {}),
       model: input.model,
       effort: input.effort,
       // Edits are free inside its own worktree; commands only when the parent runs on Full.

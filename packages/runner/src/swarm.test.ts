@@ -1,7 +1,7 @@
 import type { Tool } from '@kovan/harness';
 import { canMoveTask, type Swarm, type SwarmMessage, type TaskState } from '@kovan/shared';
 import { describe, expect, it } from 'vitest';
-import type { DetachedRun } from './run.js';
+import type { DetachedRun, ExecutionBinding } from './run.js';
 import type { StartSubagent, SubagentOutcome } from './subagents.js';
 import { SwarmRunner } from './swarm.js';
 
@@ -405,6 +405,8 @@ function setup(
       run: DetachedRun,
       call: (tool: string, args: Record<string, unknown>) => Promise<string>,
     ): Promise<void>;
+    /** This host's execution choice for directly delegated teammates. */
+    execution?: ExecutionBinding | null;
     /** What a task's agent does as soon as it runs (with its tools), before it settles. */
     work?(
       title: string,
@@ -431,7 +433,7 @@ function setup(
   let leadSplits = 0;
   let parallel = 0;
   let maxSeen = 0;
-  const lanes: { agentId: string; type: string; askerId?: unknown }[] = [];
+  const lanes: { agentId: string; type: string; askerId?: unknown; text?: unknown }[] = [];
   const answers: { agent: string; prompt: string; tools: string[] }[] = [];
   const steers: { agent: string; text: string }[] = [];
   const runs: DetachedRun[] = [];
@@ -580,6 +582,7 @@ function setup(
         agentId,
         type: event.type,
         ...('askerId' in event ? { askerId: event.askerId } : {}),
+        ...('text' in event ? { text: event.text } : {}),
       }),
     subagents: {
       start: async (input) => {
@@ -599,6 +602,9 @@ function setup(
       },
     },
     checkoutOf: async () => '/repo',
+    ...(options.execution !== undefined
+      ? { execution: async () => options.execution ?? null }
+      : {}),
     notify: (title, body) => notices.push(`${title}: ${body}`),
     approvalPollMs: 20,
     ...(options.taskTimeoutMs ? { taskTimeoutMs: options.taskTimeoutMs } : {}),
@@ -1681,6 +1687,41 @@ describe('Swarm chat', () => {
       'running',
       'done',
     ]);
+  });
+
+  it('runs a directly delegated teammate on the host’s external execution binding', async () => {
+    const t = setup(1, {
+      execution: {
+        harness: 'devin',
+        model: 'devin-default',
+        effort: null,
+        account: 'devin-laptop',
+      },
+    });
+    const direct = t.runner.direct({
+      sessionId: 'session-1',
+      agentId: TERN,
+      text: 'Add a test for total()',
+      id: 'lane-external',
+      fromUserId: ME.id,
+      fromName: 'alice',
+    });
+    await until(() => t.started.length === 1);
+    expect(t.started[0]).toMatchObject({
+      harness: 'devin',
+      account: 'devin-laptop',
+      model: 'devin-default',
+      effort: null,
+    });
+    expect(
+      t.lanes.some(
+        (lane) =>
+          lane.agentId === TERN &&
+          lane.type === 'notice' &&
+          lane.text === 'Running with devin on this machine.',
+      ),
+    ).toBe(true);
+    await direct;
   });
 
   it("counts an AI teammate's direct task against its limit, and stops it there", async () => {

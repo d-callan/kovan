@@ -26,7 +26,7 @@ import {
   type TaskState,
 } from '@kovan/shared';
 import { commandAllowed } from './commandPolicy.js';
-import type { DetachedRun, LiveAgent } from './run.js';
+import type { DetachedRun, ExecutionBinding, LiveAgent } from './run.js';
 import { isAbsolute, relative as relativePath } from 'node:path';
 import type { ReviewInput, ReviewVerdict, SubagentOutcome, SubagentRunner } from './subagents.js';
 
@@ -62,6 +62,11 @@ export interface SwarmDeps {
   subagents: Pick<SubagentRunner, 'start' | 'discard' | 'rework'>;
   /** A turn of Kovan's agent in the session's checkout (the lead plans and reviews there). */
   run(run: DetachedRun): Promise<Extract<AgentEvent, { type: 'turn_end' }>>;
+  /**
+   * The host machine's execution choice for a directly delegated AI teammate. Null uses the
+   * teammate's own catalog model on Kovan's built-in runner.
+   */
+  execution?(agent: AiAgent): Promise<ExecutionBinding | null>;
   /** The session's checkout on this machine, if it has one. */
   checkoutOf(session: Session): Promise<string | null>;
   /** Tells the person on this machine something (a task can't start here). */
@@ -480,6 +485,8 @@ export class SwarmRunner {
     )
       .filter((l, i, all) => l !== '' || all[i - 1] !== '')
       .join('\n');
+    const executionPromise = this.deps.execution?.(agent);
+    const execution = executionPromise ? await executionPromise : null;
     const outcome = await new Promise<SubagentOutcome>((resolve) => {
       this.deps.laneEvent(
         session.id,
@@ -487,13 +494,28 @@ export class SwarmRunner {
         [],
         agent.id,
       );
+      if (execution?.harness && execution.harness !== 'kovan')
+        this.deps.laneEvent(
+          session.id,
+          {
+            type: 'notice',
+            tone: 'info',
+            text: `Running with ${execution.harness} on this machine.`,
+          },
+          [],
+          agent.id,
+        );
       void this.deps.subagents
         .start({
           sessionId: session.id,
           parentRoot: root,
           task: `${agent.name}: ${text.split('\n')[0]!.slice(0, 160)}`,
-          model: agent.model,
-          effort: agent.effort,
+          model: execution?.model ?? agent.model,
+          effort: execution?.effort ?? agent.effort,
+          ...(execution?.harness && execution.harness !== 'kovan'
+            ? { harness: execution.harness }
+            : {}),
+          ...(execution?.account ? { account: execution.account } : {}),
           parentMode: agent.mode,
           ...(mention ? { askFirst: (request) => this.ask(agent.id, request) } : {}),
           persona: {
@@ -531,18 +553,25 @@ export class SwarmRunner {
             onSettled: resolve,
           },
         })
-        .catch((error: unknown) =>
+        .catch((error: unknown) => {
+          const detail = (error as Error).message;
+          this.deps.laneEvent(
+            session.id,
+            { type: 'notice', tone: 'warn', text: `Could not start: ${detail}` },
+            [],
+            agent.id,
+          );
           resolve({
             status: 'failed',
-            detail: (error as Error).message,
+            detail,
             reply: null,
             checks: { passed: 0, total: 0 },
             results: [],
             verification: 'failed',
             untested: [],
             impact: null,
-          }),
-        );
+          });
+        });
     });
     job.agent = undefined;
     await this.answerCall(

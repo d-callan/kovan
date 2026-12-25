@@ -81,7 +81,13 @@ import { Delegations } from './delegations.js';
 import { conversationDigest } from '../shared/mentions.js';
 import type { CustomProviders } from './customProviders.js';
 import type { TeamCaller, TeamTools } from './teamTools.js';
-import { readJson, writeJson } from '@kovan/runner';
+import {
+  readJson,
+  runClaudeDetached,
+  runCodexDetached,
+  writeJson,
+  type ToolBridge,
+} from '@kovan/runner';
 import { COMMIT_SYSTEM, cleanMessage, commitContext, commitPrompt } from './commitMessage.js';
 
 const CATALOG_MAX_AGE_MS = 24 * 3_600_000;
@@ -269,6 +275,12 @@ export interface AgentHost {
   mcpConfig(conversationId: string, root: string): Promise<string>;
   /** The same MCP server as a command line, for CLIs configured by flags (Codex). */
   mcpServer(conversationId: string, root: string): McpServerSpec;
+  /** The app's private data folder, for detached workers' per-run MCP config. */
+  dataDir(): string;
+  /** The loopback bridge detached Claude Code/Codex workers' tools and approvals use. */
+  detachedBridge(): Promise<ToolBridge>;
+  /** The bundled MCP entry point detached Claude Code/Codex workers start. */
+  detachedMcpEntry(): string;
   /** Why a session checkout's agents must wait (a manual branch switch), or null. */
   paused?(root: string): string | null;
   /** A session lane finished a turn: teammates' snapshots held back meanwhile can apply now. */
@@ -301,6 +313,15 @@ export type { DetachedRun };
 /** Conversations with the native agent for one window, saved per workspace on disk. */
 export class AgentManager {
   private readonly live = new Map<string, Live>();
+  /** Approval callbacks for detached external runs, keyed by their run id. */
+  private readonly detachedApprovals = new Map<
+    string,
+    {
+      root: string;
+      approve: (request: ApprovalRequest) => Promise<boolean>;
+      onEvent: (event: AgentEvent) => void;
+    }
+  >();
   private catalog: { fetchedAt: number; models: ModelInfo[] } | null = null;
 
   constructor(
@@ -971,6 +992,7 @@ export class AgentManager {
    */
   async runDetached(run: DetachedRun): Promise<Extract<AgentEvent, { type: 'turn_end' }>> {
     const runId = `run-${randomUUID()}`;
+    if (run.harness && run.harness !== 'kovan') return this.runExternalDetached(run, runId);
     const { streamer, price } = await this.streamerFor(run.model, null, {
       id: runId,
       root: run.root,
@@ -1015,6 +1037,135 @@ export class AgentManager {
     const receipt = foldEvents(events).findLast((i) => i.kind === 'end');
     if (receipt?.kind === 'end' && receipt.receipt.length && !parseCustomModelId(run.model))
       this.host.reportUsage(run.root, runId, receipt.receipt);
+    return (
+      end ?? {
+        type: 'turn_end',
+        turnId: '',
+        reason: 'error',
+        cost: 0,
+        error: 'The agent did not finish',
+      }
+    );
+  }
+
+  /** Runs an external harness on one detached task, with approvals keyed by this run id. */
+  private async runExternalDetached(
+    run: DetachedRun,
+    runId: string,
+  ): Promise<Extract<AgentEvent, { type: 'turn_end' }>> {
+    const harness = run.harness as ExternalHarness;
+    const binary = await this.host.agentBinary(harness);
+    if (!binary) throw new Error(`${HARNESS_NAMES[harness]} is not installed on this machine.`);
+    const account = run.account ?? (await this.host.firstAccount?.(harness));
+    if (!account)
+      throw new Error(
+        `Add a ${HARNESS_NAMES[harness]} account first, in Settings → Agents → Accounts.`,
+      );
+    const env = await this.host.accountEnv?.(harness, account);
+    if (!env)
+      throw new Error(`That ${HARNESS_NAMES[harness]} account isn't on this machine any more.`);
+    // Nobody is necessarily watching a detached worker: never give it Full's unmediated access.
+    const mode = run.mode === 'full' ? 'allow' : run.mode;
+    const pathEnv = await this.host.pathEnv();
+    const approveWithEvents = async (request: ApprovalRequest): Promise<boolean> => {
+      run.onEvent({ type: 'approval', request });
+      const approved = await run.approve(request);
+      run.onEvent({ type: 'approval_resolved', id: request.id, approved });
+      return approved;
+    };
+    const limitAccount = accountOf({ harness, model: run.model, account });
+    if (harness === 'claude-code' || harness === 'codex') {
+      const bridge = await this.host.detachedBridge();
+      const worker = { ...run, mode, approve: approveWithEvents };
+      if (harness === 'claude-code')
+        return runClaudeDetached(worker, {
+          binary,
+          dataDir: this.host.dataDir(),
+          bridge,
+          mcpEntry: this.host.detachedMcpEntry(),
+          nodePath: process.execPath,
+          pathEnv,
+          env,
+          onLimit: (info) => void this.host.limits.report(limitAccount, claudeLimit(info)),
+        });
+      if (!(await codexHasAppServer(binary, pathEnv)))
+        throw new Error('This Codex has no app server (codex app-server): update it to run tasks.');
+      return runCodexDetached(worker, {
+        binary,
+        bridge,
+        mcpEntry: this.host.detachedMcpEntry(),
+        nodePath: process.execPath,
+        pathEnv,
+        env,
+      });
+    }
+    this.detachedApprovals.set(runId, {
+      root: run.root,
+      approve: run.approve,
+      onEvent: run.onEvent,
+    });
+    let end: Extract<AgentEvent, { type: 'turn_end' }> | null = null;
+    const onEvent = (event: AgentEvent) => {
+      if (event.type === 'turn_end') end = event;
+      run.onEvent(event);
+    };
+    const common = {
+      binary,
+      root: run.root,
+      model: run.model,
+      mode,
+      env,
+      onEvent,
+      pathEnv,
+    };
+    const approve = (toolName: string, input: Record<string, unknown>, toolUseId: string | null) =>
+      this.approvalFromAgent(runId, toolName, input, toolUseId);
+    try {
+      let runner: ExternalRunner;
+      switch (harness) {
+        case 'antigravity':
+          runner = new AcpRunner({
+            ...common,
+            spec: AGY_SPEC,
+            sessionId: null,
+            onSession: () => undefined,
+            mcpServer: this.host.mcpServer(runId, run.root),
+            approve,
+          });
+          break;
+        case 'devin':
+          runner = new AcpRunner({
+            ...common,
+            spec: DEVIN_SPEC,
+            sessionId: null,
+            onSession: () => undefined,
+            mcpServer: this.host.mcpServer(runId, run.root),
+            approve,
+          });
+          break;
+        default:
+          throw new Error(`No detached runner for harness ${String(harness)}`);
+      }
+      const stop = () => runner.stop();
+      run.signal.addEventListener('abort', stop, { once: true });
+      run.onAgent?.({
+        get running() {
+          return runner.running;
+        },
+        steer: (steer) => runner.steer?.(steer) ?? false,
+        stop: () => runner.stop(),
+      });
+      try {
+        await runner.send(run.task);
+      } finally {
+        run.signal.removeEventListener('abort', stop);
+        // ACP runners keep their agent process alive for interactive follow-up turns; a
+        // detached task owns no follow-up session, so it must not leak that process.
+        if (runner instanceof AcpRunner) runner.dispose();
+      }
+    } finally {
+      this.detachedApprovals.delete(runId);
+    }
     return (
       end ?? {
         type: 'turn_end',
@@ -1170,6 +1321,11 @@ export class AgentManager {
     return this.live.has(conversationId);
   }
 
+  /** Whether approval prompts for this id have somewhere to go: a lane or one detached run. */
+  hasApproval(conversationId: string): boolean {
+    return this.live.has(conversationId) || this.detachedApprovals.has(conversationId);
+  }
+
   async approvalFromAgent(
     conversationId: string,
     toolName: string,
@@ -1177,13 +1333,15 @@ export class AgentManager {
     toolUseId: string | null,
   ): Promise<boolean> {
     const live = this.live.get(conversationId);
-    if (!live) return false;
+    const detached = this.detachedApprovals.get(conversationId);
+    if (!live && !detached) return false;
+    const root = live?.stored.root ?? detached!.root;
     const id = toolUseId ?? randomUUID();
     const isCommand = toolName === 'Bash';
     const isEdit = ['Edit', 'MultiEdit', 'Write', 'NotebookEdit'].includes(toolName);
     // Someone else's tool, like Kovan's own MCP card: server · tool, secret values hidden.
     const mcp = /^mcp__([^_].*?)__(.+)$/.exec(toolName);
-    // "Always allow" chosen on an earlier card holds in this lane too.
+    // "Always allow" chosen on an earlier card holds here too.
     if (mcp && (await this.host.settings()).mcpAlwaysAllow.includes(toolName)) return true;
     const request: ApprovalRequest = {
       id,
@@ -1204,12 +1362,18 @@ export class AgentManager {
             ? `${mcp[1]} · ${mcp[2]}\n${JSON.stringify(maskSecrets(input), null, 2)}`.slice(0, 2000)
             : JSON.stringify(input, null, 2).slice(0, 2000),
       ...(typeof input['file_path'] === 'string'
-        ? { path: input['file_path'].replace(`${live.stored.root}/`, '') }
+        ? { path: input['file_path'].replace(`${root}/`, '') }
         : {}),
     };
-    this.onAgentEvent(live, { type: 'approval', request });
-    const approved = await this.waitForApproval(live, request);
-    this.onAgentEvent(live, { type: 'approval_resolved', id, approved });
+    if (detached) {
+      detached.onEvent({ type: 'approval', request });
+      const approved = await detached.approve(request);
+      detached.onEvent({ type: 'approval_resolved', id, approved });
+      return approved;
+    }
+    this.onAgentEvent(live!, { type: 'approval', request });
+    const approved = await this.waitForApproval(live!, request);
+    this.onAgentEvent(live!, { type: 'approval_resolved', id, approved });
     return approved;
   }
 

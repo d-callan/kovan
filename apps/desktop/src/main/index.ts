@@ -41,7 +41,7 @@ import { AgentAccounts, signedIn } from './agentAccounts.js';
 import { AgentLimits } from './agentLimits.js';
 import { ArenaRunner } from './arena.js';
 import { ISSUE_TOOL, IssueTool } from './issues.js';
-import { Bindings } from '@kovan/runner';
+import { Bindings, ToolBridge } from '@kovan/runner';
 import { CustomProviders } from './customProviders.js';
 import { BrainClient } from './brain.js';
 import { buildMenu } from './menu.js';
@@ -276,6 +276,22 @@ async function writeMcpConfig(conversationId: string | null, root: string): Prom
   return file;
 }
 
+let detachedToolBridge: Promise<ToolBridge> | null = null;
+/** One loopback bridge for detached Claude Code/Codex workers, started only when first needed. */
+function detachedBridge(): Promise<ToolBridge> {
+  if (!detachedToolBridge) {
+    const bridge = new ToolBridge(join(app.getPath('userData'), 'detached-run-bridge.json'));
+    detachedToolBridge = bridge.start().then(
+      () => bridge,
+      (error: unknown) => {
+        detachedToolBridge = null;
+        throw error;
+      },
+    );
+  }
+  return detachedToolBridge;
+}
+
 const team = new TeamTools(brain, bindings);
 const flow = new LaneFlow({
   brain,
@@ -304,7 +320,9 @@ const bridge = new Bridge(app.getPath('userData'), async ({ tool, args, root, co
   if (tool === 'approval_prompt') {
     const input = (args['input'] ?? {}) as Record<string, unknown>;
     const toolName = String(args['tool_name'] ?? 'a tool');
-    const ctx = [...contexts.values()].find((c) => conversationId && c.agents?.has(conversationId));
+    const ctx = [...contexts.values()].find(
+      (c) => conversationId && c.agents?.hasApproval(conversationId),
+    );
     const approved =
       ctx && conversationId
         ? await ctx.agents!.approvalFromAgent(
@@ -431,6 +449,20 @@ const swarms = new SwarmRunner({
   },
   subagents,
   run: runDetached,
+  execution: async () => {
+    // Directly delegated teammates use the host person's preferred explicit execution step.
+    // A leading Kovan step means the built-in runner; an external step runs that harness as the
+    // configured local account. Missing/invalid setup fails visibly rather than falling back.
+    const current = await settings.get();
+    const step = current.agentOrder[0];
+    if (!step || step.harness === 'kovan') return null;
+    return {
+      harness: step.harness,
+      model: step.model,
+      effort: current.agentEffort,
+      ...(step.account ? { account: step.account } : {}),
+    };
+  },
   checkoutOf: (session) =>
     checkouts.existing({
       id: session.id,
@@ -598,6 +630,9 @@ async function createWindow(folder: string | null = null): Promise<BrowserWindow
     pathEnv: userPath,
     mcpConfig: (conversationId, root) => writeMcpConfig(conversationId, root),
     mcpServer: (conversationId, root) => mcpServerSpec(conversationId, root),
+    dataDir: () => app.getPath('userData'),
+    detachedBridge,
+    detachedMcpEntry: () => join(import.meta.dirname, 'claude-mcp.js'),
     paused: (root) => sessionSync.pausedReason(root),
     workspaceOf: (root) => bindings.idFor(root),
     limits: agentLimits,
@@ -874,7 +909,10 @@ void app.whenReady().then(async () => {
   });
 });
 
-app.on('will-quit', () => void bridge.stop());
+app.on('will-quit', () => {
+  void bridge.stop();
+  void detachedToolBridge?.then((bridge) => bridge.stop());
+});
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
