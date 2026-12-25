@@ -47,7 +47,6 @@ import {
   KOVAN_AVATAR,
 } from '@kovan/shared';
 import type {
-  BackgroundStatus,
   ExternalAgentInfo,
   McpCheck,
   McpListing,
@@ -2634,9 +2633,6 @@ function AgentsSection() {
       {showing('more') && (
         <>
           <IssuesGroup />
-          <Group title="Background work">
-            <BackgroundAgentsRow />
-          </Group>
         </>
       )}
     </>
@@ -3074,8 +3070,8 @@ function IntegrationsGroup({ owned }: { owned: Workspace[] }) {
       <h3 className="settings-subhead">Machines</h3>
       <p className="setting-desc">
         {t(
-          'Computers that run agents without anyone at them ({agentd}), each with a key that has the {scope} scope. Work sent here goes to one that holds the repository.',
-          { agentd: 'agentd', scope: 'machine' },
+          'Computers registered for future unattended work, each with a key that has the {scope} scope. The machine connector is being rebuilt.',
+          { scope: 'machine' },
         )}
       </p>
       <MachineList key={`machines-${workspace.id}`} base={base} />
@@ -3164,53 +3160,8 @@ function GitAccess({ workspace }: { workspace: Workspace }) {
   );
 }
 
-/** This computer's own agentd, so swarms sent to it keep going after the app quits. */
-function BackgroundAgentsRow() {
-  const signedIn = useStore((s) => s.signedIn);
-  const [status, setStatus] = useState<BackgroundStatus | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    void api.invoke('background:status').then(setStatus);
-  }, []);
-  if (!signedIn) return null;
-  const set = async (enabled: boolean) => {
-    setBusy(true);
-    setError(null);
-    try {
-      setStatus(await api.invoke('background:set', enabled));
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <>
-      <Row
-        title="Background agents"
-        desc={
-          status?.enabled
-            ? `${status.running ? 'Running' : 'Not running'} as the machine "${status.name}". Swarms sent to it (Run on) keep going after you quit Kovan. Log: ${status.log}`
-            : "Keeps work going after you quit Kovan: a small program on this computer takes tasks sent from Kovan or your phone and runs them here, in the folders you've opened, with Claude Code on your subscription."
-        }
-      >
-        <button
-          className={`btn btn-sm${status?.enabled ? '' : ' btn-primary'}`}
-          disabled={busy || !status}
-          onClick={() => void set(!status?.enabled)}
-        >
-          {busy ? '…' : status?.enabled ? 'Turn off' : 'Turn on'}
-        </button>
-      </Row>
-      {error && <p className="setting-desc danger-text">{error}</p>}
-    </>
-  );
-}
-
 function MachineList({ base }: { base: string }) {
   const orgView = base.startsWith('/api/orgs/');
-  const settings = useStore((st) => st.settings);
   const [list, setList] = useState<Machine[] | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -3250,22 +3201,6 @@ function MachineList({ base }: { base: string }) {
               : t('no agents reported')
           } · ${m.repos.length ? m.repos.map((r) => `${r.remote} → ${r.path}`).join(', ') : t('no checkouts')} · ${m.platform} · ${t('{running} of {slots} running', { running: m.running, slots: m.slots })} · ${m.online ? t('reported just now') : t('last seen {when}', { when: new Date(m.lastSeenAt).toLocaleString() })}${m.keyName ? ` · ${t('key {name}', { name: m.keyName })}` : ''}`}
         >
-          <button
-            className="btn btn-sm"
-            title={t(
-              'Swarms started from one sentence skip this machine. You can still choose it by hand in a swarm.',
-            )}
-            onClick={() => {
-              const off = new Set(settings.swarmMachinesOff);
-              if (off.has(m.name)) off.delete(m.name);
-              else off.add(m.name);
-              void updateSettings({ swarmMachinesOff: [...off] });
-            }}
-          >
-            {settings.swarmMachinesOff.includes(m.name)
-              ? t('Use for swarms again')
-              : t("Don't use for swarms")}
-          </button>
           {/* Removed where it was registered: an organization's machine from the organization. */}
           {(orgView ? m.scope !== 'organization' : m.scope === 'organization') ? (
             <span className="small muted">
@@ -3297,8 +3232,6 @@ const EVENT_TEXT: Record<WorkspaceEventType, string> = {
   'session.finished': 'Session finished',
   'session.failed': 'A turn failed',
   'approval.requested': 'Approval asked for',
-  'swarm.status_changed': 'Swarm started, paused or stopped',
-  'swarm.message': 'Swarm chat message',
   'pr.opened': 'Pull request opened',
   'pr.merged': 'Pull request merged',
 };

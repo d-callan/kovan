@@ -123,16 +123,6 @@ export interface DirEntry {
 export type FileContent =
   { kind: 'text'; content: string } | { kind: 'binary' } | { kind: 'tooLarge'; size: number };
 
-/** This computer's background agents (its own agentd, which outlives the app). */
-export interface BackgroundStatus {
-  enabled: boolean;
-  running: boolean;
-  /** Its machine name in Kovan. */
-  name: string | null;
-  /** Where it logs. */
-  log: string | null;
-}
-
 /** A file on a session's branch on the remote (written by a machine), or why it isn't there. */
 export type BranchFile =
   | { file: FileContent; remote: string; commit: string }
@@ -582,9 +572,6 @@ export interface InvokeContract {
   /** When the catalog's prices were last fetched (ms since epoch). */
   'models:checkedAt': () => number | null;
   'providers:status': () => ProviderStatus;
-  'background:status': () => BackgroundStatus;
-  /** On: a machine key for the organization, then agentd; off: stopped and the key revoked. */
-  'background:set': (enabled: boolean) => BackgroundStatus;
   /** Agent CLIs found on this machine (Claude Code, Codex, …). */
   'agents:external': (refresh: boolean) => ExternalAgentInfo[];
   /** A CLI's live model catalog as one of the person's accounts (`default` is added by the UI). */
@@ -783,8 +770,6 @@ export const INVOKE_CHANNELS = [
   'models:list',
   'models:checkedAt',
   'providers:status',
-  'background:status',
-  'background:set',
   'agents:external',
   'agents:cliModels',
   'skills:list',

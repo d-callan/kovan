@@ -9,7 +9,6 @@ import {
   shell,
   type IpcMainInvokeEvent,
 } from 'electron';
-import { BackgroundAgents } from './background.js';
 import { statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -204,21 +203,6 @@ const brain = new BrainClient(
   app.getVersion(),
   isDev && localhostServer,
 );
-/** This computer's own agentd: swarms sent to it keep going after the app quits. */
-const background = new BackgroundAgents({
-  dataDir: app.getPath('userData'),
-  agentdScript: join(import.meta.dirname, 'agentd.js'),
-  mcpScript: join(import.meta.dirname, 'claude-mcp.js'),
-  execPath: process.execPath,
-  serverUrl,
-  request: (method, path, body) => brain.request(method, path, body),
-  checkouts: () => bindings.all(),
-  pathEnv: () => userPath(),
-  encrypt: (text) => safeStorage.encryptString(text),
-  decrypt: (data) => safeStorage.decryptString(data),
-  log: (line) => console.log(line),
-});
-
 // ---------- external agents (Claude Code, Codex) ----------
 
 /** Each agent's account limit as this machine last saw it; every window is told of changes. */
@@ -816,8 +800,6 @@ void app.whenReady().then(async () => {
 
   await brain.init();
   await bridge.start();
-  // Background agents that were on keep running (started again if they stopped).
-  void background.start().catch((error: unknown) => console.warn('Background agents:', error));
   registerIpc({
     contextFor: (event) => contexts.get(event.sender.id),
     isTrustedSender,
@@ -855,7 +837,6 @@ void app.whenReady().then(async () => {
       return listHarnessModels(harness, cli.path, { PATH: await userPath(), ...accountEnv });
     },
     agentLimits: () => agentLimits.list(),
-    background,
     skills,
     mcp,
     plugins,

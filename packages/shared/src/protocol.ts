@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { RoleSchema } from './roles.js';
 import type { Activity, Comment, Handoff, Memory, Outcome, Plan } from './collab.js';
 import type { Subagent } from './git.js';
-import type { Learning, MentionReply, MentionStatus, Swarm, SwarmMessage } from './swarm.js';
+import type { Learning, MentionReply, MentionStatus } from './swarm.js';
 import {
   LaneEventSchema,
   type LaneEvent,
@@ -234,8 +234,6 @@ export const WORKSPACE_EVENTS = [
   'session.finished',
   'session.failed',
   'approval.requested',
-  'swarm.status_changed',
-  'swarm.message',
   'pr.opened',
   'pr.merged',
 ] as const;
@@ -529,23 +527,11 @@ export type ServerMessage =
   | { type: 'handoff'; workspaceId: string; handoff: Handoff }
   | { type: 'outcome'; workspaceId: string; outcome: Outcome }
   | { type: 'subagent'; workspaceId: string; subagent: Subagent }
-  | { type: 'swarm'; workspaceId: string; swarm: Swarm }
-  | { type: 'swarm.message'; workspaceId: string; sessionId: string; message: SwarmMessage }
   | { type: 'learning'; workspaceId: string; learning: Learning }
   /** To the person's desktops: work asked for from their phone (claim it, then do it). */
   | { type: 'desk'; request: DeskRequest }
   /** To all the person's apps: how a desk request ended. */
-  | { type: 'desk.done'; id: string; ok: boolean; message: string }
-  /** To the machine running a swarm: someone asked to stop an agent or move its work. */
-  | {
-      type: 'swarm.control';
-      swarmId: string;
-      sessionId: string;
-      action: 'stop' | 'reassign';
-      agentId: string;
-      toId: string | null;
-      fromUserId: string;
-    };
+  | { type: 'desk.done'; id: string; ok: boolean; message: string };
 
 // ---------- usage ----------
 

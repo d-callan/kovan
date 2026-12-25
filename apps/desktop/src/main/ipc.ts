@@ -30,7 +30,6 @@ import type { RecentWorkspaces } from './recents.js';
 import type { SettingsStore } from './settingsStore.js';
 import type { Updater } from './updater.js';
 import type { WindowContext } from './windowContext.js';
-import type { BackgroundAgents } from './background.js';
 import { branchFile } from './branchFile.js';
 import type { AgentAccounts } from './agentAccounts.js';
 import { bodyClosing, type GithubClient } from './github.js';
@@ -294,8 +293,6 @@ const ARGS: { [C in InvokeChannel]: z.ZodType<Parameters<InvokeContract[C]>> } =
   'models:list': z.tuple([z.boolean()]),
   'models:checkedAt': z.tuple([]),
   'providers:status': z.tuple([]),
-  'background:status': z.tuple([]),
-  'background:set': z.tuple([z.boolean()]),
   'agents:external': z.tuple([z.boolean()]),
   'skills:list': z.tuple([]),
   'skills:openFolder': z.tuple([]),
@@ -371,7 +368,6 @@ export interface IpcDeps {
     account: string | null,
   ) => Promise<{ id: string; label: string }[]>;
   agentLimits: () => Promise<AgentLimit[]>;
-  background: BackgroundAgents;
   skills: SkillLibrary;
   mcp: McpRegistry;
   plugins: PluginManager;
@@ -863,10 +859,6 @@ export function registerIpc(deps: IpcDeps): void {
     customModels: (await deps.customProviders.models()).length,
   });
   handle('providers:status', providerStatus);
-  handle('background:status', () => deps.background.status());
-  handle('background:set', (_ctx, enabled) =>
-    enabled ? deps.background.enable() : deps.background.disable(),
-  );
   handle('agents:external', (_ctx, refresh) => deps.externalAgents(refresh));
   handle('agents:cliModels', (_ctx, harness, account) => deps.agentCliModels(harness, account));
   handle('skills:list', (ctx) => deps.skills.listing(ctx.workspace?.root ?? null));

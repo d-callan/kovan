@@ -81,9 +81,7 @@ export default defineConfig(({ command }) => {
         rollupOptions: {
           input: {
             index: resolve(import.meta.dirname, 'src/main/index.ts'),
-            // Background agents: agentd, started by the app as Node, outlives its windows.
-            agentd: resolve(import.meta.dirname, '../../packages/agentd/src/index.ts'),
-            // The MCP bridge Claude Code starts for agentd's runs.
+            // The MCP bridge Claude Code starts for unattended runs.
             'claude-mcp': resolve(
               import.meta.dirname,
               '../../packages/runner/src/claude/mcpRun.ts',
