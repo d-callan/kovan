@@ -27,6 +27,7 @@ const WRITES: Record<string, ApiKeyScope[]> = {
   'POST /api/machines/:id/heartbeat': ['machine'],
   'POST /api/orgs/:id/machines': ['machine'],
   'PUT /api/sessions/:id/checkout': ['machine'],
+  'POST /api/sessions/:id/machine-run': ['machine'],
   'PUT /api/sessions/:id/changes': ['machine'],
   // Git through Kovan: fetching is reading, pushing is a machine's work.
   'POST /api/workspaces/:id/git/git-upload-pack': ['read', 'machine'],

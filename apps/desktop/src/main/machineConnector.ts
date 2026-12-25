@@ -21,6 +21,8 @@ export interface MachineConnectorDeps {
   accounts(): Promise<AgentAccount[]>;
   /** The session's checkout on this machine, made when needed. */
   checkout(session: Session): Promise<string>;
+  /** Starts or steers the person's lane in the session on this machine. */
+  prompt(session: Session, text: string): Promise<unknown>;
   appVersion: string;
   /** Test hook: one report every this many milliseconds. */
   intervalMs?: number;
@@ -40,6 +42,7 @@ export class MachineConnector {
   private again = false;
   private readonly machineIds = new Map<string, string>();
   private readonly prepared = new Set<string>();
+  private assigned = new Set<string>();
   private readonly retryAfter = new Map<string, number>();
 
   constructor(private readonly deps: MachineConnectorDeps) {}
@@ -54,6 +57,11 @@ export class MachineConnector {
   stop(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+  }
+
+  /** Whether this machine is the registered executor for a session. */
+  isAssigned(sessionId: string): boolean {
+    return this.assigned.has(sessionId);
   }
 
   /** Sign-in, a new binding or a settings change asks for a report soon. */
@@ -72,9 +80,13 @@ export class MachineConnector {
         'GET',
         '/api/workspaces',
       );
-      if (workspaces.length === 0) return;
+      if (workspaces.length === 0) {
+        this.assigned = new Set();
+        return;
+      }
       const [agents, repos] = await Promise.all([this.agents(), this.repos(workspaces)]);
       const orgIds = [...new Set(workspaces.map((w) => w.orgId))];
+      const assigned = new Set<string>();
       for (const orgId of orgIds)
         try {
           const orgRepos = repos.filter((r) =>
@@ -90,22 +102,22 @@ export class MachineConnector {
           };
           const known = this.machineIds.get(orgId);
           const response = known
-            ? await this.deps.request<{ machine: Machine; work: { sessionId: string }[] }>(
-                'POST',
-                `/api/machines/${known}/heartbeat`,
-                body,
-              )
-            : await this.deps.request<{ machine: Machine; work: { sessionId: string }[] }>(
-                'POST',
-                `/api/orgs/${orgId}/machines`,
-                body,
-              );
+            ? await this.deps.request<{
+                machine: Machine;
+                work: { sessionId: string; instructions?: string }[];
+              }>('POST', `/api/machines/${known}/heartbeat`, body)
+            : await this.deps.request<{
+                machine: Machine;
+                work: { sessionId: string; instructions?: string }[];
+              }>('POST', `/api/orgs/${orgId}/machines`, body);
           this.machineIds.set(orgId, response.machine.id);
-          await Promise.all(response.work.map((work) => this.prepare(work.sessionId)));
+          for (const work of response.work) assigned.add(work.sessionId);
+          await Promise.all(response.work.map((work) => this.prepare(response.machine.id, work)));
         } catch (error) {
           if ((error as { status?: number }).status === 404) this.machineIds.delete(orgId);
           console.warn(`Machine connector (${orgId}):`, error);
         }
+      this.assigned = assigned;
     } catch (error) {
       console.warn('Machine connector:', error);
     } finally {
@@ -118,7 +130,11 @@ export class MachineConnector {
   }
 
   /** A session assigned to this machine gets its checkout here; the server learns where it is. */
-  private async prepare(sessionId: string): Promise<void> {
+  private async prepare(
+    machineId: string,
+    work: { sessionId: string; instructions?: string },
+  ): Promise<void> {
+    const sessionId = work.sessionId;
     if (this.prepared.has(sessionId) || Date.now() < (this.retryAfter.get(sessionId) ?? 0)) return;
     try {
       const { session } = await this.deps.request<{ session: Session }>(
@@ -130,6 +146,24 @@ export class MachineConnector {
         await this.deps.request('PUT', `/api/sessions/${sessionId}/checkout`, { path: root });
       this.prepared.add(sessionId);
       this.retryAfter.delete(sessionId);
+      if (work.instructions) {
+        try {
+          await this.deps.prompt(session, work.instructions);
+          await this.deps.request('POST', `/api/sessions/${sessionId}/machine-run`, {
+            machineId,
+            outcome: 'started',
+          });
+        } catch (error) {
+          await this.deps
+            .request('POST', `/api/sessions/${sessionId}/machine-run`, {
+              machineId,
+              outcome: 'failed',
+              error: error instanceof Error ? error.message : String(error),
+            })
+            .catch(() => undefined);
+          throw error;
+        }
+      }
     } catch (error) {
       this.retryAfter.set(sessionId, Date.now() + 5 * 60_000);
       console.warn(`Machine assignment ${sessionId}:`, error);

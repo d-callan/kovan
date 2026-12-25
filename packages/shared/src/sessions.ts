@@ -105,6 +105,8 @@ export const StartSessionSchema = z.object({
     })
     .nullable()
     .default(null),
+  /** The first work instructions for an assigned machine connector. */
+  instructions: z.string().trim().min(1).max(8000).nullable().default(null),
   /** Run it on a registered machine: its id, or "auto" to let Kovan choose. */
   machine: z
     .union([z.string().uuid(), z.literal('auto')])

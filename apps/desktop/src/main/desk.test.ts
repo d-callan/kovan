@@ -21,6 +21,7 @@ function setup(over: Partial<DeskDeps> = {}) {
     machineId: () => 'laptop',
     canCarry: vi.fn(async () => true),
     hasWorkspace: vi.fn(async () => true),
+    mayUseMachine: vi.fn(async () => true),
     takeover: vi.fn(async () => ({ status: 'requested', resume: null })),
     continueWith: vi.fn(async () => ({ resume: 'Resuming at step 2 of 3.' })),
     handoff: vi.fn(async () => ({})),
@@ -86,6 +87,17 @@ describe('work asked for on the phone', () => {
     expect(done(calls)).toMatchObject({
       message: 'Your agent is working: it takes this before its next step.',
     });
+  });
+
+  it('leaves work assigned to another registered machine alone', async () => {
+    const assigned = { ...session, machine: { id: 'm-other', name: 'tower' } } as Session;
+    const { desk, deps, calls } = setup({
+      mayUseMachine: vi.fn(async () => false),
+      request: vi.fn(async <T>() => ({ session: assigned }) as T) as DeskDeps['request'],
+    });
+    await desk.onMessage(ask({ kind: 'prompt', sessionId: 's1', text: 'Hi' }));
+    expect(deps.prompt).not.toHaveBeenCalled();
+    expect(calls.some((c) => c.path.endsWith('/claim'))).toBe(false);
   });
 
   it('leaves a prompt alone when this machine doesn’t have the workspace', async () => {

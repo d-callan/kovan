@@ -40,6 +40,20 @@ export function registerMachineRoutes(app: FastifyInstance, ctx: AppContext): vo
     // What it should be running: it starts what it isn't yet.
     return { machine, work: await machines.work(machine.id) };
   });
+  app.post('/api/sessions/:id/machine-run', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const body = z
+      .object({
+        machineId: z.string().uuid(),
+        outcome: z.enum(['started', 'failed']),
+        error: z.string().max(1000).optional(),
+      })
+      .parse(req.body);
+    await machines.reportRun(id, body.machineId, user.id, body.outcome, body.error);
+    return { ok: true };
+  });
+
   app.put('/api/sessions/:id/checkout', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = z.object({ id: z.string() }).parse(req.params);

@@ -24,9 +24,9 @@ function harness(requests: { method: string; path: string; body?: unknown }[]) {
     requests.push({ method, path, ...(body === undefined ? {} : { body }) });
     if (method === 'GET' && path === '/api/workspaces') return { workspaces: [workspace] } as T;
     if (method === 'POST' && path === '/api/orgs/o1/machines')
-      return { machine, work: [{ sessionId: 's1' }] } as T;
+      return { machine, work: [{ sessionId: 's1', instructions: 'Fix the cart total' }] } as T;
     if (method === 'POST' && path === '/api/machines/m1/heartbeat')
-      return { machine, work: [{ sessionId: 's1' }] } as T;
+      return { machine, work: [{ sessionId: 's1', instructions: 'Fix the cart total' }] } as T;
     if (method === 'GET' && path === '/api/sessions/s1') return { session } as T;
     if (method === 'PUT' && path === '/api/sessions/s1/checkout') return {} as T;
     throw new Error(`${method} ${path}`);
@@ -53,6 +53,7 @@ function connector(
   requests: { method: string; path: string; body?: unknown }[],
   checkout: (session: Session) => Promise<string>,
   signedIn = true,
+  prompts: { session: Session; text: string }[] = [],
 ) {
   return new MachineConnector({
     signedIn: () => signedIn,
@@ -67,6 +68,9 @@ function connector(
     externalAgents: async () => [external('claude-code'), external('opencode', false)],
     accounts: async () => [account('claude-code')],
     checkout,
+    prompt: async (session, text) => {
+      prompts.push({ session, text });
+    },
     appVersion: '0.10.0',
   });
 }
@@ -75,7 +79,8 @@ describe('machine connector', () => {
   it('registers the desktop, advertises configured harnesses and prepares assigned checkouts', async () => {
     const requests: { method: string; path: string; body?: unknown }[] = [];
     const checkout = vi.fn(async (_session: Session) => '/tmp/session-checkout');
-    await connector(requests, checkout).tick();
+    const prompts: { session: Session; text: string }[] = [];
+    await connector(requests, checkout, true, prompts).tick();
 
     const registration = requests.find((r) => r.path === '/api/orgs/o1/machines');
     expect(registration?.body).toMatchObject({
@@ -98,6 +103,12 @@ describe('machine connector', () => {
     });
     expect(agents.some((a) => a.name === 'opencode')).toBe(false);
     expect(checkout).toHaveBeenCalledWith(session);
+    expect(prompts).toEqual([{ session, text: 'Fix the cart total' }]);
+    expect(requests).toContainEqual({
+      method: 'POST',
+      path: '/api/sessions/s1/machine-run',
+      body: { machineId: 'm1', outcome: 'started' },
+    });
     expect(requests).toContainEqual({
       method: 'PUT',
       path: '/api/sessions/s1/checkout',
@@ -110,6 +121,7 @@ describe('machine connector', () => {
     const checkout = vi.fn(async (_session: Session) => '/tmp/session-checkout');
     const c = connector(requests, checkout);
     await c.tick();
+    expect(c.isAssigned('s1')).toBe(true);
     await c.tick();
     expect(requests.filter((r) => r.path === '/api/orgs/o1/machines')).toHaveLength(1);
     expect(requests.filter((r) => r.path === '/api/machines/m1/heartbeat')).toHaveLength(1);

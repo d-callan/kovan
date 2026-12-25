@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useActions } from '../lib/actions';
+import { ApiError } from '../lib/api';
 import { useDesktopOnline } from '../lib/desktop';
 import { t, useLocale } from '../lib/i18n';
 import { useLive } from '../lib/live';
@@ -38,14 +39,33 @@ export function NewSession({ workspaceId, onClose }: { workspaceId: string; onCl
     if (!title.trim() || !branch) return;
     setBusy(true);
     try {
-      const { session } = await api<{ session: Session }>(
-        'POST',
-        `/api/workspaces/${workspaceId}/sessions`,
-        { title: title.trim(), branch },
-      );
+      const instructions = prompt.trim();
+      let session: Session;
+      const legacy = () =>
+        api<{ session: Session }>('POST', `/api/workspaces/${workspaceId}/sessions`, {
+          title: title.trim(),
+          branch,
+        }).then((r) => r.session);
+      try {
+        // Prefer an explicitly registered machine. Older desktops that only listen for desk
+        // work may not have registered yet, so a machine-capacity refusal falls back below.
+        session = instructions
+          ? (
+              await api<{ session: Session }>('POST', `/api/workspaces/${workspaceId}/sessions`, {
+                title: title.trim(),
+                branch,
+                machine: 'auto',
+                instructions,
+              })
+            ).session
+          : await legacy();
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 409) throw error;
+        session = await legacy();
+      }
       onClose();
       router.push({ pathname: '/session/[id]', params: { id: session.id } });
-      if (prompt.trim() && !offline) await act.prompt(session.id, prompt.trim());
+      if (instructions && !session.machine && !offline) await act.prompt(session.id, instructions);
     } catch (e) {
       show(e instanceof Error ? e.message : String(e), 'error');
     } finally {

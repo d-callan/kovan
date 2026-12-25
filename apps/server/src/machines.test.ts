@@ -204,6 +204,42 @@ describe('machines', () => {
     expect(outside.status).toBe(404);
   });
 
+  it('give assigned instructions once, until the owning connector reports the run', async () => {
+    await endAll();
+    const made = await api(founder, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+      title: 'Instructed',
+      branch: 'kovan/instructed',
+      machine: 'auto',
+      instructions: 'Fix the cart total and run its tests.',
+    });
+    expect(made.status).toBe(200);
+    const session = made.body.session;
+    const key = session.machine.name === 'pi' ? piKey : macKey;
+    const beat = await api(key, 'POST', `/api/machines/${session.machine.id}/heartbeat`, {});
+    expect(beat.body.work).toEqual([
+      { sessionId: session.id, instructions: 'Fix the cart total and run its tests.' },
+    ]);
+    const wrongKey = session.machine.name === 'pi' ? macKey : piKey;
+    expect(
+      (
+        await api(wrongKey, 'POST', `/api/sessions/${session.id}/machine-run`, {
+          machineId: session.machine.id,
+          outcome: 'started',
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await api(key, 'POST', `/api/sessions/${session.id}/machine-run`, {
+          machineId: session.machine.id,
+          outcome: 'started',
+        })
+      ).status,
+    ).toBe(200);
+    const again = await api(key, 'POST', `/api/machines/${session.machine.id}/heartbeat`, {});
+    expect(again.body.work).toEqual([{ sessionId: session.id }]);
+  });
+
   it('say where their checkout is, and that shows on the session and in events', async () => {
     await endAll();
     const s = (await start('Checkout', 'auto')).body.session;

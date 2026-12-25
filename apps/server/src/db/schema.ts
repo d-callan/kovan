@@ -433,6 +433,10 @@ export const sessions = pgTable(
       onDelete: 'set null',
     }),
     worktreePath: text('worktree_path'),
+    /** Initial instructions for the assigned machine, and whether its connector started them. */
+    instructions: text('instructions'),
+    machineStartedAt: timestamp('machine_started_at', { withTimezone: true }),
+    machineError: text('machine_error'),
     createdAt: createdAt(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
     endedAt: timestamp('ended_at', { withTimezone: true }),

@@ -1,13 +1,6 @@
 import { PRODUCT_NAME, pickLocale } from '@kovan/shared';
 import { setMainLocale } from './i18n.js';
-import {
-  app,
-  BrowserWindow,
-  Menu,
-  nativeTheme,
-  shell,
-  type IpcMainInvokeEvent,
-} from 'electron';
+import { app, BrowserWindow, Menu, nativeTheme, shell, type IpcMainInvokeEvent } from 'electron';
 import { statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -313,6 +306,7 @@ machineConnector = new MachineConnector({
         branch: session.branch,
       })
     ).root,
+  prompt: (session, text) => flow.prompt(session, text),
   appVersion: app.getVersion(),
 });
 
@@ -505,6 +499,12 @@ const desk = new Desk({
   machineId: () => brain.machineId,
   canCarry: (sessionId, workspaceId) => flow.canCarry(sessionId, workspaceId),
   hasWorkspace: async (workspaceId) => Boolean((await bindings.all())[workspaceId]),
+  mayUseMachine: async (session) => {
+    if (!session.machine) return true;
+    if (machineConnector?.isAssigned(session.id)) return true;
+    await machineConnector?.tick();
+    return machineConnector?.isAssigned(session.id) ?? false;
+  },
   takeover: (sessionId, laneUserId) => flow.takeover(sessionId, laneUserId),
   continueWith: (handoffId) => flow.continueWith(handoffId),
   handoff: (sessionId, toUserId) => flow.handoff(sessionId, toUserId),

@@ -174,11 +174,49 @@ export class Machines {
   }
 
   /** Active sessions assigned to a machine: the work its connector should be running. */
-  async work(machineId: string): Promise<{ sessionId: string }[]> {
-    return this.db
-      .select({ sessionId: sessions.id })
+  async work(machineId: string): Promise<{ sessionId: string; instructions?: string }[]> {
+    const rows = await this.db
+      .select({
+        sessionId: sessions.id,
+        instructions: sessions.instructions,
+        startedAt: sessions.machineStartedAt,
+        error: sessions.machineError,
+      })
       .from(sessions)
       .where(and(eq(sessions.machineId, machineId), eq(sessions.status, 'active')));
+    return rows.map((row) => ({
+      sessionId: row.sessionId,
+      ...(row.instructions && !row.startedAt && !row.error
+        ? { instructions: row.instructions }
+        : {}),
+    }));
+  }
+
+  /** The owning connector reports whether assigned instructions started on the machine. */
+  async reportRun(
+    sessionId: string,
+    machineId: string,
+    userId: string,
+    outcome: 'started' | 'failed',
+    error?: string,
+  ): Promise<void> {
+    const [row] = await this.db
+      .select({ machineId: sessions.machineId })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId));
+    if (!row || row.machineId !== machineId) throw notFound('Machine assignment not found');
+    await this.own(machineId, userId);
+    await this.db
+      .update(sessions)
+      .set(
+        outcome === 'started'
+          ? { machineStartedAt: new Date(), machineError: null, updatedAt: new Date() }
+          : {
+              machineError: (error ?? 'The machine could not start the work.').slice(0, 1000),
+              updatedAt: new Date(),
+            },
+      )
+      .where(eq(sessions.id, sessionId));
   }
 
   /** Active sessions assigned to machines that stopped reporting. */

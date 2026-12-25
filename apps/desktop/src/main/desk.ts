@@ -7,6 +7,8 @@ export interface DeskDeps {
   canCarry(sessionId: string, workspaceId: string): Promise<boolean>;
   /** This machine has the workspace set up (a checkout bound to it). */
   hasWorkspace(workspaceId: string): Promise<boolean>;
+  /** A session explicitly assigned to a registered machine may run only on that machine. */
+  mayUseMachine(session: Session): Promise<boolean>;
   takeover(
     sessionId: string,
     laneUserId: string,
@@ -65,7 +67,8 @@ export class Desk {
     ).session;
   }
 
-  private canDo(action: DeskAction, session: Session): Promise<boolean> {
+  private async canDo(action: DeskAction, session: Session): Promise<boolean> {
+    if (!(await this.deps.mayUseMachine(session))) return false;
     return action.kind === 'prompt'
       ? this.deps.hasWorkspace(session.workspaceId)
       : this.deps.canCarry(session.id, session.workspaceId);
