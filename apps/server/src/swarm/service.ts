@@ -36,7 +36,6 @@ import {
   aiAgents,
   comments,
   learnings,
-  machines,
   planSteps,
   sessions as sessionsTable,
   sessionParticipants,
@@ -292,22 +291,22 @@ export class SwarmService {
    * (on their key). Adding it starts no turn; anyone may steer or prompt it, and only that
    * machine streams its lane.
    */
-  async addToSession(sessionId: string, userId: string, agentId: string): Promise<void> {
+  async addToSession(
+    sessionId: string,
+    userId: string,
+    agentId: string,
+    execution: { harness: string | null; model: string | null } = { harness: null, model: null },
+  ): Promise<void> {
     const session = await this.sessions.row(sessionId);
     await authorize(this.db, session.workspaceId, userId, 'session.join');
     if (session.status !== 'active') throw conflict('This session has ended');
     const agent = await this.agentRow(agentId);
     if (agent.a.workspaceId !== session.workspaceId || agent.a.archivedAt)
       throw notFound('AI teammate not found');
-    // A machine that works with Claude Code runs it there: its lane says so.
-    const [host] = await this.db
-      .select({ agents: machines.agents })
-      .from(machines)
-      .where(eq(machines.userId, userId))
-      .limit(1);
-    const harness = host?.agents.some((a) => a.works && a.name === 'claude')
-      ? 'claude-code'
-      : 'kovan';
+    // The lane says which host-scoped execution the person adding it intends to use. The
+    // account itself stays local to that machine; if none is configured yet, null is honest.
+    const harness = execution.harness;
+    const model = execution.model;
     await this.db
       .insert(sessionParticipants)
       .values({
@@ -315,12 +314,12 @@ export class SwarmService {
         userId: agentId,
         mode: 'join',
         harness,
-        model: agent.a.model,
+        model,
         hostId: userId,
       })
       .onConflictDoUpdate({
         target: [sessionParticipants.sessionId, sessionParticipants.userId],
-        set: { mode: 'join', harness, model: agent.a.model, hostId: userId, leftAt: null },
+        set: { mode: 'join', harness, model, hostId: userId, leftAt: null },
       });
     await this.sessions.activity(
       session,

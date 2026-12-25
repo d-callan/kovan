@@ -205,10 +205,15 @@ export async function retireAiAgent(agent: AiAgent): Promise<void> {
 /** Adds an AI participant to a session. Work starts only when someone mentions or delegates to it. */
 export async function addAiToSession(session: Session, agentId: string): Promise<void> {
   try {
+    const execution = getState().settings.agentOrder[0];
     const { session: updated } = await request<{ session: Session }>(
       'POST',
       `/api/sessions/${session.id}/agents`,
-      { agentId },
+      {
+        agentId,
+        harness: execution?.harness ?? null,
+        model: execution?.model ?? null,
+      },
     );
     setState((s) =>
       s.room?.sessionId === session.id ? { room: { ...s.room, session: updated } } : {},

@@ -119,7 +119,11 @@ describe('AI teammates', () => {
   it('stream their lane only from the machine running them; steering goes there', async () => {
     const s = await session('Seat race');
     const lark = (await agent('Lark')).body.agent;
-    await api(bob, 'POST', `/api/sessions/${s.id}/agents`, { agentId: lark.id });
+    await api(bob, 'POST', `/api/sessions/${s.id}/agents`, {
+      agentId: lark.id,
+      harness: 'devin',
+      model: 'default',
+    });
     const view = (await api(alice, 'GET', `/api/sessions/${s.id}`)).body.session;
     expect(view.participants.find((p: { userId: string }) => p.userId === lark.id)).toMatchObject({
       name: 'Lark',
@@ -127,6 +131,8 @@ describe('AI teammates', () => {
       hostId: bob.id,
       hostName: 'bob',
       mode: 'join',
+      harness: 'devin',
+      model: 'default',
     });
 
     const a = await connect(h, alice.token);

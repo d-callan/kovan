@@ -78,9 +78,19 @@ export function registerSwarmRoutes(app: FastifyInstance, ctx: AppContext): void
   });
   app.post('/api/sessions/:id/agents', async (req) => {
     const user = await requireUser(ctx, req);
-    const { agentId } = z.object({ agentId: z.string().uuid() }).parse(req.body);
+    const input = z
+      .object({
+        agentId: z.string().uuid(),
+        /** The host machine's intended execution binding; accounts stay local to that machine. */
+        harness: z.string().max(40).nullable().default(null),
+        model: z.string().max(200).nullable().default(null),
+      })
+      .parse(req.body);
     const { id } = Id.parse(req.params);
-    await swarm.addToSession(id, user.id, agentId);
+    await swarm.addToSession(id, user.id, input.agentId, {
+      harness: input.harness,
+      model: input.model,
+    });
     return { session: await ctx.sessions.view(id) };
   });
   // An AI teammate called into a conversation with @: it joins if needed and gets the request.

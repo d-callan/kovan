@@ -1084,6 +1084,7 @@ const NO_AGENTS: never[] = [];
 /** Adds an AI participant to the session roster; it does not start work until asked. */
 function AddAiTeammate({ session }: { session: Session }) {
   const agents = useStore((s) => s.aiAgents[session.workspaceId]) ?? NO_AGENTS;
+  const execution = useStore((s) => s.settings.agentOrder[0]);
   const free = agents.filter(
     (a) => !session.participants.some((p) => p.userId === a.id && p.mode === 'join'),
   );
@@ -1103,7 +1104,12 @@ function AddAiTeammate({ session }: { session: Session }) {
           </option>
         ))}
       </select>
-      <span className="small muted">Adding does not start work; mention or delegate a task.</span>
+      <span className="small muted">
+        {execution
+          ? `Runs with ${optionLabel(execution)} on your machine when delegated.`
+          : 'No runnable agent is configured here; it can join, but delegation needs Settings → Agents.'}{' '}
+        Adding does not start work.
+      </span>
     </label>
   );
 }
