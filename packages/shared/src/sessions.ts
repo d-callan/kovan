@@ -88,6 +88,8 @@ export const SessionSchema = z.object({
   machineModel: z.string().nullable().optional(),
   machineStartedAt: z.string().nullable().optional(),
   machineError: z.string().nullable().optional(),
+  machineOnline: z.boolean().optional(),
+  machineLastSeenAt: z.string().nullable().optional(),
 });
 export type Session = z.infer<typeof SessionSchema>;
 

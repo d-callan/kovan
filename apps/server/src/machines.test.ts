@@ -252,6 +252,12 @@ describe('machines', () => {
       machineError: null,
     });
     expect(Date.parse(view.machineStartedAt)).toBeGreaterThan(Date.now() - 60_000);
+    await h.ctx.db
+      .update(machines)
+      .set({ lastSeenAt: new Date(Date.now() - ONLINE_MS - 1000) })
+      .where(eq(machines.id, session.machine.id));
+    const stalled = (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session;
+    expect(stalled.machineOnline).toBe(false);
   });
 
   it('say where their checkout is, and that shows on the session and in events', async () => {

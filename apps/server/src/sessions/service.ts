@@ -278,11 +278,11 @@ export class SessionService {
     const machineNames = new Map(
       (machineIds.length
         ? await this.db
-            .select({ id: machines.id, name: machines.name })
+            .select({ id: machines.id, name: machines.name, lastSeenAt: machines.lastSeenAt })
             .from(machines)
             .where(inArray(machines.id, machineIds))
         : []
-      ).map((m) => [m.id, m.name]),
+      ).map((m) => [m.id, m]),
     );
     const hostNames = new Map<string, string>();
     for (const p of people)
@@ -367,13 +367,17 @@ export class SessionService {
         issue: r.issueNumber ? { number: r.issueNumber, url: r.issueUrl } : null,
         machine:
           r.machineId && machineNames.has(r.machineId)
-            ? { id: r.machineId, name: machineNames.get(r.machineId)! }
+            ? { id: r.machineId, name: machineNames.get(r.machineId)!.name }
             : null,
         worktreePath: r.machineId ? r.worktreePath : null,
         machineHarness: r.machineId ? r.machineHarness : null,
         machineModel: r.machineId ? r.machineModel : null,
         machineStartedAt: r.machineId ? iso(r.machineStartedAt) : null,
         machineError: r.machineId ? r.machineError : null,
+        machineOnline: r.machineId
+          ? Date.now() - machineNames.get(r.machineId)!.lastSeenAt.getTime() < 90_000
+          : undefined,
+        machineLastSeenAt: r.machineId ? iso(machineNames.get(r.machineId)!.lastSeenAt) : null,
       };
     });
   }

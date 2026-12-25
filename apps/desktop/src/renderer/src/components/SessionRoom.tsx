@@ -690,9 +690,11 @@ function SessionTab({ session }: { session: Session }) {
             >
               {session.machineError
                 ? `Machine run failed: ${session.machineError}`
-                : session.machineStartedAt
-                  ? `Started ${new Date(session.machineStartedAt).toLocaleString()}`
-                  : 'Waiting for the machine connector'}
+                : session.machineOnline === false
+                  ? 'Machine offline: the connector may have crashed or gone to sleep'
+                  : session.machineStartedAt
+                    ? `Started ${new Date(session.machineStartedAt).toLocaleString()}`
+                    : 'Waiting for the machine connector'}
             </div>
             {session.worktreePath && <div className="muted rail-path">{session.worktreePath}</div>}
           </div>
