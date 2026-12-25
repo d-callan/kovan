@@ -20,7 +20,7 @@ const usd = (n: number) => `$${n < 1 ? n.toFixed(4) : n.toFixed(2)}`;
 /**
  * The session's tasks as a graph: each one after what it depends on, with its state, agent,
  * spend and why it stands where it does. What can be done about a task is done here: approve
- * or reject it, stop its agent, pause or stop the swarm. Everything shown comes from the Brain.
+ * or reject it, or stop its agent. Everything shown comes from the Brain.
  */
 export function TaskGraph({ session }: { session: Session }) {
   const plan = useStore((s) => s.plans[session.id]);

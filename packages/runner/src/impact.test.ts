@@ -9,7 +9,8 @@ let repo: string;
 
 beforeEach(async () => {
   repo = await mkdtemp(join(tmpdir(), 'kovan-impact-'));
-  await git(repo, ['init', '-q', '-b', 'main']);
+  await git(repo, ['init', '-q']);
+  await git(repo, ['symbolic-ref', 'HEAD', 'refs/heads/main']);
   const files: Record<string, string> = {
     'src/stats.ts': 'export const mean = (xs: number[]) => 0;\n',
     'src/summary.ts':

@@ -19,7 +19,7 @@ import type { SessionService } from './service.js';
 type SubagentRow = typeof subagents.$inferSelect;
 
 const DONE: SubagentStatus[] = ['integrated', 'cancelled', 'answered'];
-/** Subagents one lane may have working at once (a swarm runs at most 6 side by side). */
+/** Subagents one lane may have working at once. */
 export const MAX_ACTIVE = 8;
 
 /**
@@ -105,7 +105,7 @@ export class SubagentService {
       .where(
         and(eq(sessionParticipants.sessionId, sessionId), eq(sessionParticipants.userId, userId)),
       );
-    // A machine running the session's AI teammates (a swarm sent to it) starts their tasks
+    // A machine running the session's AI teammates starts their tasks
     // without a lane of its own.
     const [hosting] =
       me?.mode === 'join'
@@ -121,7 +121,7 @@ export class SubagentService {
               ),
             );
     if (!hosting) throw forbidden('Join the session with your agent first');
-    // A repeated request (a retry, a second window, a resumed swarm) gets the one it started.
+    // A repeated request (a retry, a second window, a retried run) gets the one it started.
     const earlier = async () => {
       if (!input.requestKey) return null;
       const [found] = await this.db

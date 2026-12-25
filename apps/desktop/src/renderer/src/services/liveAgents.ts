@@ -5,7 +5,7 @@ import { getState, setState } from '../store';
 import { typingMs } from '../components/liveTyping';
 import { api } from './api';
 
-/** An edit the agent finished that this checkout may not have yet (a swarm worker's, or a
+/** An edit the agent finished that this checkout may not have yet (a delegated worktree's, or a
  * teammate's): shown until it arrives in the file, so it doesn't vanish when the tool ends. */
 export interface PendingEdit {
   toolId: string;
@@ -90,7 +90,7 @@ function dropLater(key: string, ms: number, toolId?: string): void {
 
 /**
  * Repo-relative, whatever the agent used (Claude Code gives absolute paths). A path in another copy of the repository (a
- * session's or a swarm worker's worktree under Kovan's data, `…/worktrees/<repo>-<hash>[/sub-<id>]/…`) is the same file here.
+ * session's or a delegated worktree under Kovan's data, `…/worktrees/<repo>-<hash>[/sub-<id>]/…`) is the same file here.
  */
 export function relativePath(path: unknown, root = getState().workspace?.root): string | null {
   if (typeof path !== 'string' || !path) return null;
@@ -216,7 +216,7 @@ export function observe(
       if (current.phase === 'typing' && event.ok) {
         // A whole file written out (no text replaced) is kept with the mark: a new file opens from it.
         mark(current, current.path, current.anchor === null ? current.text : null);
-        // In this checkout the edit is in the file now. Elsewhere (a swarm worker's own copy, a
+        // In this checkout the edit is in the file now. Elsewhere (a delegated worktree's own copy, a
         // teammate's machine) it arrives later: keep it until it does.
         const elsewhere = current.sessionId !== null && current.text;
         put({

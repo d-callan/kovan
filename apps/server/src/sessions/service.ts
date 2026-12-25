@@ -39,7 +39,6 @@ import {
   sessionParticipants,
   sessions,
   subagents,
-  swarms,
   journalEvents,
   machines,
   transcriptChunks,
@@ -275,20 +274,6 @@ export class SessionService {
         ),
       )
       .groupBy(subagents.sessionId);
-    const swarmRows = await this.db
-      .select({
-        id: swarms.id,
-        sessionId: swarms.sessionId,
-        status: swarms.status,
-        spent: swarms.spent,
-        budget: swarms.budget,
-        pausedReason: swarms.pausedReason,
-        outcome: swarms.outcome,
-        launchedBy: swarms.launchedBy,
-      })
-      .from(swarms)
-      .where(inArray(swarms.sessionId, ids))
-      .orderBy(desc(swarms.createdAt));
     const machineIds = [...new Set(rows.map((r) => r.machineId).filter((m) => m !== null))];
     const machineNames = new Map(
       (machineIds.length
@@ -375,20 +360,6 @@ export class SessionService {
           .map(({ path, userId }) => ({ path, userId })),
         unknownOutcomes: unknown.find((x) => x.sessionId === r.id)?.n ?? 0,
         subagents: children.find((x) => x.sessionId === r.id)?.n ?? 0,
-        swarm: (() => {
-          const w = swarmRows.find((x) => x.sessionId === r.id);
-          return w
-            ? {
-                id: w.id,
-                status: w.status,
-                spent: w.spent,
-                budget: w.budget,
-                pausedReason: w.pausedReason,
-                outcome: w.outcome ?? null,
-                launchedBy: w.launchedBy,
-              }
-            : null;
-        })(),
         pr:
           r.prUrl && r.prNumber && r.prState
             ? { url: r.prUrl, number: r.prNumber, state: r.prState }
@@ -787,7 +758,7 @@ export class SessionService {
   }
 
   /**
-   * Deletes an ended session for good: its lanes, transcript, plan, swarm, comments and final
+   * Deletes an ended session for good: its lanes, transcript, plan, comments and final
    * changes go with it (the foreign keys cascade); what it cost stays in the spend records, which
    * only lose the link. Only a workspace owner or the person who started it may, and only once it
    * has ended: a running session is ended first.
@@ -1416,7 +1387,6 @@ export class SessionService {
       kind: string;
       actorId?: string | null;
       stepId?: string | null;
-      swarmId?: string | null;
       subagentId?: string | null;
       summary: string;
       data?: Record<string, unknown>;
@@ -1428,7 +1398,6 @@ export class SessionService {
       kind: entry.kind,
       actorId: entry.actorId ?? null,
       stepId: entry.stepId ?? null,
-      swarmId: entry.swarmId ?? null,
       subagentId: entry.subagentId ?? null,
       summary: redactText(entry.summary).slice(0, 500),
       dataEnc: entry.data ? this.enc.encrypt(JSON.stringify(redact(entry.data))) : null,
@@ -1474,7 +1443,6 @@ export class SessionService {
         detail: typeof data?.['detail'] === 'string' ? data['detail'] : null,
         refs: {
           ...(j.stepId ? { stepId: j.stepId } : {}),
-          ...(j.swarmId ? { swarmId: j.swarmId } : {}),
           ...(j.subagentId ? { subagentId: j.subagentId } : {}),
         },
         data,

@@ -13,7 +13,7 @@ type Json = Record<string, unknown>;
 type Steer = { id: string; text: string; fromUserId?: string; fromName?: string };
 
 const PROMPT =
-  "You are an AI teammate in a Kovan swarm, working unattended on this machine for your team. Use the kovan MCP tools your task names. Commands are limited to checks (tests, linters, type checks, builds) and reading; anything else is declined, so don't try to push, commit, install or reach the network.";
+  "You are an AI teammate working unattended on a delegated Kovan task for your team. Use the kovan MCP tools your task names. Commands are limited to checks (tests, linters, type checks, builds) and reading; anything else is declined, so don't try to push, commit, install or reach the network.";
 
 const PLAN_NOTE =
   'Plan mode: investigate and reply. Do not change files or run commands that change anything.';
@@ -36,7 +36,7 @@ export interface CodexDetachedOptions {
 }
 
 /**
- * Runs Codex on one swarm task through its app server (`codex app-server`, JSON-RPC on stdio),
+ * Runs Codex on one delegated task through its app server (`codex app-server`, JSON-RPC on stdio),
  * with nobody at the machine: the run's own tools come over Kovan's MCP bridge, commands run in
  * Codex's sandbox (no network, writes only in its copy) and one that asks to leave it is
  * answered by the machine's policy, teammates' messages reach the running turn (`turn/steer`),

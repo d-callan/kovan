@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { RoleSchema } from './roles.js';
 import type { Activity, Comment, Handoff, Memory, Outcome, Plan } from './collab.js';
 import type { Subagent } from './git.js';
-import type { Learning, MentionReply, MentionStatus } from './swarm.js';
+import type { Learning, MentionReply, MentionStatus } from './agents.js';
 import {
   LaneEventSchema,
   type LaneEvent,
@@ -79,7 +79,7 @@ export const WorkspaceSchema = z.object({
   /** Who last turned automatic Git sync on or off (a name), and when. */
   gitSyncChangedBy: z.string().nullable().default(null),
   gitSyncChangedAt: z.string().nullable().default(null),
-  /** USD a month the workspace's agent swarms may spend together; null: no limit. */
+  /** USD a month the workspace's agents may spend together; null: no limit. */
   agentMonthlyLimit: z.number().nullable(),
   /**
    * Who may answer or steer an agent that isn't theirs (approve its commands, give it work):

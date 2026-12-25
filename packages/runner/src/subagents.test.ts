@@ -115,7 +115,8 @@ const start = (r: SubagentRunner) =>
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'kovan-subagents-'));
   repo = join(dir, 'repo');
-  await sh(dir, 'init', '-q', '-b', 'main', repo);
+  await sh(dir, 'init', '-q', repo);
+  await sh(repo, 'symbolic-ref', 'HEAD', 'refs/heads/main');
   await sh(repo, 'config', 'user.email', 't@kovan.test');
   await sh(repo, 'config', 'user.name', 'T');
   await writeFile(join(repo, 'seats.ts'), 'export const seats = 10;\n');
@@ -364,7 +365,7 @@ describe('subagents', () => {
       model: 'test',
       effort: null,
       parentMode: 'request' as const,
-      requestKey: 'swarm-1:abcd:step-0:0',
+      requestKey: 'run-1:abcd:step-0:0',
     };
     const [a, b] = await Promise.all([r.start(input), r.start(input)]);
     expect(a.id).toBe(b.id);

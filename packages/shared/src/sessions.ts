@@ -1,15 +1,5 @@
 import { z } from 'zod';
 
-/** How a done swarm's tasks ended (counts), as the run that finished it reported. */
-export const SwarmOutcomeSchema = z.object({
-  tasks: z.number().int().min(0).max(10_000),
-  done: z.number().int().min(0).max(10_000),
-  failed: z.number().int().min(0).max(10_000),
-  blocked: z.number().int().min(0).max(10_000).default(0),
-  stopped: z.number().int().min(0).max(10_000).default(0),
-});
-export type SwarmOutcome = z.infer<typeof SwarmOutcomeSchema>;
-
 /** At most this many people work in a session with their own agent (watchers don't count). */
 export const MAX_SESSION_AGENTS = 20;
 
@@ -65,7 +55,7 @@ export const SessionSchema = z.object({
   cost: z.number(),
   /** Plan progress for the card: steps done of all steps. */
   plan: z.object({ done: z.number(), total: z.number() }),
-  /** Where the swarm's tasks stand (plan steps it ran), for the board. */
+  /** Where delegated task runs stand, for the board. */
   tasks: z.object({
     waiting: z.number(),
     running: z.number(),
@@ -81,20 +71,6 @@ export const SessionSchema = z.object({
   unknownOutcomes: z.number(),
   /** Subagents still running or waiting to be integrated. */
   subagents: z.number(),
-  /** The session's swarm, when it has one. */
-  swarm: z
-    .object({
-      /** How its tasks ended, once it is done. */
-      outcome: SwarmOutcomeSchema.nullable().default(null),
-      id: z.string(),
-      status: z.string(),
-      spent: z.number(),
-      budget: z.number().nullable(),
-      /** Why it paused itself (budget, monthly limit), or who paused it. */
-      pausedReason: z.string().nullable(),
-      launchedBy: z.string().nullable(),
-    })
-    .nullable(),
   pr: z
     .object({
       url: z.string(),

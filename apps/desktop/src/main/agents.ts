@@ -1018,10 +1018,10 @@ export class AgentManager {
       }),
       approve: run.approve,
       ...(run.tools ? { extraTools: run.tools } : {}),
-      // Swarm agents, subagents and AI teammates get the same skills.
+      // Delegated agents, subagents and AI teammates get the same skills.
       skills: () => this.host.skills?.(run.root) ?? Promise.resolve(null),
       turnTools: () => this.host.mcpTools?.(run.root) ?? Promise.resolve([]),
-      // A swarm's run: its check before each write, and the team's work between steps.
+      // A delegated run: its check before each write, and the team's work between steps.
       ...(run.checkWrite ? { checkWrite: run.checkWrite } : {}),
       ...(run.turnContext ? { turnContext: run.turnContext } : {}),
       onEvent: (event) => {

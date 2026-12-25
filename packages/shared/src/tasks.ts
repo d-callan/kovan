@@ -98,7 +98,7 @@ export function graphProblem(tasks: readonly GraphTask[]): string | null {
 }
 
 /**
- * Where a task of a swarm stands. `waiting`: for its dependencies or a free agent;
+ * Where a task of delegated work stands. `waiting`: for its dependencies or a free agent;
  * `waiting_for_approval`: a person must say yes before it starts; `blocked`: something it
  * depends on failed, so it can't run.
  */
@@ -115,7 +115,7 @@ export type TaskState = z.infer<typeof TaskStateSchema>;
 
 /**
  * Where a task may go from each state. Done and cancelled are final. A running task goes back
- * to waiting when its swarm pauses (it runs again on resume); failed and blocked work can be
+ * to waiting when the run pauses (it runs again on resume); failed and blocked work can be
  * planned again.
  */
 const TASK_MOVES: Record<TaskState, readonly TaskState[]> = {
@@ -128,7 +128,7 @@ const TASK_MOVES: Record<TaskState, readonly TaskState[]> = {
   cancelled: [],
 };
 
-/** Whether a task may move between states; a step no swarm has run yet (null) may start anywhere. */
+/** Whether a task may move between states; a step no run has started yet (null) may start anywhere. */
 export function canMoveTask(from: TaskState | null, to: TaskState): boolean {
   return from === null || from === to || TASK_MOVES[from].includes(to);
 }
@@ -210,8 +210,8 @@ export interface ReplayEvent {
   laneName: string | null;
   summary: string;
   detail: string | null;
-  /** Ids that tie it to the rest: the task, its subagent, the swarm, the tool call. */
-  refs: { stepId?: string; subagentId?: string; swarmId?: string; toolId?: string };
+  /** Ids that tie it to the rest: the task, its subagent, and the tool call. */
+  refs: { stepId?: string; subagentId?: string; toolId?: string };
   /** Structured facts for the replay's state view (a task's new state, a cost). */
   data: Record<string, unknown> | null;
 }

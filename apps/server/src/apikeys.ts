@@ -19,26 +19,18 @@ export const MAX_API_KEYS = 20;
  */
 const WRITES: Record<string, ApiKeyScope[]> = {
   'POST /api/workspaces/:id/sessions': ['dispatch'],
-  'PUT /api/sessions/:id/swarm': ['dispatch'],
-  'POST /api/swarms/:id/launch': ['dispatch'],
   'POST /api/sessions/:id/end': ['control', 'machine'],
   'POST /api/sessions/:id/steer': ['control'],
-  'POST /api/swarms/:id/status': ['control', 'machine'],
-  'POST /api/swarms/:id/control': ['control'],
   'POST /api/plan-steps/:id/assign': ['control'],
-  // A machine registers, reports in and does the work of the swarms sent to it.
+  // A machine registers, reports in and does assigned work.
   'POST /api/workspaces/:id/machines': ['machine'],
   'POST /api/machines/:id/heartbeat': ['machine'],
   'POST /api/orgs/:id/machines': ['machine'],
   'PUT /api/sessions/:id/checkout': ['machine'],
   'PUT /api/sessions/:id/changes': ['machine'],
-  'POST /api/swarms/:id/messages': ['machine'],
-  'POST /api/swarms/:id/messages/delivered': ['machine'],
-  'POST /api/swarms/:id/agents': ['machine'],
   // Git through Kovan: fetching is reading, pushing is a machine's work.
   'POST /api/workspaces/:id/git/git-upload-pack': ['read', 'machine'],
   'POST /api/workspaces/:id/git/git-receive-pack': ['machine'],
-  'POST /api/swarms/:id/report': ['machine'],
   'PATCH /api/plan-steps/:id': ['machine'],
   'POST /api/sessions/:id/plan/steps': ['machine'],
   'POST /api/sessions/:id/subagents': ['machine'],

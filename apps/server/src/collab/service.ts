@@ -275,7 +275,7 @@ export class CollabService {
     const canManage = can(role, 'plan.manage');
     if (editing && !canManage) throw forbidden();
     if (patch.status && !canManage && !(isOwner && can(role, 'work.markDone'))) throw forbidden();
-    // A swarm's run of the step: whoever manages the plan (the machine running the swarm) moves
+    // A delegated run of the step: whoever manages the plan moves
     // it, one allowed step at a time, and the session's activity records where it ended up.
     if ((patch.runState !== undefined || patch.runDetail !== undefined) && !canManage)
       throw forbidden();
@@ -334,7 +334,7 @@ export class CollabService {
 
   /**
    * A person answers a step that needs a yes before an agent starts it. Editors answer (as for
-   * any approval); the first answer stands. The machine running the swarm sees it in the plan.
+   * any approval); the first answer stands. The machine running the work sees it in the plan.
    */
   async answerApproval(stepId: string, userId: string, approve: boolean): Promise<Plan> {
     const { step, workspaceId } = await this.step(stepId);

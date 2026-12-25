@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { EffortSchema } from './swarm.js';
+import { EffortSchema } from './agents.js';
 import type { CheckResult, Verification } from './tasks.js';
 
 // ---------- Phase 15: Agent Arena ----------

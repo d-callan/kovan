@@ -426,7 +426,7 @@ const arena = new ArenaRunner({
 });
 
 const teammates = new TeammateRunner({
-  request: (method, path, body, options) => brain.request(method, path, body, options),
+  request: (method, path, body) => brain.request(method, path, body),
   me: () => brain.status().user,
   laneEvent: (sessionId, event, touched, agentId) => {
     if (brain.status().signedIn) brain.laneEvent(sessionId, event, touched, agentId);

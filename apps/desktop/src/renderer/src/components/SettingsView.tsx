@@ -2911,7 +2911,7 @@ function GitSyncRow({ workspace }: { workspace: Workspace }) {
 }
 
 const MODE_HINT: Record<Workspace['mode'], string> = {
-  solo: 'One person with their AI agents: no invites, no hand-offs, small swarms.',
+  solo: 'One person with their AI agents: no invites, no hand-offs, delegated tasks.',
   team: 'People work together: shared sessions, plans, approvals by role.',
   adaptive: 'Solo while you are the only person in it, Team once others join.',
 };
@@ -2968,7 +2968,7 @@ function OthersAgentsRow({ workspace }: { workspace: Workspace }) {
   );
 }
 
-/** An owner's monthly cap on what the workspace's agent swarms spend together. */
+/** An owner's monthly cap on what the workspace's agents spend together. */
 function AgentLimitRow({ workspace }: { workspace: Workspace }) {
   const owner = workspace.role === 'owner';
   const [value, setValue] = useState(workspace.agentMonthlyLimit?.toString() ?? '');
@@ -2981,7 +2981,7 @@ function AgentLimitRow({ workspace }: { workspace: Workspace }) {
   const used = spend ? `$${spend.monthSpent.toFixed(4)} spent this month` : '';
   return (
     <Row
-      title="Monthly limit for agent swarms"
+      title="Monthly limit for agents"
       desc={`${t('What agent work in this workspace may spend each month, all sessions together; at it, agent work pauses. It is separate from per-person provider/account limits.')} ${used}${owner ? '' : ` · ${t('Only owners change it.')}`}`}
     >
       <input
@@ -3008,10 +3008,10 @@ function AgentLimitRow({ workspace }: { workspace: Workspace }) {
 }
 
 const SCOPE_TEXT: Record<ApiKeyScope, string> = {
-  read: 'Read sessions, plans and swarms',
-  dispatch: 'Start sessions and launch swarms',
+  read: 'Read sessions, plans and agent work',
+  dispatch: 'Start sessions and delegate work',
   control: 'Stop, steer and reassign running work',
-  machine: 'Be a machine that runs agents (agentd)',
+  machine: 'Be a machine that runs agents',
 };
 
 function lastUsed(iso: string | null): string {

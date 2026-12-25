@@ -8,7 +8,6 @@ import type {
   PathLock,
   Plan,
   Session,
-  Swarm,
   Workspace,
 } from '@kovan/shared';
 import { randomUUID } from 'node:crypto';
@@ -411,8 +410,8 @@ export class TeamTools {
   }
 
   /**
-   * A message for another agent in the session: an AI teammate of the session's swarm hears it in
-   * the swarm's chat; anyone else's agent (or an AI teammate's lane) gets it as guidance.
+   * A message for another agent in the session: anyone else's agent (or an AI
+   * teammate's lane) gets it as guidance.
    */
   private async messageAgent(
     workspaceId: string,
@@ -431,17 +430,6 @@ export class TeamTools {
       (m) => m.githubLogin?.toLowerCase() === to || m.name.toLowerCase() === to,
     );
     if (!member) return { text: `No one called "${to}" is in this workspace.`, isError: true };
-    const { swarm } = await this.brain.request<{ swarm: Swarm | null }>(
-      'GET',
-      `/api/sessions/${sessionId}/swarm`,
-    );
-    if (swarm?.status === 'running' && swarm.agents.some((a) => a.agentId === member.userId)) {
-      await this.brain.request('POST', `/api/swarms/${swarm.id}/messages`, {
-        toId: member.userId,
-        text: text.slice(0, 4000),
-      });
-      return { text: `Sent to ${member.name} in the swarm's chat.` };
-    }
     const { session } = await this.brain.request<{ session: Session }>(
       'GET',
       `/api/sessions/${sessionId}`,

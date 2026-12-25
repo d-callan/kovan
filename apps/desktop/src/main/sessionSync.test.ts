@@ -67,7 +67,6 @@ function session(): Session {
     locks: [],
     unknownOutcomes: 0,
     subagents: 0,
-    swarm: null,
     pr: null,
     issue: null,
     machine: null,

@@ -51,7 +51,6 @@ const session = (id: string, extra: Partial<Session> = {}): Session => ({
   locks: [],
   unknownOutcomes: 0,
   subagents: 0,
-  swarm: null,
   pr: null,
   issue: null,
   machine: null,
@@ -98,18 +97,7 @@ describe('the board', () => {
       ),
     ).toBe('awaiting');
     expect(sessionState(session('a', { status: 'ended' }))).toBe('ended');
-    // A swarm's tasks count, and a quiet session with changes isn't "nothing happening".
-    const swarm = (status: string) => ({
-      id: 's',
-      status,
-      spent: 0,
-      budget: null,
-      pausedReason: null,
-      launchedBy: null,
-      outcome: null,
-    });
-    expect(sessionState(session('a', { swarm: swarm('running') }))).toBe('running');
-    expect(sessionState(session('a', { swarm: swarm('paused') }))).toBe('paused');
+    // Delegated tasks count, and a quiet session with changes isn't "nothing happening".
     expect(sessionState(session('a', { touchedFiles: ['src/cart.js'] }))).toBe('review');
   });
 
@@ -174,15 +162,6 @@ describe('the board', () => {
         person('bob', 'Bob', { state: 'awaiting', awaitingReason: 'Weekly limit reached.' }),
       ],
       taskApprovals: [{ stepId: 'p1', title: 'Add a migration', reason: 'touches the database' }],
-      swarm: {
-        id: 'sw',
-        outcome: null,
-        status: 'paused',
-        spent: 1,
-        budget: 1,
-        pausedReason: 'Budget reached',
-        launchedBy: 'alice',
-      },
     });
     const handoff = (id: string, toUserId: string, status: 'ready' | 'requested') => ({
       id,
@@ -229,7 +208,7 @@ describe('the board', () => {
       },
     };
     const alerts = alertsOf(board, 'alice');
-    expect(alerts.map((a) => a.kind)).toEqual(['approval', 'task', 'swarm', 'awaiting', 'handoff']);
+    expect(alerts.map((a) => a.kind)).toEqual(['approval', 'task', 'awaiting', 'handoff']);
     // Your own stopped lane isn't yours to take over.
     expect(alerts.find((a) => a.kind === 'awaiting')).toMatchObject({
       name: 'Bob',

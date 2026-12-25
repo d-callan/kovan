@@ -8,7 +8,6 @@ export const PushKindSchema = z.enum([
   'task',
   'finished',
   'handoff',
-  'swarm',
   'limit',
   'message',
   'mention',
@@ -19,17 +18,16 @@ export type PushKind = z.infer<typeof PushKindSchema>;
 /** The kinds as the phone's settings list them. */
 export const PUSH_KINDS: { kind: PushKind; label: string; detail: string }[] = [
   { kind: 'approval', label: 'Approvals', detail: 'Your agent waits for a yes before acting.' },
-  { kind: 'task', label: 'Task approvals', detail: 'A swarm task you launched needs a yes.' },
+  { kind: 'task', label: 'Task approvals', detail: 'A delegated task needs a yes.' },
   { kind: 'finished', label: 'Agent finished', detail: 'Your agent finished its turn.' },
   { kind: 'handoff', label: 'Handed to you', detail: 'A teammate gave you their work.' },
-  { kind: 'swarm', label: 'Swarms', detail: 'A swarm you launched finished, stopped or paused.' },
   { kind: 'limit', label: 'Usage limits', detail: 'An agent in your session ran out and waits.' },
-  { kind: 'message', label: 'Agent messages', detail: 'An agent of a swarm wrote to you.' },
+  { kind: 'message', label: 'Agent messages', detail: 'An AI teammate wrote to you.' },
   { kind: 'mention', label: 'Mentions', detail: 'Someone called you by name in a comment.' },
   {
     kind: 'team',
     label: "Your team's questions",
-    detail: "A teammate's agent or a swarm task waits for a yes that you can give too.",
+    detail: "A teammate's agent or delegated task waits for a yes that you can give too.",
   },
 ];
 

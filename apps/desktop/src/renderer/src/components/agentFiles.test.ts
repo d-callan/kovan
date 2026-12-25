@@ -38,7 +38,7 @@ const edit = (
 ];
 
 describe('all agents in one tree and one file', () => {
-  it('maps a path in another copy of the repository (a session or swarm worktree) to the same file here', () => {
+  it('maps a path in another copy of the repository (a session or delegated worktree) to the same file here', () => {
     expect(live.relativePath('/repo/shop/src/cart.js')).toBe('src/cart.js');
     expect(
       live.relativePath(

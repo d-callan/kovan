@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { taskCostAt } from './swarm.js';
+import { taskCostAt } from './agents.js';
 
 describe('a task priced from its model', () => {
   it('lands where the measured tasks did', () => {

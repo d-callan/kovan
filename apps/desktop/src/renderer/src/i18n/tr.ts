@@ -21,7 +21,6 @@ export const TR: Readonly<Record<string, string>> = {
   'A skill is a folder with a': 'Beceri, içinde şu dosya bulunan bir klasördür:',
   'A subagent takes a side task in its own worktree from a snapshot of your lane; your agent keeps going. It joins your lane once its checks pass, exactly once.':
     'Alt ajan, şeridinizin anlık bir görüntüsünden yola çıkıp yan görevi kendi çalışma kopyasında yapar; ajanınız çalışmaya devam eder. Kontrolleri geçince işi şeridinize tam bir kez katılır.',
-  'A swarm task needs a yes:': 'Bir Swarm görevi onay bekliyor:',
   'A task': 'Bir görev',
   'A teammate': 'Bir ekip arkadaşı',
   'A teammate is taking over your lane': 'Bir ekip arkadaşı şeridinizi devralıyor',
@@ -121,8 +120,6 @@ export const TR: Readonly<Record<string, string>> = {
   'Already shared': 'Zaten paylaşıldı',
   'Always allow': 'Her zaman izin ver',
   'Always ask': 'Her zaman sor',
-  'An AI teammate is a member of the workspace with its own name and lane. Give it work in a session or put it in a swarm; it runs on the machine of whoever does, on their provider key.':
-    "YZ ekip arkadaşı, çalışma alanının kendi adı ve şeridi olan bir üyesidir. Ona bir oturumda iş verin ya da bir Swarm'a koyun; işi kim verdiyse onun makinesinde, onun sağlayıcı anahtarıyla çalışır.",
   'An MCP server gives Kovan&apos;s agents more tools: GitHub, a database, a browser. Each call asks first under &quot;Ask first&quot; and &quot;Edit freely&quot; (or choose &quot;Always allow&quot; when it asks). A repository&apos;s':
     'MCP sunucusu Kovan\'ın ajanlarına yeni araçlar kazandırır: GitHub, bir veritabanı, bir tarayıcı. "Önce sor" ve "Serbestçe düzenle" modlarında her çağrı önce sorar (sorduğunda "Her zaman izin ver"i de seçebilirsiniz). Bir deponun',
   'An agent is ready. Open the chat with': 'Bir ajan hazır. Sohbeti',
@@ -208,7 +205,6 @@ export const TR: Readonly<Record<string, string>> = {
   'Choose folder…': 'Klasör seç…',
   'Choose local clone': 'Yerel klonu seç',
   'Choose which agents to use': 'Hangi ajanların kullanılacağını seçin',
-  'Click to open the swarm chat': 'Swarm sohbetini açmak için tıklayın',
   'Clone repository': 'Depoyu klonla',
   Close: 'Kapat',
   'Close Tab': 'Sekmeyi kapat',
@@ -511,7 +507,6 @@ export const TR: Readonly<Record<string, string>> = {
     'Üyeler bir Kur önerisi görür; kendiliğinden kurulmaz.',
   'Merging the pull request closes this issue': 'Pull request birleştirilince bu issue kapanır',
   'Message all agents': 'Tüm ajanlara mesaj gönder',
-  'Message the swarm…': "Swarm'a mesaj yazın…",
   Milestones: 'Kilometre taşları',
   Minimap: 'Mini harita',
   'Model catalog': 'Model kataloğu',
@@ -523,7 +518,6 @@ export const TR: Readonly<Record<string, string>> = {
   'Monthly agent limit removed': 'Aylık ajan limiti kaldırıldı',
   'Monthly agent limit saved': 'Aylık ajan limiti kaydedildi',
   'Monthly limit': 'Aylık limit',
-  'Monthly limit for agent swarms': "Ajan Swarm'ları için aylık limit",
   'Monthly limit for the organization': 'Kuruluşun aylık limiti',
   'Monthly limit per member': 'Üye başına aylık limit',
   More: 'Daha fazla',
@@ -559,10 +553,6 @@ export const TR: Readonly<Record<string, string>> = {
     'Kalıcı olarak silinsin mi? Dökümü, planı, yorumları ve değişiklikleri de gider.',
   'Delete now': 'Şimdi sil',
   'Delete session': 'Oturumu sil',
-  'Swarms started from one sentence skip this machine. You can still choose it by hand in a swarm.':
-    "Tek cümleyle başlatılan Swarm'lar bu makineyi atlar. Bir Swarm'da yine de elle seçebilirsiniz.",
-  'Use for swarms again': 'Swarm için yeniden kullan',
-  "Don't use for swarms": 'Swarm için kullanma',
   online: 'çevrimiçi',
   offline: 'çevrimdışı',
   'whole organization': 'tüm kuruluş',
@@ -577,8 +567,6 @@ export const TR: Readonly<Record<string, string>> = {
   'in Organization settings': 'Kuruluş ayarlarında',
   'Now: {mode}.': 'Şu an: {mode}.',
   'Only owners change it.': 'Yalnız sahipler değiştirir.',
-  'One person with their AI agents: no invites, no hand-offs, small swarms.':
-    "Yapay zekâ ajanlarıyla tek kişi: davet yok, devir yok, küçük Swarm'lar.",
   'How the workspace shows for everyone in it.':
     'Çalışma alanının içindeki herkese nasıl göründüğü.',
   'Its icon in the sidebar.': 'Kenar çubuğundaki simgesi.',
@@ -719,8 +707,6 @@ export const TR: Readonly<Record<string, string>> = {
     'Çakışma yok. Siz ve bir ekip arkadaşınız aynı satırları değiştirirseniz, ikisi de burada karşılaştırıp seçmeniz için saklanır; hiçbir şey ezilmez.',
   'Nothing recorded yet. Agent work in this session (plans, tasks, checks, costs, tool calls) shows up here as it happens.':
     'Henüz kayıt yok. Bu oturumdaki ajan işi (planlar, görevler, kontroller, maliyetler, araç çağrıları) oldukça burada görünür.',
-  'A swarm puts several AI teammates on one goal: a lead splits it, the others work in parallel. Kovan can set up a lead and two builders for you, or you can add your own on the People page.':
-    'Bir Swarm, birkaç YZ ekip arkadaşını tek bir hedefe verir: lider onu böler, diğerleri paralel çalışır. Kovan sizin için bir lider ve iki işçi kurabilir ya da kendinizinkileri Kişiler sayfasından ekleyebilirsiniz.',
   "{keys} to post · comments don't use any model":
     '{keys} ile gönder · yorumlar hiçbir modeli kullanmaz',
   'No plan yet. Add steps below, or let an agent propose a split.':
@@ -880,12 +866,9 @@ export const TR: Readonly<Record<string, string>> = {
     'Ekibinizle birlikte çalıştığınız tek bir görev. Herkes kendi YZ ajanıyla katılır.',
   'Ask an AI agent about this folder. Just you, nobody else sees it.':
     'Bu klasör hakkında bir YZ ajanına sorun. Yalnız siz, başka kimse görmez.',
-  'New swarm': 'Yeni Swarm',
   'New terminal': 'Yeni terminal',
   'New webhook': 'Yeni webhook',
   Newest: 'En yeni',
-  'No AI teammates yet. Add one to give it tasks in sessions or to run a swarm.':
-    'Henüz YZ ekip arkadaşı yok. Oturumlarda görev vermek ya da Swarm çalıştırmak için bir tane ekleyin.',
   'No account added: skipped': 'Hesap eklenmemiş: atlandı',
   'No agents at work': 'Çalışan ajan yok',
   'No agents here yet': 'Burada henüz ajan yok',
@@ -911,10 +894,7 @@ export const TR: Readonly<Record<string, string>> = {
   'No one here yet.': 'Burada henüz kimse yok.',
   'No sessions here yet': 'Burada henüz oturum yok',
   'No skills yet': 'Henüz beceri yok',
-  'No swarm in this session.': 'Bu oturumda Swarm yok.',
   'No tasks yet.': 'Henüz görev yok.',
-  "No tasks yet. A swarm's lead splits its goal into tasks here; people add plan steps in the Plan section.":
-    "Henüz görev yok. Swarm'ın lideri hedefini burada görevlere böler; kişiler plan adımlarını Plan bölümünde ekler.",
   'No webhooks yet.': 'Henüz webhook yok.',
   'No workspaces yet.': 'Henüz çalışma alanı yok.',
   'No workspaces yet. Add one from the sidebar.':
@@ -978,7 +958,6 @@ export const TR: Readonly<Record<string, string>> = {
   'Open in the editor': 'Düzenleyicide aç',
   'Open issues that look similar': "Benzer görünen açık issue'lar",
   'Open my checkout': 'Yerel kopyamı aç',
-  "Open the swarm's chat": 'Swarm sohbetini aç',
   'Open this workspace to jump to the code': 'Koda gitmek için bu çalışma alanını açın',
   'OpenRouter API key': 'OpenRouter API anahtarı',
   'OpenRouter connected': 'OpenRouter bağlandı',
@@ -1057,7 +1036,6 @@ export const TR: Readonly<Record<string, string>> = {
   Question: 'Soru',
   Queue: 'Sıraya al',
   Read: 'Okundu',
-  'Read sessions, plans and swarms': "Oturumları, planları ve Swarm'ları okur",
   'Read-only:': 'Salt okunur:',
   'Reads and plans, never edits': 'Okur ve planlar, asla düzenlemez',
   Ready: 'Hazır',
@@ -1100,8 +1078,6 @@ export const TR: Readonly<Record<string, string>> = {
   Revoke: 'İptal et',
   'Revoke now': 'Şimdi iptal et',
   Role: 'Rol',
-  'Run a swarm; what passes its checks becomes knowledge here.':
-    'Bir Swarm çalıştırın; kontrollerini geçenler burada bilgiye dönüşür.',
   'Run arena': "Arena'yı çalıştır",
   Running: 'Çalışıyor',
   'Runs each': 'Her biri kaç kez',
@@ -1120,7 +1096,6 @@ export const TR: Readonly<Record<string, string>> = {
   Score: 'Puan',
   'Score versus cost per task': 'Puan ile görev başına maliyet',
   'Score vs cost per task': 'Puan / görev başına maliyet',
-  'Search Swarm': "Swarm'da ara",
   'Search commands': 'Komut ara',
   'Search files by name': 'Dosyaları ada göre ara',
   'Search files by name…': 'Dosyaları ada göre ara…',
@@ -1198,8 +1173,6 @@ export const TR: Readonly<Record<string, string>> = {
   'Spaces per indentation level.': 'Girinti düzeyi başına boşluk.',
   Spend: 'Harcama',
   'Spent in this session': 'Bu oturumda harcanan',
-  'Spent of the budget; the swarm pauses itself when it is reached':
-    'Bütçeden harcanan; bütçeye ulaşılınca Swarm kendini duraklatır',
   'Spent so far': 'Şimdiye kadar harcanan',
   Split: 'Bölüş',
   Stage: 'Hazırla',
@@ -1209,7 +1182,6 @@ export const TR: Readonly<Record<string, string>> = {
   "Start here: which AI agents work for you (Kovan's own, Claude Code, Codex), in what order, and what they may do.":
     "Buradan başlayın: sizin için hangi YZ ajanlarının çalışacağı (Kovan'ın kendi ajanı, Claude Code, Codex), hangi sırayla ve neler yapabilecekleri.",
   'Start session': 'Oturumu başlat',
-  'Start sessions and launch swarms': 'Oturum başlatır ve Swarm çalıştırır',
   'Start your first session': 'İlk oturumunuzu başlatın',
   Starting: 'Başlıyor',
   'Starts when needed': 'Gerektiğinde başlar',
@@ -1230,9 +1202,6 @@ export const TR: Readonly<Record<string, string>> = {
   'Suggest a change': 'Değişiklik öner',
   'Suggest a team': 'Ekip öner',
   Suggestion: 'Öneri',
-  'Swarm chat message': 'Swarm sohbet mesajı',
-  'Swarm spend so far': "Swarm'ın şimdiye kadarki harcaması",
-  'Swarm started, paused or stopped': 'Swarm başladı, duraklatıldı ya da durdu',
   Sync: 'Eşitle',
   'Sync paused': 'Eşitleme duraklatıldı',
   System: 'Sistem',
@@ -1271,10 +1240,6 @@ export const TR: Readonly<Record<string, string>> = {
   'The session': 'Oturum',
   'The shared goal, e.g. Add total, product and mean helpers with tests':
     'Ortak hedef, ör. Testleriyle birlikte toplam, çarpım ve ortalama yardımcıları ekle',
-  'The swarm is running on this machine. Its agents bill your provider key.':
-    'Swarm bu makinede çalışıyor. Ajanlarının ücreti sağlayıcı anahtarınıza yansır.',
-  "The swarm's agents talking to each other, and you to them":
-    'Swarm ajanlarının birbiriyle, sizin de onlarla konuşmanız',
   'The system did not show it.': 'Sistem bunu göstermedi.',
   'The tasks as a graph: what waits for what, and where each one stands':
     'Görevler grafik olarak: hangisi neyi bekliyor ve her biri ne durumda',

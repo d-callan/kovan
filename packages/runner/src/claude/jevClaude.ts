@@ -37,7 +37,7 @@ export interface JevClassifier {
 export const isJev = (model: string) =>
   model === JEV_MODEL_ID || /^(kovan\/)?jev(router)?$/i.test(model.trim());
 
-/** The part of a swarm prompt that says what the work is, for judging how hard it is. */
+/** The part of a delegated-work prompt that says what the work is, for judging how hard it is. */
 function workOf(prompt: string): string {
   const line = /^(?:The goal|Your task|The task|Task):\s*(.+)$/im.exec(prompt);
   return line?.[1] ?? prompt;
@@ -95,7 +95,7 @@ export async function chooseClaudeModel(
       usage = byModel.usage;
     }
   }
-  // A swarm's lead plans and its reviewers review, whatever the goal's own wording.
+  // Planning and review calls are classified as such, whatever the goal's own wording.
   const task: TaskType = /\bcall assign_tasks\b/i.test(cleaned)
     ? 'plan'
     : /\breview_verdict\b/.test(cleaned)

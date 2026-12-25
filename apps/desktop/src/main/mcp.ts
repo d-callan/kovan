@@ -332,7 +332,7 @@ export class McpRegistry {
   /**
    * The tools of every server an agent working in `root` may use this turn. A repository
    * server nobody has allowed yet is asked about through `ask` (the chat agent's card); an
-   * agent with nobody to ask (Swarm, a teammate) leaves it out.
+   * agent with nobody to ask (a delegated teammate) leaves it out.
    */
   async toolsFor(root: string, ask?: AskTrust): Promise<Tool[]> {
     const servers = await this.effective(root, ask);

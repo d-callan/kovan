@@ -34,7 +34,6 @@ export interface TeammateDeps {
     method: 'GET' | 'POST' | 'PATCH' | 'PUT',
     path: string,
     body?: unknown,
-    options?: { fence?: string },
   ): Promise<T>;
   me(): { id: string; name: string } | null;
   /** Streams an AI teammate's lane (this machine runs it). */

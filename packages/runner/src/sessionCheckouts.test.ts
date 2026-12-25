@@ -33,7 +33,9 @@ async function machine(name: string) {
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'kovan-checkouts-'));
-  await sh(dir, 'init', '-q', '--bare', '-b', 'main', join(dir, 'remote.git'));
+  const remote = join(dir, 'remote.git');
+  await sh(dir, 'init', '-q', '--bare', remote);
+  await sh(remote, 'symbolic-ref', 'HEAD', 'refs/heads/main');
   const seed = join(dir, 'seed');
   await sh(dir, 'clone', '-q', join(dir, 'remote.git'), seed);
   await writeFile(join(seed, 'a.txt'), 'one\n');

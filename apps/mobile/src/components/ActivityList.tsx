@@ -10,7 +10,6 @@ const WARN = new Set([
   'outcome_unknown',
   'conflict',
   'sync_paused',
-  'swarm_paused',
   'task_failed',
   'task_blocked',
   'subagent_failed',

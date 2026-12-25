@@ -21,9 +21,9 @@ export interface PlanStep {
   fromCommentId: string | null;
   /** What "done" means for this step, checked before it counts as done. */
   acceptance: string | null;
-  /** Steps that must be done before this one starts (a swarm runs them in this order). */
+  /** Steps that must be done before this one starts (delegated execution uses this order). */
   dependsOn: string[];
-  /** Where a swarm's run of this step stands; null when no swarm has run it. */
+  /** Where a delegated run of this step stands; null when no run has started. */
   runState: TaskState | null;
   /** Why it failed or is blocked, or what it waits for. */
   runDetail: string | null;
@@ -257,10 +257,6 @@ export type ActivityKind =
   | 'pr_opened'
   | 'merged'
   | 'agent_added'
-  | 'swarm_launched'
-  | 'swarm_paused'
-  | 'swarm_done'
-  | 'swarm_stopped'
   | 'reassigned'
   | 'task_done'
   | 'task_failed'

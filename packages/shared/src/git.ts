@@ -51,7 +51,7 @@ export const StartSubagentSchema = z.object({
   task: z.string().trim().min(1).max(2000),
   /**
    * Makes starting idempotent: the same key from the same lane returns the subagent it already
-   * started instead of a second one (a swarm task uses its swarm, task and run).
+   * started instead of a second one (a delegated task uses its task and run).
    */
   requestKey: z.string().trim().min(1).max(200).optional(),
   baseSha: z

@@ -428,7 +428,7 @@ export class AgentService {
   }
 
   /**
-   * What an AI teammate's direct task (not a swarm's) cost, reported by the machine running it
+   * What an AI teammate's direct task cost, reported by the machine running it
    * as it goes; 0 only asks. It counts against the teammate's limit and the workspace's, and the
    * answer says when either is reached: the machine then stops the task.
    */
@@ -451,7 +451,6 @@ export class AgentService {
       await this.sessions.journal(session, {
         kind: 'cost',
         actorId: agentId,
-        swarmId: null,
         stepId: null,
         summary: `${usd(input.amount)} spent`,
         data: { amount: input.amount },
@@ -524,7 +523,6 @@ export class AgentService {
       status: row.status,
       verified: row.verified,
       evidence: row.evidence,
-      swarmId: row.swarmId,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };
@@ -580,7 +578,6 @@ export class AgentService {
       .values({
         workspaceId,
         ownerId: input.kind === 'preference' ? userId : null,
-        swarmId: input.swarmId,
         kind: input.kind,
         textEnc: this.enc.encrypt(redactText(input.text)),
         status: input.kind === 'knowledge' ? 'accepted' : 'suggested',

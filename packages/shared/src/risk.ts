@@ -1,6 +1,6 @@
 /**
  * Steps that are hard or impossible to undo, spotted in what an approval asks for (a command, a
- * swarm task's title and reason). The answer is a plain reason for people, or null. It is a
+ * delegated task's title and reason). The answer is a plain reason for people, or null. It is a
  * warning for the person deciding, not a security boundary: anything not caught still asks.
  */
 const RISKS: [RegExp, string][] = [

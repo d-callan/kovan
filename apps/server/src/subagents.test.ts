@@ -174,7 +174,7 @@ describe('subagents at once', () => {
 describe('starting a subagent twice', () => {
   it('returns the one already started for the same request key', async () => {
     const s = await session();
-    const body = { task: 'Write median()', requestKey: 'swarm-1:median:0' };
+    const body = { task: 'Write median()', requestKey: 'run-1:median:0' };
     const [a, b] = await Promise.all([
       api(bob, 'POST', `/api/sessions/${s.id}/subagents`, body),
       api(bob, 'POST', `/api/sessions/${s.id}/subagents`, body),
@@ -187,7 +187,7 @@ describe('starting a subagent twice', () => {
     // Another key, or no key, is another subagent.
     const other = await api(bob, 'POST', `/api/sessions/${s.id}/subagents`, {
       ...body,
-      requestKey: 'swarm-1:median:1',
+      requestKey: 'run-1:median:1',
     });
     expect(other.body.subagent.id).not.toBe(a.body.subagent.id);
     const list = (await api(alice, 'GET', `/api/sessions/${s.id}/subagents`)).body.subagents;

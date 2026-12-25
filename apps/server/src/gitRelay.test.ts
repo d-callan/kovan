@@ -94,7 +94,8 @@ beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'kovan-relay-'));
   // The "GitHub" repository, with one commit on main.
   const bare = join(dir, 'hosts', 'github.com', 'acme', 'shop.git');
-  await git(dir, 'init', '-q', '--bare', '-b', 'main', bare);
+  await git(dir, 'init', '-q', '--bare', bare);
+  await git(bare, 'symbolic-ref', 'HEAD', 'refs/heads/main');
   await git(bare, 'config', 'http.receivepack', 'true');
   const seed = join(dir, 'seed');
   await git(dir, 'clone', '-q', bare, seed);

@@ -6,10 +6,8 @@ import {
   type Locale,
   PUSH_CATEGORY,
   redact,
-  swarmResult,
   type PushData,
   type PushKind,
-  type SwarmOutcome,
 } from '@kovan/shared';
 import { and, eq, gt, inArray, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
@@ -47,17 +45,6 @@ export type PushEvent =
       fromUserId: string;
       toUserId: string;
       reason: string | null;
-    }
-  | {
-      kind: 'swarm';
-      sessionId: string;
-      status: 'done' | 'stopped' | 'paused';
-      reason: string | null;
-      launchedBy: string | null;
-      actorId: string | null;
-      spent: number;
-      /** How its tasks ended, when done. */
-      outcome?: SwarmOutcome | null;
     }
   | { kind: 'task'; sessionId: string; stepId: string; title: string; reason: string | null }
   | { kind: 'limit'; sessionId: string; laneUserId: string; reason: string }
@@ -110,8 +97,7 @@ const short = (text: string, max: number) =>
 
 /**
  * Push notifications for a phone whose person is away from their desk. Who gets what follows
- * whose work it is: your agent's approvals and turns, work handed to you, the swarms you
- * launched, and agents in your sessions that ran out. Texts are one short line: no code, no
+ * whose work it is: your agent's approvals and turns, work handed to you, and agents in your sessions that ran out. Texts are one short line: no code, no
  * prompts, secrets redacted, since they pass through Apple's and Google's servers.
  */
 export class PushService {
@@ -266,7 +252,6 @@ export class PushService {
         };
       }
       case 'finished': {
-        // AI teammates' turns are a swarm's business; it says when it is done.
         if (lane(event.laneUserId)?.kind !== 'human') return null;
         const ended =
           {
@@ -291,37 +276,8 @@ export class PushService {
           title: tt('{name} handed you their work', { name: await this.nameOf(event.fromUserId) }),
           body: event.reason ? short(event.reason, 160) : tt('Open it to take it over.'),
         };
-      case 'swarm': {
-        // The launcher's own machine says done; a stop or pause they made themselves is no news.
-        if (!event.launchedBy) return null;
-        if (event.status !== 'done' && event.launchedBy === event.actorId) return null;
-        // Someone pausing it by hand says so in the app; a swarm pausing itself (budget,
-        // monthly limit) is what its owner must hear about.
-        if (event.status === 'paused' && !event.reason) return null;
-        const by = event.actorId ? await this.nameOf(event.actorId) : null;
-        return {
-          ...base,
-          userIds: [event.launchedBy],
-          kind: 'swarm',
-          title:
-            event.status === 'done'
-              ? swarmResult({ status: 'done', outcome: event.outcome ?? null })?.ok === false
-                ? tt('Your swarm ended with failed tasks')
-                : tt('Your swarm finished')
-              : event.status === 'stopped'
-                ? tt('{name} stopped your swarm', { name: by ?? tt('Someone') })
-                : tt('Your swarm paused itself'),
-          body:
-            event.status === 'paused'
-              ? short(event.reason ?? '', 160)
-              : `${(() => {
-                  const r = swarmResult({ status: event.status, outcome: event.outcome ?? null });
-                  return r ? `${tt(r.text)}. ` : '';
-                })()}${tt('Spent {amount}. Its report is in the swarm chat.', { amount: usd(event.spent) })}`,
-        };
-      }
       case 'task': {
-        // Whoever runs the swarm's agents (it launched them); else who started the session.
+        // Whoever runs the AI teammates involved; else who started the session.
         const [row] = await this.db
           .select({ createdBy: sessions.createdBy })
           .from(sessions)
@@ -335,7 +291,7 @@ export class PushService {
           ...base,
           userIds: to,
           kind: 'task',
-          title: tt('A Swarm task waits for your approval: {title}', {
+          title: tt('A task waits for your approval: {title}', {
             title: short(event.title, 60),
           }),
           body: event.reason ? short(event.reason, 160) : tt('Approve or reject it.'),

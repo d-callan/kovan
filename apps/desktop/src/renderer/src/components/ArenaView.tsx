@@ -172,8 +172,8 @@ export function ArenaView() {
           </button>
         )}
       </div>
-      <div className="swarm-row">
-        <label className="swarm-field">
+      <div className="arena-config-row">
+        <label className="arena-config-field">
           Runs each
           <select
             className="select"
@@ -186,7 +186,7 @@ export function ArenaView() {
           </select>
         </label>
         <label
-          className="swarm-field"
+          className="arena-config-field"
           title="Tries per run: the first, then reworks after failed checks"
         >
           Tries
@@ -200,7 +200,7 @@ export function ArenaView() {
             ))}
           </select>
         </label>
-        <label className="swarm-field">
+        <label className="arena-config-field">
           Budget per run
           <input
             className="input mono"

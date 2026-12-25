@@ -171,12 +171,7 @@ export class BrainClient {
   }
 
   /** Calls the Brain's REST API as the signed-in user. */
-  async request<T = unknown>(
-    method: string,
-    path: string,
-    body?: unknown,
-    options: { fence?: string } = {},
-  ): Promise<T> {
+  async request<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
     if (!path.startsWith('/api/')) throw new Error('Only /api/ paths can be requested');
     if (!this.token) throw new BrainError('Sign in to use team features', 401, 'unauthorized');
     let response: Response;
@@ -187,8 +182,6 @@ export class BrainClient {
           Authorization: `Bearer ${this.token}`,
           'x-kovan-locale': this.locale,
           ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-          // The run of a swarm this request belongs to; refused once it is stale.
-          ...(options.fence ? { 'x-kovan-fence': options.fence } : {}),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         signal: AbortSignal.timeout(15_000),

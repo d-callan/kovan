@@ -17,7 +17,7 @@ export function registerMachineRoutes(app: FastifyInstance, ctx: AppContext): vo
     return { machines: await machines.list(id) };
   });
 
-  // agentd, with a `machine` API key: register (again on every start) and report in.
+  // A machine connector, with a `machine` API key: register (again on every start) and report in.
   app.post('/api/workspaces/:id/machines', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = Ws.parse(req.params);

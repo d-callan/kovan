@@ -410,7 +410,7 @@ describe('push notifications', () => {
     desk.close();
   });
 
-  it('asks the swarm owner about a task that needs a yes, with buttons', async () => {
+  it('asks the work owner about a task that needs a yes, with buttons', async () => {
     const sessionId = await newSession('Migration');
     const desk = await awayDesktop();
     const plan = await api(alice, 'POST', `/api/sessions/${sessionId}/plan/steps`, {
@@ -420,7 +420,7 @@ describe('push notifications', () => {
     await until(() => apnsCalls.length === 1);
     expect(apnsCalls[0]!.body.aps).toMatchObject({
       alert: {
-        title: 'A Swarm task waits for your approval: Add a migration',
+        title: 'A task waits for your approval: Add a migration',
         body: 'changes the database',
       },
       category: 'task',

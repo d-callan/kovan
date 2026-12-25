@@ -172,7 +172,7 @@ describe("a repository's .mcp.json", () => {
 
   it("doesn't start until the person allows it, and asks again when it changes", async () => {
     await repoServers({ repofake: fake });
-    // Nobody to ask (a Swarm agent): not started.
+    // Nobody to ask (a delegated agent): not started.
     expect(await registry.toolsFor(repo)).toEqual([]);
     expect((await registry.listing(repo)).servers[0]).toMatchObject({
       name: 'repofake',

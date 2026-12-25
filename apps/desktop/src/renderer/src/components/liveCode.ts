@@ -49,7 +49,7 @@ const LANDED_MS = 5000;
  * Shows the agents working in this file: a caret with a name flag where each one reads or
  * writes, the lines an edit replaces, and the new code typed out at a pace that can be
  * followed. An edit already in the file is revealed in place, letter by letter; one that
- * finished elsewhere (a swarm worker's copy, a teammate's machine) stays in its box, marked as
+ * finished elsewhere (a delegated worktree, a teammate's machine) stays in its box, marked as
  * on its way, until it arrives here.
  */
 export function useLiveAgents(

@@ -1,4 +1,4 @@
-import type { ApiKeyScope, CheckResult, PluginRecommendation, SwarmOutcome } from '@kovan/shared';
+import type { ApiKeyScope, CheckResult, PluginRecommendation } from '@kovan/shared';
 import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
@@ -203,7 +203,7 @@ export const workspaces = pgTable('workspaces', {
   /** Who last turned it on or off, and when (shown next to the switch). */
   gitSyncChangedBy: text('git_sync_changed_by'),
   gitSyncChangedAt: timestamp('git_sync_changed_at', { withTimezone: true }),
-  /** USD a month all agent swarms of the workspace may spend; null: no limit. */
+  /** USD a month agents of the workspace may spend together; null: no limit. */
   agentMonthlyLimit: doublePrecision('agent_monthly_limit'),
   /** Who may answer or steer an agent that isn't theirs: owners only, or every editor too. */
   othersAgents: text('others_agents', { enum: ['owners', 'editors'] })
@@ -709,7 +709,6 @@ export const journalEvents = pgTable(
     kind: text('kind').notNull(),
     actorId: uuid('actor_id').references(() => users.id, { onDelete: 'set null' }),
     stepId: uuid('step_id'),
-    swarmId: uuid('swarm_id'),
     subagentId: uuid('subagent_id'),
     summary: text('summary').notNull(),
     dataEnc: text('data_enc'),
@@ -787,80 +786,15 @@ export const aiAgents = pgTable(
     instructions: text('instructions').notNull().default(''),
     /** Its job title when it came from a catalog role ("Code reviewer"); null for a custom teammate. */
     role: text('role'),
-    /** USD a month its work may cost (swarm tasks and direct tasks); null: no limit of its own. */
+    /** USD a month its direct work may cost; null: no limit of its own. */
     monthlyLimit: doublePrecision('monthly_limit'),
-    /** The swarm whose lead added it (through the agent factory), if one did. */
-    hiredBySwarm: uuid('hired_by_swarm').references((): AnyPgColumn => swarms.id, {
-      onDelete: 'set null',
-    }),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [index('ai_agents_workspace').on(t.workspaceId)],
 );
 
-/** Several AI teammates on one goal in a session; one live swarm per session. */
-export const swarms = pgTable(
-  'swarms',
-  {
-    id: id(),
-    sessionId: uuid('session_id')
-      .notNull()
-      .references(() => sessions.id, { onDelete: 'cascade' }),
-    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
-    launchedBy: uuid('launched_by').references(() => users.id, { onDelete: 'set null' }),
-    goal: text('goal').notNull(),
-    leadAgentId: uuid('lead_agent_id').references(() => users.id, { onDelete: 'set null' }),
-    status: text('status', { enum: ['draft', 'running', 'paused', 'done', 'stopped'] })
-      .notNull()
-      .default('draft'),
-    /** USD; null means explicitly unlimited. */
-    budget: doublePrecision('budget'),
-    taskBudget: doublePrecision('task_budget'),
-    review: boolean('review').notNull().default(true),
-    spent: doublePrecision('spent').notNull().default(0),
-    maxParallel: integer('max_parallel').notNull().default(2),
-    mode: text('mode', { enum: ['plan', 'request', 'allow', 'full'] })
-      .notNull()
-      .default('allow'),
-    pausedReason: text('paused_reason'),
-    /** How its tasks ended, reported by the run that finished it. */
-    outcome: jsonb('outcome').$type<SwarmOutcome>(),
-    /**
-     * Raised on every launch: the run that started it carries this number, and a run with an
-     * older one (a machine that came back after the swarm moved on) is refused.
-     */
-    fence: integer('fence').notNull().default(0),
-    createdAt: createdAt(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    uniqueIndex('swarms_one_live_per_session')
-      .on(t.sessionId)
-      .where(sql`${t.status} in ('draft', 'running', 'paused')`),
-  ],
-);
-
-export const swarmAgents = pgTable(
-  'swarm_agents',
-  {
-    swarmId: uuid('swarm_id')
-      .notNull()
-      .references(() => swarms.id, { onDelete: 'cascade' }),
-    agentId: uuid('agent_id')
-      .notNull()
-      .references(() => users.id, { onDelete: 'cascade' }),
-    role: text('role', { enum: ['lead', 'worker'] }).notNull(),
-    status: text('status', { enum: ['idle', 'working', 'done', 'stopped'] })
-      .notNull()
-      .default('idle'),
-    task: text('task'),
-    spent: doublePrecision('spent').notNull().default(0),
-  },
-  (t) => [primaryKey({ columns: [t.swarmId, t.agentId] })],
-);
-
-/** Every cost a swarm reported, by workspace, swarm, task and agent: limits sum it up. */
+/** Every direct agent cost, by workspace, task and agent: limits sum it up. */
 export const agentSpend = pgTable(
   'agent_spend',
   {
@@ -868,46 +802,12 @@ export const agentSpend = pgTable(
     workspaceId: uuid('workspace_id')
       .notNull()
       .references(() => workspaces.id, { onDelete: 'cascade' }),
-    swarmId: uuid('swarm_id').references(() => swarms.id, { onDelete: 'set null' }),
     stepId: uuid('step_id').references(() => planSteps.id, { onDelete: 'set null' }),
     agentId: uuid('agent_id').references(() => users.id, { onDelete: 'set null' }),
     amount: doublePrecision('amount').notNull(),
     createdAt: createdAt(),
   },
   (t) => [index('agent_spend_workspace').on(t.workspaceId, t.createdAt)],
-);
-
-/** The swarm's live chat: agents to each other, and people to agents. */
-export const swarmMessages = pgTable(
-  'swarm_messages',
-  {
-    id: id(),
-    swarmId: uuid('swarm_id')
-      .notNull()
-      .references(() => swarms.id, { onDelete: 'cascade' }),
-    fromId: uuid('from_id')
-      .notNull()
-      .references(() => users.id, { onDelete: 'cascade' }),
-    toId: uuid('to_id').references(() => users.id, { onDelete: 'cascade' }),
-    /** Encrypted: messages can carry code. */
-    textEnc: text('text_enc').notNull(),
-    /** The agents that have it in their context now (the machine running the swarm says). */
-    deliveredTo: jsonb('delivered_to').$type<string[]>().notNull().default([]),
-    /** The agents whose model answered after seeing it. */
-    readBy: jsonb('read_by').$type<string[]>().notNull().default([]),
-    kind: text('kind', { enum: ['note', 'question', 'answer', 'blocker'] })
-      .notNull()
-      .default('note'),
-    /** The message this one answers. */
-    replyTo: uuid('reply_to'),
-    /** The sender's own key for it: sending again with the same key doesn't make a second one. */
-    key: text('key'),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    index('swarm_messages_swarm').on(t.swarmId, t.createdAt),
-    uniqueIndex('swarm_messages_key').on(t.swarmId, t.key),
-  ],
 );
 
 /** Knowledge from checked results (shared), and private, unverified-until-accepted preferences. */
@@ -919,7 +819,6 @@ export const learnings = pgTable(
       .notNull()
       .references(() => workspaces.id, { onDelete: 'cascade' }),
     ownerId: uuid('owner_id').references(() => users.id, { onDelete: 'cascade' }),
-    swarmId: uuid('swarm_id').references(() => swarms.id, { onDelete: 'set null' }),
     kind: text('kind', { enum: ['knowledge', 'preference'] }).notNull(),
     textEnc: text('text_enc').notNull(),
     status: text('status', { enum: ['suggested', 'accepted', 'forgotten'] })

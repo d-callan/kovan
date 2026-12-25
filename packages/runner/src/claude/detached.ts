@@ -21,7 +21,7 @@ const MODE: Record<PermissionMode, string> = {
 };
 
 const PROMPT =
-  "You are an AI teammate in a Kovan swarm, working unattended on this machine for your team. Use the kovan MCP tools your task names. Commands are limited to checks (tests, linters, type checks, builds) and reading; anything else is refused, so don't try to push, commit, install or reach the network.";
+  "You are an AI teammate working unattended on a delegated Kovan task for your team. Use the kovan MCP tools your task names. Commands are limited to checks (tests, linters, type checks, builds) and reading; anything else is refused, so don't try to push, commit, install or reach the network.";
 
 /** A Kovan model id in Claude Code's terms: its alias, or null for Claude Code's default. */
 export function claudeModel(model: string): string | null {
@@ -148,7 +148,7 @@ export async function runClaudeDetached(
     }),
     { mode: 0o600 },
   );
-  // A swarm's run: Claude Code's hooks ask the bridge before each write and give the team note.
+  // A delegated run: Claude Code's hooks ask the bridge before each write and give the team note.
   const coordinated = Boolean(run.checkWrite || run.turnContext);
   const settings = join(o.dataDir, 'mcp', `${id}.settings.json`);
   if (coordinated) {

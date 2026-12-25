@@ -1,7 +1,7 @@
 import type { Agent, AgentEvent, ApprovalRequest, PermissionMode, Tool } from '@kovan/harness';
 import type { Effort } from '@kovan/model-gateway';
 
-/** What a swarm needs of an agent while it works: is it busy, guide it, stop it. */
+/** What a delegated worker needs of an agent while it works: is it busy, guide it, stop it. */
 export type LiveAgent = Pick<Agent, 'running' | 'steer' | 'stop'>;
 
 export type DetachedHarness = 'kovan' | 'claude-code' | 'codex' | 'antigravity' | 'devin';
@@ -28,7 +28,7 @@ export interface DetachedRun {
   approve(request: ApprovalRequest): Promise<boolean>;
   onEvent(event: AgentEvent): void;
   signal: AbortSignal;
-  /** Extra tools (a swarm's message_agent), next to the usual file and shell tools. */
+  /** Extra tools (a delegated run's message_agent), next to the usual file and shell tools. */
   tools?: Tool[];
   /** The agent once it exists, to steer or stop it. */
   onAgent?(agent: LiveAgent): void;

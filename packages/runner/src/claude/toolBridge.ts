@@ -76,7 +76,7 @@ export function asApproval(
 
 /**
  * The loopback endpoint the MCP server inside Claude Code calls: for each run it lists that
- * run's tools (a swarm's assign_tasks, review_verdict, message_agent…), runs them, and answers
+ * run's tools (message_agent and other coordination tools), runs them, and answers
  * Claude Code's permission prompts with the run's own approval. It listens on 127.0.0.1 only,
  * with a random token kept in a file only this user can read.
  */
@@ -217,7 +217,7 @@ export class ToolBridge {
           }),
         };
       }
-      // The run's own Kovan tools (assign_tasks, review_verdict…) are its job, never a risk.
+      // The run's own Kovan tools  are its job, never a risk.
       const ok =
         String(args['tool_name'] ?? '').startsWith('mcp__kovan__') ||
         (await run.approve(request).catch(() => false));

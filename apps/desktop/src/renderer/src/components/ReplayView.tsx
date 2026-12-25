@@ -44,7 +44,6 @@ function badge(kind: string): string {
   if (kind === 'subagent.status') return 'check';
   if (kind.startsWith('lane.approval')) return 'approval';
   if (kind.startsWith('lane.')) return kind.slice(5).replace('_', ' ');
-  if (kind.startsWith('swarm.')) return 'swarm';
   return 'activity';
 }
 
@@ -199,7 +198,7 @@ export function ReplayView({ session }: { session: Session }) {
       <aside className="replay-side">
         <div className="replay-side-title">At {time(at.at)}</div>
         <div className="replay-side-row">
-          <span className="muted">Swarm spend so far</span>
+          <span className="muted">Agent spend so far</span>
           <span className="mono">${now.spent.toFixed(4)}</span>
         </div>
         <div className="replay-side-title">Tasks</div>

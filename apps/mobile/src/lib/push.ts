@@ -68,7 +68,7 @@ export async function configureNotifications(): Promise<void> {
     });
     await Notifications.setNotificationChannelAsync('updates', {
       name: t('Updates'),
-      description: t('Agents finished, work handed to you, swarms.'),
+      description: t('Agents finished and work handed to you.'),
       importance: Notifications.AndroidImportance.DEFAULT,
     });
   }

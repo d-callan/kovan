@@ -162,7 +162,7 @@ describe('webhooks', () => {
     });
     expect(event.id).toMatch(/^\d+$/);
 
-    // pr.opened is wanted, a swarm change isn't.
+    // pr.opened is wanted; unrelated activity isn't.
     await api(alice, 'POST', `/api/sessions/${s.id}/pr`, {
       url: 'https://github.com/acme/shop/pull/30',
       number: 30,

@@ -44,7 +44,7 @@ export interface StartSubagent {
   account?: string | undefined;
   /** The parent lane's permissions: a subagent may run commands only when the parent may freely. */
   parentMode: DetachedRun['mode'];
-  /** An AI teammate doing this task for a swarm, instead of an anonymous subagent. */
+  /** An AI teammate doing this delegated task, instead of an anonymous subagent. */
   persona?: SubagentPersona;
   /** Makes starting idempotent: a repeat of the same key gets the subagent it started. */
   requestKey?: string;

@@ -7,7 +7,7 @@ import {
 import { and, eq, inArray, lt, or, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { Db } from './db/client.js';
-import { apiKeys, machines, sessions, swarms, workspaces } from './db/schema.js';
+import { apiKeys, machines, sessions, workspaces } from './db/schema.js';
 import { conflict, forbidden, notFound } from './errors.js';
 import { inScope, isOrg, orgOfWorkspace, orgWorkspaceIds, type Scope } from './scope.js';
 
@@ -152,37 +152,14 @@ export class Machines {
     return free[0]!.id;
   }
 
-  /** The swarms running on a machine's sessions: the work it should be doing now. */
-  async work(machineId: string): Promise<{ swarmId: string; sessionId: string }[]> {
-    return this.db
-      .select({ swarmId: swarms.id, sessionId: swarms.sessionId })
-      .from(swarms)
-      .innerJoin(sessions, eq(sessions.id, swarms.sessionId))
-      .where(
-        and(
-          eq(sessions.machineId, machineId),
-          eq(sessions.status, 'active'),
-          eq(swarms.status, 'running'),
-        ),
-      );
+  /** Work currently assigned to a machine; machine dispatch is being rebuilt. */
+  async work(_machineId: string): Promise<{ sessionId: string }[]> {
+    return [];
   }
 
-  /**
-   * Running swarms on machines that stopped reporting: their work can't be going on, so it
-   * must not look as if it were (or as if it finished).
-   */
-  async lost(): Promise<{ swarmId: string; sessionId: string; machine: string }[]> {
-    return this.db
-      .select({ swarmId: swarms.id, sessionId: swarms.sessionId, machine: machines.name })
-      .from(swarms)
-      .innerJoin(sessions, eq(sessions.id, swarms.sessionId))
-      .innerJoin(machines, eq(machines.id, sessions.machineId))
-      .where(
-        and(
-          eq(swarms.status, 'running'),
-          lt(machines.lastSeenAt, new Date(Date.now() - ONLINE_MS)),
-        ),
-      );
+  /** Sessions on machines that stopped reporting; machine dispatch is being rebuilt. */
+  async lost(): Promise<{ sessionId: string; machine: string }[]> {
+    return [];
   }
 
   /** The member a machine reports as (its API key's), or null when it was removed. */
@@ -236,13 +213,6 @@ export class Machines {
         and(
           inArray(sessions.machineId, ids),
           eq(sessions.status, 'active'),
-          // A slot is taken by work about to start or under way: a session with no swarm yet
-          // (sent here, its swarm still to come) or one whose swarm is a draft or running. A
-          // done, stopped or paused swarm leaves the machine free, even while its session
-          // stays open for review.
-          sql`(not exists (select 1 from ${swarms} where ${swarms.sessionId} = ${sessions.id})
-            or exists (select 1 from ${swarms} where ${swarms.sessionId} = ${sessions.id}
-              and ${swarms.status} in ('draft', 'running')))`,
         ),
       )
       .groupBy(sessions.machineId);

@@ -57,7 +57,7 @@ export function BranchFileView({ tab }: { tab: Extract<Tab, { kind: 'branch' }> 
   if (!got) message = `Fetching ${tab.branch}…`;
   else if ('error' in got) message = got.error;
   else if ('missing' in got && got.missing === 'branch')
-    message = `${tab.where} hasn't pushed ${tab.branch} yet. It pushes the branch when the swarm finishes.`;
+    message = `${tab.where} hasn't pushed ${tab.branch} yet. It pushes the branch when the run finishes.`;
   else if ('missing' in got)
     message = `${tab.path} isn't on ${tab.branch} yet. It shows here once ${tab.where} pushes that work.`;
   else if (got.file.kind === 'binary') message = "This file is binary and can't be shown.";

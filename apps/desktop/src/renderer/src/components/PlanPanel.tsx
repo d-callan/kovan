@@ -97,7 +97,7 @@ function StepMenu({
 }
 
 /** The session's one plan: steps, who owns each, and taking work over. */
-/** A swarm's run of a step, in a word (the detail says why). */
+/** A delegated run of a step, in a word (the detail says why). */
 const RUN_LABEL: Record<NonNullable<PlanStep['runState']>, string> = {
   waiting: 'waiting',
   waiting_for_approval: 'needs approval',

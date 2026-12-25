@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A stand-in for `codex app-server` on a swarm task: it asks to run two commands and to apply
+// A stand-in for `codex app-server` on a delegated task: it asks to run two commands and to apply
 // one change, calls a Kovan tool through the bridge its MCP settings name, takes steered
 // messages, then answers with all it saw and ends the turn.
 import { readFileSync } from 'node:fs';

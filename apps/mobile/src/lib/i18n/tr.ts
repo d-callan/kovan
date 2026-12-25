@@ -1,13 +1,8 @@
 /**
  * Turkish for the app's texts. The English is the key (see ./index.ts); a text missing here
- * shows in English. Product names (Kovan, Swarm, Brain, JevRouter) stay as they are.
+ * shows in English. Product names (Kovan, Brain, JevRouter) stay as they are.
  */
 export const tr: Readonly<Record<string, string>> = {
-  // A task for a lead, and the roles of AI teammates
-  'The team and the swarm are set up. Open the Swarm tab and press Start: it may use a paid model, up to ${budget}.':
-    "Takım ve Swarm hazır. Swarm sekmesini açıp Başlat'a basın: ücretli bir model kullanabilir, en çok ${budget}.",
-  'A team is set up and the session opens with the swarm ready. Nothing starts until you press Start in its Swarm tab: it may use a paid model, up to ${budget}.':
-    "Bir takım kurulur ve oturum Swarm hazır olarak açılır. Swarm sekmesinde Başlat'a basana kadar hiçbir şey başlamaz: ücretli bir model kullanabilir, en çok ${budget}.",
   'Set the team up': 'Takımı kur',
   'A task for a lead': 'Lider için görev',
   'New session, by hand': 'Yeni oturum, elle',
@@ -181,12 +176,8 @@ export const tr: Readonly<Record<string, string>> = {
   Tasks: 'Görevler',
   Changes: 'Değişiklikler',
   Activity: 'Etkinlik',
-  '{name} asks: {text}. Open the swarm to answer.':
-    "{name} soruyor: {text}. Yanıtlamak için Swarm'ı açın.",
-  '{name} asks: {text}. Open the swarm.': "{name} soruyor: {text}. Swarm'ı açın.",
   '{name} asks: {text}': '{name} soruyor: {text}',
   '{n} questions': '{n} soru',
-  'Answer in Swarm': "Swarm'da yanıtlayın",
   'An editor or owner answers it': 'Bir düzenleyici ya da sahip yanıtlar',
   'Your lane, not started': 'Şeridiniz, başlamadı',
   You: 'Siz',
@@ -203,7 +194,6 @@ export const tr: Readonly<Record<string, string>> = {
   Working: 'Çalışıyor',
   'Needs a yes': 'Onay bekliyor',
   'Stopped: someone needs to take over': 'Durdu: birinin devralması gerekiyor',
-  'Swarm paused': 'Swarm duraklatıldı',
   'Changes to review': 'İncelenecek değişiklikler',
   'Nothing running': 'Çalışan yok',
   Ended: 'Sona erdi',
@@ -238,8 +228,6 @@ export const tr: Readonly<Record<string, string>> = {
   // What needs someone
   'Your agent asks: {title}': 'Ajanınız soruyor: {title}',
   "{name}'s agent asks: {title}": '{name} adlı kişinin ajanı soruyor: {title}',
-  'A swarm task needs a yes: {title}': 'Bir Swarm görevi onay bekliyor: {title}',
-  'A swarm paused itself: {reason}': 'Bir Swarm kendini duraklattı: {reason}',
   "{name}'s agent stopped: {reason}. Someone needs to take over.":
     '{name} adlı kişinin ajanı durdu: {reason}. Birinin devralması gerekiyor.',
   'last checkpoint {when}': 'son kontrol noktası {when}',
@@ -253,7 +241,6 @@ export const tr: Readonly<Record<string, string>> = {
   Reject: 'Reddet',
   Resume: 'Sürdür',
   Stop: 'Durdur',
-  'Stop the swarm?': 'Swarm durdurulsun mu?',
   'Its agents stop at their next step. Finished tasks stay.':
     'Ajanları bir sonraki adımda durur. Biten görevler kalır.',
   'Take over': 'Devral',
@@ -398,8 +385,6 @@ export const tr: Readonly<Record<string, string>> = {
   'nobody yet': 'henüz kimse',
   'another task': 'başka bir görev',
   'Loading the plan…': 'Plan yükleniyor…',
-  "No tasks yet. A swarm's lead splits its goal into tasks here; people add plan steps on the desktop.":
-    "Henüz görev yok. Swarm'ın lideri hedefini burada görevlere böler; kişiler plan adımlarını masaüstünden ekler.",
   FIRST: 'ÖNCE',
   'THEN · STAGE {n}': 'SONRA · {n}. AŞAMA',
   'After {tasks}': 'Şunlardan sonra: {tasks}',
@@ -411,16 +396,11 @@ export const tr: Readonly<Record<string, string>> = {
     '{name} bir sonraki adımında durur; lider bunu hesaba katarak yeniden planlar.',
   'approved by {name}': '{name} onayladı',
   'rejected by {name}': '{name} reddetti',
-  // Swarm
-  'A swarm puts several AI teammates on one goal: a lead splits it, the others work in parallel. Add AI teammates on the People page of the desktop app first.':
-    'Swarm, birkaç YZ ekip arkadaşını tek bir hedefe koyar: bir lider hedefi böler, diğerleri paralel çalışır. Önce masaüstü uygulamasının Kişiler sayfasından YZ ekip arkadaşı ekleyin.',
   'One agent is enough here: you can also just ask your own agent in the Lanes tab.':
     'Burada tek ajan yeter: Şeritler sekmesinde kendi ajanınıza da sorabilirsiniz.',
   'Solo workspace: at most two workers': 'Tek kişilik çalışma alanı: en fazla iki çalışan',
-  'Start a swarm': 'Swarm başlat',
   'The shared goal, e.g. Add median and mode helpers with tests':
     'Ortak hedef, ör. Testleriyle medyan ve mod yardımcıları ekle',
-  "The swarm's goal": "Swarm'ın hedefi",
   'Suggest a team': 'Ekip öner',
   TEAM: 'EKİP',
   '{name} leads': 'Lider: {name}',
@@ -436,15 +416,11 @@ export const tr: Readonly<Record<string, string>> = {
   Launch: 'Başlat',
   idle: 'boşta',
   Pause: 'Duraklat',
-  'New swarm': 'Yeni Swarm',
   unlimited: 'sınırsız',
   'Stop {name}': 'Durdur: {name}',
   'Stop {name}?': '{name} durdurulsun mu?',
   'It stops at its next step; the lead plans again around its task.':
     'Bir sonraki adımında durur; lider, görevini hesaba katarak yeniden planlar.',
-  'SWARM CHAT': 'SWARM SOHBETİ',
-  'A swarm is set up here but not launched yet.': 'Burada bir Swarm kurulu ama henüz başlatılmadı.',
-  'No swarm in this session.': 'Bu oturumda Swarm yok.',
   'Agents talk to each other here.': 'Ajanlar burada birbiriyle konuşur.',
   everyone: 'herkes',
   Stuck: 'Takıldı',
@@ -454,10 +430,7 @@ export const tr: Readonly<Record<string, string>> = {
   Answer: 'Yanıtla',
   'Answering {name}: “{text}”': '{name} yanıtlanıyor: “{text}”',
   'Your answer to {name}…': '{name} için yanıtınız…',
-  'Write to the swarm…': "Swarm'a yazın…",
-  'Answer to {name}': '{name} için yanıt',
-  'Message to the swarm': "Swarm'a mesaj",
-  // Changes and comments
+  'Answer to {name}': '{name} için yanıt', // Changes and comments
   New: 'Yeni',
   added: 'eklendi',
   Deleted: 'Silindi',
@@ -511,8 +484,6 @@ export const tr: Readonly<Record<string, string>> = {
   Comment: 'Yorum yap',
   // Spend and limits
   'Agent limits this month': 'Bu ayki ajan limitleri',
-  "A workspace's swarms pause when its agents reach the monthly limit.":
-    "Bir çalışma alanının ajanları aylık limite ulaşınca Swarm'ları duraklar.",
   'LAST {n} DAYS': 'SON {n} GÜN',
   '{n} model call': '{n} model çağrısı',
   '{n} model calls': '{n} model çağrısı',
@@ -558,8 +529,6 @@ export const tr: Readonly<Record<string, string>> = {
   Approvals: 'Onaylar',
   'An agent waits for your yes.': 'Bir ajan onayınızı bekliyor.',
   Updates: 'Güncellemeler',
-  'Agents finished, work handed to you, swarms.':
-    "Biten ajanlar, size devredilen işler, Swarm'lar.",
   'A new version of Kovan is ready.': "Kovan'ın yeni sürümü hazır.",
   Restart: 'Yeniden başlat',
   // Connection
@@ -587,24 +556,27 @@ export const tr: Readonly<Record<string, string>> = {
   // From @kovan/shared: notification kinds (Account)
   'Your agent waits for a yes before acting.': 'Ajanınız bir şey yapmadan önce onay bekliyor.',
   'Task approvals': 'Görev onayları',
-  'A swarm task you launched needs a yes.': 'Başlattığınız bir Swarm görevi onay bekliyor.',
   'Agent finished': 'Ajan bitirdi',
   'Your agent finished its turn.': 'Ajanınız turunu bitirdi.',
   'Handed to you': 'Size devredilenler',
   'A teammate gave you their work.': 'Bir ekip arkadaşınız işini size devretti.',
-  Swarms: "Swarm'lar",
-  'A swarm you launched finished, stopped or paused.':
-    'Başlattığınız bir Swarm bitti, durdu ya da duraklatıldı.',
   'Usage limits': 'Kullanım limitleri',
   'An agent in your session ran out and waits.':
     'Oturumunuzdaki bir ajanın limiti doldu ve bekliyor.',
   'Agent messages': 'Ajan mesajları',
-  'An agent of a swarm wrote to you.': 'Bir Swarm ajanı size yazdı.',
   Mentions: 'Anmalar',
   'Someone called you by name in a comment.': 'Biri bir yorumda sizi adınızla andı.',
   "Your team's questions": 'Ekibinizin soruları',
-  "A teammate's agent or a swarm task waits for a yes that you can give too.":
-    'Bir ekip arkadaşınızın ajanı ya da bir Swarm görevi, sizin de verebileceğiniz bir onayı bekliyor.',
+  'A task needs a yes: {title}': 'Bir görev onay bekliyor: {title}',
+  'A delegated task needs a yes.': 'Atanan bir görev onay bekliyor.',
+  'An AI teammate wrote to you.': 'Bir YZ ekip arkadaşı size yazdı.',
+  "A teammate's agent or delegated task waits for a yes that you can give too.":
+    'Bir ekip arkadaşınızın ajanı ya da atanan bir görev, sizin de verebileceğiniz bir onayı bekliyor.',
+  "A workspace's agents pause when they reach the monthly limit.":
+    'Bir çalışma alanının ajanları aylık limite ulaşınca duraklar.',
+  'No tasks yet. People add plan steps on the desktop; delegated task states appear here.':
+    'Henüz görev yok. Kişiler plan adımlarını masaüstünden ekler; atanmış görevlerin durumları burada görünür.',
+  'Agents finished and work handed to you.': 'Biten ajanlar ve size devredilen işler.',
   // From @kovan/shared: why a yes is risky (riskOf)
   'Force push: it can overwrite work on the remote':
     'Zorla push: uzak depodaki işin üzerine yazabilir',

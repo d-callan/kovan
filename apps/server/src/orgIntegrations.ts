@@ -163,7 +163,7 @@ export function registerOrgIntegrationRoutes(app: FastifyInstance, ctx: AppConte
     if (!member) await visible(id, user.id);
     return { machines: await machines.listOrg(id) };
   });
-  // agentd with an organization's machine key.
+  // A machine connector with an organization's machine key.
   app.post('/api/orgs/:id/machines', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = Org.parse(req.params);

@@ -19,7 +19,7 @@ afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-describe('Codex for a swarm task', () => {
+describe('Codex for a delegated task', () => {
   it("answers Codex's requests by the machine's policy, checks its changes, and passes messages", async () => {
     const message: Tool = {
       spec: { name: 'message_agent', description: 'Message', parameters: { type: 'object' } },
@@ -41,7 +41,7 @@ describe('Codex for a swarm task', () => {
         signal: new AbortController().signal,
         checkWrite: async (path) =>
           path === 'src/cart.js' ? 'Held: Bea is changing src/cart.js in "Checkout"' : null,
-        turnContext: async () => 'Your swarm now:\n- Moss: Add totals → running',
+        turnContext: async () => 'Your team now:\n- Moss: Add totals → running',
         onAgent: (agent) =>
           setTimeout(
             () => agent.steer({ id: 'm1', text: 'cart.ts changed', fromName: 'Owen' }),
@@ -49,7 +49,7 @@ describe('Codex for a swarm task', () => {
           ),
       },
       {
-        binary: join(import.meta.dirname, 'test', 'fake-codex-swarm.mjs'),
+        binary: join(import.meta.dirname, 'test', 'fake-codex-detached.mjs'),
         bridge,
         mcpEntry: join(import.meta.dirname, '..', '..', 'dist', 'claude', 'mcpRun.js'),
         nodePath: process.execPath,
@@ -81,7 +81,7 @@ describe('Codex for a swarm task', () => {
     expect(events.find((e) => e.type === 'steer')).toMatchObject({ id: 'm1', status: 'delivered' });
     // The team's work is in its first prompt; the run's tools work through the bridge.
     expect(said.prompt).toContain('Your task: Add totals');
-    expect(said.prompt).toContain('Your swarm now:');
+    expect(said.prompt).toContain('Your team now:');
     expect(said.tool).toBe('Sent to lead.');
     // The person's Codex plan pays.
     expect(events.filter((e) => e.type === 'usage').every((e) => e.usage.cost === 0)).toBe(true);

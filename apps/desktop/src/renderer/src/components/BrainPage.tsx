@@ -478,8 +478,8 @@ export function BrainPage() {
       ) : tab === 'learning' ? (
         <div className="notes">
           <p className="muted small learning-intro">
-            Swarms turn checked task results into knowledge every agent here reads. What they notice
-            about how you like to work stays private to you, and isn't used until you accept it.
+            Checked agent work can become knowledge every agent here reads. What agents notice about
+            how you like to work stays private to you, and isn't used until you accept it.
           </p>
           {learnings
             .filter((l) => !query || l.text.toLowerCase().includes(query.toLowerCase()))

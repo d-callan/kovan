@@ -20,7 +20,7 @@ afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-describe('Claude Code for a swarm task', () => {
+describe('Claude Code for a delegated task', () => {
   it("runs on the person's subscription with the run's tools and the machine's policy", async () => {
     const assigned: unknown[] = [];
     const assign: Tool = {
@@ -196,7 +196,7 @@ describe('Claude Code for a swarm task', () => {
         signal: new AbortController().signal,
         checkWrite: async (path) =>
           path === 'src/cart.js' ? 'Held: Bea is changing src/cart.js in "Checkout"' : null,
-        turnContext: async () => `Your swarm now: (${++notes})`,
+        turnContext: async () => `Your team now: (${++notes})`,
       },
       {
         binary: join(import.meta.dirname, 'test', 'fake-claude.mjs'),
@@ -222,7 +222,7 @@ describe('Claude Code for a swarm task', () => {
     });
     expect(said.hooks['preOther']).toBe('');
     expect(JSON.parse(said.hooks['post']!).hookSpecificOutput.additionalContext).toMatch(
-      /^Your swarm now:/,
+      /^Your team now:/,
     );
     // Not again right away: at most every 20 seconds, and only when it changed.
     expect(said.hooks['again']).toBe('');

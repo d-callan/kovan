@@ -6,7 +6,7 @@ import {
   agentRoleById,
   suggestRoleIds,
 } from './agentRoles.js';
-import { CreateAiAgentSchema } from './swarm.js';
+import { CreateAiAgentSchema } from './agents.js';
 
 describe('the role catalog', () => {
   it('has a good number of roles with unique ids, and every group is used', () => {

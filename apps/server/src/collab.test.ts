@@ -108,7 +108,7 @@ describe('the session plan', () => {
 
     await api(alice, 'PATCH', `/api/plan-steps/${step.id}`, { runState: 'waiting' });
     await api(alice, 'PATCH', `/api/plan-steps/${step.id}`, { runState: 'waiting_for_approval' });
-    // The machine running the swarm can't start it before someone says yes.
+    // The machine running the work can't start it before someone says yes.
     expect(
       (await api(alice, 'PATCH', `/api/plan-steps/${step.id}`, { runState: 'running' })).status,
     ).toBe(409);
@@ -146,7 +146,7 @@ describe('the session plan', () => {
     ).toBe(409);
   });
 
-  it("tracks a swarm's run of a step, one allowed move at a time, in the activity", async () => {
+  it("tracks a delegated run of a step, one allowed move at a time, in the activity", async () => {
     const s = await newSession();
     const added = await api(alice, 'POST', `/api/sessions/${s.id}/plan/steps`, {
       steps: [{ title: 'Add the model' }],
@@ -156,7 +156,7 @@ describe('the session plan', () => {
     const move = (who: typeof alice, runState: string, runDetail: string | null = null) =>
       api(who, 'PATCH', `/api/plan-steps/${step.id}`, { runState, runDetail });
 
-    // Only someone who manages the plan (the machine running the swarm) moves it.
+    // Only someone who manages the plan moves it.
     expect((await move(carol, 'waiting')).status).toBe(403);
     expect((await move(alice, 'waiting')).status).toBe(200);
     // No skipping: a waiting task hasn't run, so it can't be done.

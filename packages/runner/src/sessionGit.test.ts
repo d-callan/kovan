@@ -27,8 +27,10 @@ beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'kovan-session-git-'));
   remote = join(dir, 'remote.git');
   repo = join(dir, 'repo');
-  await sh(dir, 'init', '--bare', '-b', 'main', remote);
-  await sh(dir, 'init', '-b', 'main', repo);
+  await sh(dir, 'init', '--bare', remote);
+  await sh(remote, 'symbolic-ref', 'HEAD', 'refs/heads/main');
+  await sh(dir, 'init', repo);
+  await sh(repo, 'symbolic-ref', 'HEAD', 'refs/heads/main');
   await sh(repo, 'config', 'user.email', 't@kovan.test');
   await sh(repo, 'config', 'user.name', 'T');
   await writeFile(join(repo, 'a.txt'), 'one\n');

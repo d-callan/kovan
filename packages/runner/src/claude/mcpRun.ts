@@ -36,7 +36,7 @@ await serveStdio({
   name: 'kovan',
   version: '0.1.0',
   instructions:
-    'Tools of the Kovan swarm you are part of. Use the ones your task names (assign_tasks, review_verdict, message_agent and the like).',
+    'Tools of the Kovan team you are part of. Use the coordination tools your task names.',
   tools: tools.map((t) => ({
     ...t,
     handler: async (args) =>

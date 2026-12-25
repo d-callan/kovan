@@ -12,7 +12,6 @@ import type {
   ServerMessage,
   SessionPr,
   Subagent,
-  Swarm,
   User,
 } from '@kovan/shared';
 
