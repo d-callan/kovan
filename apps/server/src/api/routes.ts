@@ -18,6 +18,8 @@ import {
   type Org,
   type Workspace,
   LOCALES,
+  canAdministerOrg,
+  isFullOrgRole,
 } from '@kovan/shared';
 import { currentLocale, t, tFor } from '../i18n/index.js';
 import type { FastifyInstance } from 'fastify';
@@ -242,6 +244,10 @@ export function registerApiRoutes(app: FastifyInstance, ctx: AppContext): void {
 
   app.post('/api/orgs', async (req) => {
     const user = await requireUser(ctx, req);
+    if (config.ACCESS_MODE === 'closed')
+      throw forbidden(
+        'This server uses one organization. Ask an organization owner or admin for an invitation.',
+      );
     const { name } = z.object({ name: z.string().trim().min(1).max(80) }).parse(req.body);
     const org = await db.transaction(async (tx) => {
       const [created] = await tx.insert(orgs).values({ name, createdBy: user.id }).returning();
@@ -283,7 +289,8 @@ export function registerApiRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.patch('/api/orgs/:id', async (req) => {
     const user = await requireUser(ctx, req);
     const before = await orgFor(user.id, (req.params as { id: string }).id);
-    if (before.role !== 'owner') throw forbidden('Only an organization owner can change this');
+    if (!canAdministerOrg(before.role))
+      throw forbidden('Only an organization owner or admin can change this');
     const patch = UpdateOrgSchema.parse(req.body);
     await db.update(orgs).set(patch).where(eq(orgs.id, before.id));
     if (patch.name !== undefined && patch.name !== before.name)
@@ -315,7 +322,8 @@ export function registerApiRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.get('/api/orgs/:id/audit', async (req) => {
     const user = await requireUser(ctx, req);
     const org = await orgFor(user.id, (req.params as { id: string }).id);
-    if (org.role !== 'owner') throw forbidden('Only an organization owner can read the audit log');
+    if (!canAdministerOrg(org.role))
+      throw forbidden('Only an organization owner or admin can read the audit log');
     const { before, limit } = z
       .object({
         before: z.iso.datetime().optional(),
@@ -358,6 +366,8 @@ export function registerApiRoutes(app: FastifyInstance, ctx: AppContext): void {
       .from(orgMembers)
       .where(and(eq(orgMembers.orgId, body.orgId), eq(orgMembers.userId, user.id)));
     if (!membership) throw notFound('Organization not found');
+    if (!isFullOrgRole(membership.role))
+      throw forbidden('Only full organization members can create workspaces.');
     if (body.repoUrl) {
       const [existing] = await db
         .select()
@@ -624,7 +634,7 @@ export function registerApiRoutes(app: FastifyInstance, ctx: AppContext): void {
           .values({ workspaceId: id, userId: existing.id, role: body.role });
         await tx
           .insert(orgMembers)
-          .values({ orgId: workspace.orgId, userId: existing.id, role: 'member' })
+          .values({ orgId: workspace.orgId, userId: existing.id, role: 'collaborator' })
           .onConflictDoNothing();
       });
       if (existing.email) {
@@ -762,7 +772,7 @@ export function registerApiRoutes(app: FastifyInstance, ctx: AppContext): void {
           .onConflictDoNothing();
         await tx
           .insert(orgMembers)
-          .values({ orgId: ws.orgId, userId: user.id, role: 'member' })
+          .values({ orgId: ws.orgId, userId: user.id, role: 'collaborator' })
           .onConflictDoNothing();
         await tx
           .update(invites)

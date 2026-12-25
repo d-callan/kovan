@@ -1,6 +1,7 @@
 import { and, eq, inArray, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import type { Db } from './db/client.js';
+import { canAdministerOrg } from '@kovan/shared';
 import { orgMembers, workspaces } from './db/schema.js';
 import { forbidden, notFound } from './errors.js';
 
@@ -36,8 +37,8 @@ export async function orgOfWorkspace(db: Db, workspaceId: string): Promise<strin
   return row?.orgId ?? null;
 }
 
-/** Only an organization's owners set up its integrations; others get 404 or 403. */
-export async function requireOrgOwner(db: Db, orgId: string, userId: string): Promise<void> {
+/** Only an organization's owners/admins set up its integrations; others get 404 or 403. */
+export async function requireOrgAdmin(db: Db, orgId: string, userId: string): Promise<void> {
   const [row] = /^[0-9a-f-]{36}$/i.test(orgId)
     ? await db
         .select({ role: orgMembers.role })
@@ -45,7 +46,8 @@ export async function requireOrgOwner(db: Db, orgId: string, userId: string): Pr
         .where(and(eq(orgMembers.orgId, orgId), eq(orgMembers.userId, userId)))
     : [];
   if (!row) throw notFound('Organization not found');
-  if (row.role !== 'owner') throw forbidden('Only the organization’s owners can do this');
+  if (!canAdministerOrg(row.role))
+    throw forbidden('Only the organization’s owners or admins can do this');
 }
 
 /** The workspaces of an organization this person (or key) is a member of. */

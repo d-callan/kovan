@@ -98,6 +98,16 @@ export const TR: Readonly<Record<string, string>> = {
     'Kovan, bir ekibin ve yapay zekâ kodlama ajanlarının aynı kod üzerinde birlikte çalıştığı yerdir; telefonunuzdan da takip edebilirsiniz.',
   'The page below says what you need and lets you join with the account you sign in with.':
     'Aşağıdaki sayfa neye ihtiyacınız olduğunu söyler ve giriş yaptığınız hesapla katılmanızı sağlar.',
+  '{name} invited you to join an organization on Kovan':
+    "{name} sizi Kovan'da bir kuruluşa katılmaya davet etti",
+  '{name} invited you to join their organization on Kovan as {role}. Full organization members can see every project in it.':
+    "{name} sizi Kovan'daki kuruluşuna {role} olarak katılmaya davet etti. Tam kuruluş üyeleri içindeki her projeyi görebilir.",
+  'See the organization invitation': 'Kuruluş davetini görün',
+  '{name} invited you to collaborate on {project} in Kovan':
+    "{name} sizi Kovan'da {project} projesinde iş birliğine davet etti",
+  '{name} invited you to collaborate on the {project} project in Kovan. This invitation is only for that project; it does not make you a full member of the organization.':
+    "{name} sizi Kovan'da {project} projesinde iş birliğine davet etti. Bu davet yalnızca o proje içindir; sizi kuruluşun tam üyesi yapmaz.",
+  'See the project invitation': 'Proje davetini görün',
   'The invite works until it is used or {name} takes it back.':
     'Davet, kullanılana ya da {name} geri alana kadar geçerlidir.',
   'See the invite': 'Daveti gör',

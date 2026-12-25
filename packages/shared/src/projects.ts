@@ -1,0 +1,93 @@
+import { z } from 'zod';
+
+/** How the caller can see a project: as its owner, an explicitly invited participant, or through full organization membership. */
+export const ProjectAccessSchema = z.enum(['owner', 'participant', 'organization']);
+export type ProjectAccess = z.infer<typeof ProjectAccessSchema>;
+
+export const ProjectSchema = z.object({
+  id: z.string(),
+  workspaceId: z.string(),
+  orgId: z.string(),
+  name: z.string(),
+  summary: z.string(),
+  color: z.string().nullable(),
+  createdBy: z.string().nullable(),
+  createdAt: z.string(),
+  archivedAt: z.string().nullable(),
+  access: ProjectAccessSchema,
+  /** Project owners and organization owner/admins may manage participants and invitations. */
+  canManage: z.boolean(),
+});
+export type Project = z.infer<typeof ProjectSchema>;
+
+export const CreateProjectSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  summary: z.string().trim().max(2000).default(''),
+  color: z
+    .string()
+    .regex(/^#[0-9a-f]{6}$/i)
+    .nullable()
+    .default(null),
+});
+
+export const UpdateProjectSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120),
+    summary: z.string().trim().max(2000),
+    color: z
+      .string()
+      .regex(/^#[0-9a-f]{6}$/i)
+      .nullable(),
+    archived: z.boolean(),
+  })
+  .partial();
+
+export const ProjectParticipantSchema = z.object({
+  projectId: z.string(),
+  userId: z.string(),
+  name: z.string(),
+  githubLogin: z.string().nullable(),
+  avatarUrl: z.string().nullable(),
+  email: z.string().nullable(),
+  /** Owners manage the project; participants are explicitly invited collaborators. */
+  role: z.enum(['owner', 'participant']),
+  invitedBy: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type ProjectParticipant = z.infer<typeof ProjectParticipantSchema>;
+
+export const ProjectInviteSchema = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  githubLogin: z.string().nullable(),
+  email: z.string().nullable(),
+  invitedBy: z.string().nullable(),
+  createdAt: z.string(),
+  expiresAt: z.string(),
+  /** The invite link, given once to whoever created it. */
+  link: z.string().nullable().optional(),
+});
+export type ProjectInvite = z.infer<typeof ProjectInviteSchema>;
+
+export interface ProjectInviteLookup {
+  status: 'pending' | 'accepted' | 'revoked' | 'expired';
+  projectName: string;
+  workspaceName: string;
+  organizationName: string;
+  repoUrl: string | null;
+  inviterName: string | null;
+  sentTo: string;
+  expiresAt: string;
+}
+
+export const CreateProjectInviteSchema = z
+  .object({
+    githubLogin: z
+      .string()
+      .trim()
+      .regex(/^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i, 'Not a valid GitHub username')
+      .optional(),
+    email: z.string().trim().email().optional(),
+    expiresInDays: z.number().int().min(1).max(90).default(14),
+  })
+  .refine((v) => v.githubLogin || v.email, 'Give a GitHub username or an email');

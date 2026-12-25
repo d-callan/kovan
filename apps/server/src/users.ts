@@ -1,5 +1,5 @@
 import type { User } from '@kovan/shared';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, count, eq, isNull, sql } from 'drizzle-orm';
 import type { Encryptor } from './crypto.js';
 import type { Db } from './db/client.js';
 import {
@@ -94,7 +94,7 @@ export async function acceptPendingInvites(db: Db, user: UserRow): Promise<strin
         .onConflictDoNothing();
       await tx
         .insert(orgMembers)
-        .values({ orgId: workspace.orgId, userId: user.id, role: 'member' })
+        .values({ orgId: workspace.orgId, userId: user.id, role: 'collaborator' })
         .onConflictDoNothing();
       await tx
         .update(invites)
@@ -160,12 +160,19 @@ async function enrichUser(db: Db, user: UserRow, profile: Profile): Promise<User
 
 /**
  * Signs a person in from a provider profile: the existing identity's user, else the user with
- * the same verified email (linking this provider), else a new user with a personal org.
+ * the same verified email (linking this provider), else a new user. Open mode gives that user a
+ * personal org; closed mode only bootstraps the first deployment owner.
  */
+export interface SignInOptions {
+  accessMode: 'open' | 'closed';
+  bootstrapOrgName: string;
+}
+
 export async function signInWithProfile(
   db: Db,
   enc: Encryptor,
   profile: Profile,
+  options: SignInOptions,
 ): Promise<UserRow> {
   const [existing] = await db
     .select({ user: users })
@@ -193,11 +200,26 @@ export async function signInWithProfile(
           githubLogin: profile.provider === 'github' ? profile.login : null,
         })
         .returning();
-      const [org] = await tx
-        .insert(orgs)
-        .values({ name: `${profile.name}'s Team`, createdBy: created!.id })
-        .returning();
-      await tx.insert(orgMembers).values({ orgId: org!.id, userId: created!.id, role: 'owner' });
+      if (options.accessMode === 'open') {
+        const [org] = await tx
+          .insert(orgs)
+          .values({ name: `${profile.name}'s Team`, createdBy: created!.id })
+          .returning();
+        await tx.insert(orgMembers).values({ orgId: org!.id, userId: created!.id, role: 'owner' });
+      } else {
+        // One bootstrap decision per database, even if two first sign-ins race.
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext('kovan-bootstrap-org'))`);
+        const [n] = await tx.select({ n: count() }).from(users);
+        if (Number(n?.n ?? 0) === 1) {
+          const [org] = await tx
+            .insert(orgs)
+            .values({ name: options.bootstrapOrgName, createdBy: created!.id })
+            .returning();
+          await tx
+            .insert(orgMembers)
+            .values({ orgId: org!.id, userId: created!.id, role: 'owner' });
+        }
+      }
       return created!;
     });
   } else {

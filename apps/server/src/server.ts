@@ -24,6 +24,8 @@ import { StripeClient } from './billing/stripe.js';
 import { AgentService } from './agents/service.js';
 import { SessionService } from './sessions/service.js';
 import { AppleSignIn } from './auth/apple.js';
+import { Projects } from './projects/service.js';
+import { Organizations } from './organizations/service.js';
 
 export interface StartOptions {
   mailer?: Mailer;
@@ -103,6 +105,8 @@ export async function createContext(config: Config, options: StartOptions = {}) 
   const eventSweep = setInterval(() => void events.sweep().catch(() => {}), 6 * 3_600_000);
   eventSweep.unref();
   const machines = new Machines(db);
+  const projects = new Projects(db);
+  const organizations = new Organizations(db);
   const idempotency = new Idempotency(db);
   const idempotencySweep = setInterval(() => void idempotency.sweep().catch(() => {}), 3_600_000);
   idempotencySweep.unref();
@@ -136,6 +140,8 @@ export async function createContext(config: Config, options: StartOptions = {}) 
     apple: new AppleSignIn(config),
     events,
     machines,
+    projects,
+    organizations,
   };
   const app = await buildApp(ctx, { logger: options.logger ?? false });
   const close = async () => {

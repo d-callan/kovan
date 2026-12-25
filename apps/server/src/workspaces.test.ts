@@ -106,6 +106,8 @@ describe('invites and roles', () => {
     expect(res.statusCode).toBe(201);
     expect(res.json().member).toMatchObject({ userId: bob.id, role: 'editor' });
     expect(lastLink(h, 'bob@example.com')).toContain('/docs/getting-started/');
+    const orgs = (await me(bob.token)).orgs as { id: string; role: string }[];
+    expect(orgs.find((o) => o.id === alice.orgId)?.role).toBe('collaborator');
     const list = await h.app.inject({
       method: 'GET',
       url: '/api/workspaces',

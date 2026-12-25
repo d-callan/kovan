@@ -63,7 +63,10 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
           .where(eq(desktopLogins.id, loginId));
         ctx.hub.sendUser(user.id, { type: 'user', user: toUser(user) });
       } else {
-        const user = await signInWithProfile(db, enc, profile);
+        const user = await signInWithProfile(db, enc, profile, {
+          accessMode: config.ACCESS_MODE,
+          bootstrapOrgName: config.BOOTSTRAP_ORG_NAME,
+        });
         const token = await createSession(db, user.id, login.machineId);
         await ctx.audit.record({
           actor: user,
@@ -325,17 +328,25 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
         })
       : null;
     const given = [body.name?.givenName, body.name?.familyName].filter(Boolean).join(' ').trim();
-    const user = await signInWithProfile(db, enc, {
-      provider: 'apple',
-      providerUserId: identity.sub,
-      name: given || identity.email?.split('@')[0] || 'Kovan user',
-      email: identity.email,
-      emailVerified: identity.emailVerified,
-      avatarUrl: null,
-      login: null,
-      accessToken: refresh,
-      scopes: null,
-    });
+    const user = await signInWithProfile(
+      db,
+      enc,
+      {
+        provider: 'apple',
+        providerUserId: identity.sub,
+        name: given || identity.email?.split('@')[0] || 'Kovan user',
+        email: identity.email,
+        emailVerified: identity.emailVerified,
+        avatarUrl: null,
+        login: null,
+        accessToken: refresh,
+        scopes: null,
+      },
+      {
+        accessMode: config.ACCESS_MODE,
+        bootstrapOrgName: config.BOOTSTRAP_ORG_NAME,
+      },
+    );
     const token = await createSession(db, user.id, null);
     await ctx.audit.record({ actor: user, action: 'auth.signed_in', meta: { provider: 'apple' } });
     return { token, user: toUser(user) };

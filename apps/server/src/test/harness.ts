@@ -63,6 +63,7 @@ export async function startHarness(env: Record<string, string> = {}): Promise<Ha
     PUBLIC_URL: 'http://kovan.test',
     AUTH_RATE_LIMIT: '100000',
     API_RATE_LIMIT: '100000',
+    ACCESS_MODE: 'open',
     ...env,
   } as NodeJS.ProcessEnv);
   const { app, ctx, close } = await createContext(config, {

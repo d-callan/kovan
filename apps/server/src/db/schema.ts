@@ -183,10 +183,37 @@ export const orgMembers = pgTable(
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    role: text('role', { enum: ['owner', 'member'] }).notNull(),
+    role: text('role', { enum: ['owner', 'admin', 'member', 'collaborator'] }).notNull(),
     createdAt: createdAt(),
   },
   (t) => [primaryKey({ columns: [t.orgId, t.userId] })],
+);
+
+/** Expiring, revocable invitations that make someone a full organization member. */
+export const orgInvites = pgTable(
+  'org_invites',
+  {
+    id: id(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => orgs.id, { onDelete: 'cascade' }),
+    githubLogin: text('github_login'),
+    email: text('email'),
+    role: text('role', { enum: ['owner', 'admin', 'member'] }).notNull(),
+    invitedBy: uuid('invited_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+    acceptedBy: uuid('accepted_by').references(() => users.id, { onDelete: 'set null' }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    tokenHash: text('token_hash').notNull(),
+  },
+  (t) => [
+    uniqueIndex('org_invites_token_hash').on(t.tokenHash),
+    index('org_invites_org').on(t.orgId),
+    index('org_invites_github_login').on(sql`lower(${t.githubLogin})`),
+    index('org_invites_email').on(sql`lower(${t.email})`),
+  ],
 );
 
 export const workspaces = pgTable('workspaces', {
@@ -242,6 +269,77 @@ export const workspaceMembers = pgTable(
   (t) => [
     primaryKey({ columns: [t.workspaceId, t.userId] }),
     index('workspace_members_user').on(t.userId),
+  ],
+);
+
+/**
+ * Durable collaborative workstreams inside a workspace. Full organization members can see every
+ * project implicitly; collaborators only through project_participants. Tasks/sessions are attached
+ * in the later project/task refactor.
+ */
+export const projects = pgTable(
+  'projects',
+  {
+    id: id(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => orgs.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    summary: text('summary').notNull().default(''),
+    color: text('color'),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+  },
+  (t) => [index('projects_workspace').on(t.workspaceId), index('projects_org').on(t.orgId)],
+);
+
+/** Explicit project owners and invited project participants. Full org members are implicit and do not get rows. */
+export const projectParticipants = pgTable(
+  'project_participants',
+  {
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    role: text('role', { enum: ['owner', 'participant'] }).notNull(),
+    invitedBy: uuid('invited_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.projectId, t.userId] }),
+    index('project_participants_user').on(t.userId),
+  ],
+);
+
+/** Expiring, revocable links that make someone an explicit participant in one project only. */
+export const projectInvites = pgTable(
+  'project_invites',
+  {
+    id: id(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    githubLogin: text('github_login'),
+    email: text('email'),
+    invitedBy: uuid('invited_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+    acceptedBy: uuid('accepted_by').references(() => users.id, { onDelete: 'set null' }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    tokenHash: text('token_hash').notNull(),
+  },
+  (t) => [
+    uniqueIndex('project_invites_token_hash').on(t.tokenHash),
+    index('project_invites_project').on(t.projectId),
+    index('project_invites_github_login').on(sql`lower(${t.githubLogin})`),
+    index('project_invites_email').on(sql`lower(${t.email})`),
   ],
 );
 

@@ -1,5 +1,6 @@
 import {
   can,
+  canAdministerOrg,
   normalizeRepoUrl,
   type Machine,
   type MachineHeartbeatSchema,
@@ -237,7 +238,7 @@ export class Machines {
         .select({ role: orgMembers.role })
         .from(orgMembers)
         .where(and(eq(orgMembers.orgId, scope.orgId), eq(orgMembers.userId, userId)));
-      return member?.role === 'owner';
+      return canAdministerOrg(member?.role);
     }
     const role = await getRole(this.db, scope.workspaceId, userId);
     return role !== null && can(role, 'workspace.manageSettings');

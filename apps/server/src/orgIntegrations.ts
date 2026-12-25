@@ -7,7 +7,7 @@ import type { AppContext } from './context.js';
 import { orgMembers, workspaceMembers } from './db/schema.js';
 import { badRequest, forbidden, notFound } from './errors.js';
 import { targetProblem } from './events/deliver.js';
-import { requireOrgOwner, visibleOrgWorkspaces } from './scope.js';
+import { requireOrgAdmin, visibleOrgWorkspaces } from './scope.js';
 
 const Org = z.object({ id: z.string().uuid() });
 const OrgItem = z.object({ id: z.string().uuid(), itemId: z.string().uuid() });
@@ -48,13 +48,13 @@ export function registerOrgIntegrationRoutes(app: FastifyInstance, ctx: AppConte
   app.get('/api/orgs/:id/api-keys', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = Org.parse(req.params);
-    await requireOrgOwner(db, id, user.id);
+    await requireOrgAdmin(db, id, user.id);
     return { keys: await apiKeys.list({ orgId: id }) };
   });
   app.post('/api/orgs/:id/api-keys', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = Org.parse(req.params);
-    await requireOrgOwner(db, id, user.id);
+    await requireOrgAdmin(db, id, user.id);
     const created = await apiKeys.create({ orgId: id }, user, CreateApiKeySchema.parse(req.body));
     await audit.record({
       orgId: id,
@@ -69,7 +69,7 @@ export function registerOrgIntegrationRoutes(app: FastifyInstance, ctx: AppConte
   app.delete('/api/orgs/:id/api-keys/:itemId', async (req) => {
     const user = await requireUser(ctx, req);
     const { id, itemId } = OrgItem.parse(req.params);
-    await requireOrgOwner(db, id, user.id);
+    await requireOrgAdmin(db, id, user.id);
     const revoked = await apiKeys.revoke({ orgId: id }, itemId);
     await audit.record({
       orgId: id,
@@ -103,13 +103,13 @@ export function registerOrgIntegrationRoutes(app: FastifyInstance, ctx: AppConte
   app.get('/api/orgs/:id/webhooks', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = Org.parse(req.params);
-    await requireOrgOwner(db, id, user.id);
+    await requireOrgAdmin(db, id, user.id);
     return { webhooks: await events.hooks({ orgId: id }) };
   });
   app.post('/api/orgs/:id/webhooks', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = Org.parse(req.params);
-    await requireOrgOwner(db, id, user.id);
+    await requireOrgAdmin(db, id, user.id);
     const input = CreateWebhookSchema.parse(req.body);
     const problem = targetProblem(input.url, ctx.config.KOVAN_WEBHOOK_ALLOW);
     if (problem) throw badRequest(problem);
@@ -126,7 +126,7 @@ export function registerOrgIntegrationRoutes(app: FastifyInstance, ctx: AppConte
   app.delete('/api/orgs/:id/webhooks/:itemId', async (req) => {
     const user = await requireUser(ctx, req);
     const { id, itemId } = OrgItem.parse(req.params);
-    await requireOrgOwner(db, id, user.id);
+    await requireOrgAdmin(db, id, user.id);
     const row = await events.removeHook({ orgId: id }, itemId);
     await audit.record({
       orgId: id,
@@ -140,13 +140,13 @@ export function registerOrgIntegrationRoutes(app: FastifyInstance, ctx: AppConte
   app.post('/api/orgs/:id/webhooks/:itemId/ping', async (req) => {
     const user = await requireUser(ctx, req);
     const { id, itemId } = OrgItem.parse(req.params);
-    await requireOrgOwner(db, id, user.id);
+    await requireOrgAdmin(db, id, user.id);
     return { deliveryId: (await events.ping({ orgId: id }, itemId, user)).id };
   });
   app.get('/api/orgs/:id/webhooks/:itemId/deliveries', async (req) => {
     const user = await requireUser(ctx, req);
     const { id, itemId } = OrgItem.parse(req.params);
-    await requireOrgOwner(db, id, user.id);
+    await requireOrgAdmin(db, id, user.id);
     return { deliveries: await events.deliveries({ orgId: id }, itemId) };
   });
 
@@ -179,7 +179,7 @@ export function registerOrgIntegrationRoutes(app: FastifyInstance, ctx: AppConte
   app.delete('/api/orgs/:id/machines/:itemId', async (req) => {
     const user = await requireUser(ctx, req);
     const { id, itemId } = OrgItem.parse(req.params);
-    await requireOrgOwner(db, id, user.id);
+    await requireOrgAdmin(db, id, user.id);
     const gone = await machines.remove({ orgId: id }, itemId, user.id);
     await audit.record({
       orgId: id,

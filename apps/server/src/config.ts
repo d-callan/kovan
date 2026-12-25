@@ -8,6 +8,13 @@ const EnvSchema = z.object({
   /** Where browsers and desktop apps reach this server. */
   PUBLIC_URL: z.string().url().default('http://localhost:4807'),
   /**
+   * Hosted lab deployments are closed: the first person becomes owner of the bootstrap
+   * organization and later people join only through invitations. `open` is the legacy local/test
+   * mode where every new account gets a personal organization.
+   */
+  ACCESS_MODE: z.enum(['closed', 'open']).default('closed'),
+  BOOTSTRAP_ORG_NAME: z.string().trim().min(1).max(80).default('Kovan Lab'),
+  /**
    * App-side encryption keys as "id:base64key" pairs separated by commas; the highest id
    * encrypts, every id can decrypt (rotation). Each key is 32 random bytes.
    */

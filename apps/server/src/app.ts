@@ -1,6 +1,8 @@
 import { registerGitRelay } from './gitRelay.js';
 import { registerEventRoutes } from './events/routes.js';
 import { registerMachineRoutes } from './machineRoutes.js';
+import { registerProjectRoutes } from './projects/routes.js';
+import { registerOrganizationRoutes } from './organizations/routes.js';
 import { registerOrgIntegrationRoutes } from './orgIntegrations.js';
 import rateLimit from '@fastify/rate-limit';
 import websocket from '@fastify/websocket';
@@ -132,6 +134,8 @@ export async function buildApp(
   registerDeskRoutes(app, ctx);
   registerEventRoutes(app, ctx);
   registerMachineRoutes(app, ctx);
+  registerProjectRoutes(app, ctx);
+  registerOrganizationRoutes(app, ctx);
   registerOrgIntegrationRoutes(app, ctx);
   registerPushRoutes(app, ctx);
   registerGitRelay(app, ctx);

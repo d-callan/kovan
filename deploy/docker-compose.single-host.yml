@@ -33,6 +33,8 @@ services:
       SERVER_HOST: 0.0.0.0
       TRUST_PROXY: 'true'
       PUBLIC_URL: https://${KOVAN_DOMAIN}
+      ACCESS_MODE: ${ACCESS_MODE:-closed}
+      BOOTSTRAP_ORG_NAME: ${BOOTSTRAP_ORG_NAME:-Kovan Lab}
       DATABASE_URL: postgres://kovan:${POSTGRES_PASSWORD}@postgres:5432/kovan
       ENCRYPTION_KEYS: ${ENCRYPTION_KEYS}
       # Any SMTP provider, or smtp://mail:25 with the bundled send-only service (profile "mail").

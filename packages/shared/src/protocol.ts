@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { OrgRoleSchema } from './org.js';
 import { RoleSchema } from './roles.js';
 import type { Activity, Comment, Handoff, Memory, Outcome, Plan } from './collab.js';
 import type { Subagent } from './git.js';
@@ -34,7 +35,7 @@ export const KOVAN_AVATAR = 'kovan:dark';
 export const OrgSchema = z.object({
   id: z.string(),
   name: z.string(),
-  role: z.enum(['owner', 'member']),
+  role: OrgRoleSchema,
 });
 export type Org = z.infer<typeof OrgSchema>;
 

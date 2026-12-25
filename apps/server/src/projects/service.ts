@@ -1,0 +1,464 @@
+import {
+  canAdministerOrg,
+  isFullOrgRole,
+  type CreateProjectSchema,
+  type OrgRole,
+  type Project,
+  type ProjectAccess,
+  type ProjectParticipant,
+  type UpdateProjectSchema,
+} from '@kovan/shared';
+import { and, eq, isNull, ne, sql } from 'drizzle-orm';
+import type { z } from 'zod';
+import { randomToken, sha256 } from '../crypto.js';
+import type { Db } from '../db/client.js';
+import {
+  orgMembers,
+  orgs,
+  projectInvites,
+  projectParticipants,
+  projects,
+  users,
+  workspaces,
+} from '../db/schema.js';
+import { conflict, forbidden, notFound } from '../errors.js';
+
+type ProjectRow = typeof projects.$inferSelect;
+type ParticipantRow = typeof projectParticipants.$inferSelect;
+
+const PROJECT_INVITE_DAYS = 14;
+
+interface Access {
+  project: ProjectRow;
+  orgRole: OrgRole;
+  participant: ParticipantRow | null;
+  access: ProjectAccess;
+  canManage: boolean;
+}
+
+/** Project authorization: full org membership is implicit; collaborators need explicit participation. */
+export class Projects {
+  constructor(private readonly db: Db) {}
+
+  async orgRole(orgId: string, userId: string): Promise<OrgRole | null> {
+    const [row] = await this.db
+      .select({ role: orgMembers.role })
+      .from(orgMembers)
+      .where(and(eq(orgMembers.orgId, orgId), eq(orgMembers.userId, userId)));
+    return row?.role ?? null;
+  }
+
+  private async workspace(workspaceId: string) {
+    const [row] = /^[0-9a-f-]{36}$/i.test(workspaceId)
+      ? await this.db.select().from(workspaces).where(eq(workspaces.id, workspaceId))
+      : [];
+    if (!row) throw notFound('Workspace not found');
+    return row;
+  }
+
+  private toProject(row: ProjectRow, access: ProjectAccess, canManage: boolean): Project {
+    return {
+      id: row.id,
+      workspaceId: row.workspaceId,
+      orgId: row.orgId,
+      name: row.name,
+      summary: row.summary,
+      color: row.color,
+      createdBy: row.createdBy,
+      createdAt: row.createdAt.toISOString(),
+      archivedAt: row.archivedAt?.toISOString() ?? null,
+      access,
+      canManage,
+    };
+  }
+
+  private shape(row: ProjectRow, participant: ParticipantRow | null, orgRole: OrgRole) {
+    if (participant?.role === 'owner') return { access: 'owner' as const, canManage: true };
+    if (isFullOrgRole(orgRole))
+      return { access: 'organization' as const, canManage: canAdministerOrg(orgRole) };
+    if (participant) return { access: 'participant' as const, canManage: false };
+    return null;
+  }
+
+  /** A caller's access to one project, or null when the project may not be revealed. */
+  async access(projectId: string, userId: string): Promise<Access | null> {
+    const [project] = /^[0-9a-f-]{36}$/i.test(projectId)
+      ? await this.db.select().from(projects).where(eq(projects.id, projectId))
+      : [];
+    if (!project) return null;
+    const orgRole = await this.orgRole(project.orgId, userId);
+    if (!orgRole) return null;
+    const [participant] = await this.db
+      .select()
+      .from(projectParticipants)
+      .where(
+        and(eq(projectParticipants.projectId, project.id), eq(projectParticipants.userId, userId)),
+      );
+    const shaped = this.shape(project, participant ?? null, orgRole);
+    if (!shaped) return null;
+    return { project, orgRole, participant: participant ?? null, ...shaped };
+  }
+
+  async require(projectId: string, userId: string): Promise<Access> {
+    const access = await this.access(projectId, userId);
+    if (!access) throw notFound('Project not found');
+    return access;
+  }
+
+  async requireManage(projectId: string, userId: string): Promise<Access> {
+    const access = await this.require(projectId, userId);
+    if (!access.canManage)
+      throw forbidden(
+        'Only a project owner or an organization administrator can manage this project.',
+      );
+    return access;
+  }
+
+  /** Projects across an organization visible to this caller. */
+  async listOrg(orgId: string, userId: string): Promise<Project[]> {
+    const orgRole = await this.orgRole(orgId, userId);
+    if (!orgRole) throw notFound('Organization not found');
+    const rows = await this.db
+      .select()
+      .from(projects)
+      .where(eq(projects.orgId, orgId))
+      .orderBy(projects.name);
+    const mine = await this.db
+      .select()
+      .from(projectParticipants)
+      .where(eq(projectParticipants.userId, userId));
+    const byProject = new Map(mine.map((p) => [p.projectId, p]));
+    return rows.flatMap((row) => {
+      const shaped = this.shape(row, byProject.get(row.id) ?? null, orgRole);
+      return shaped ? [this.toProject(row, shaped.access, shaped.canManage)] : [];
+    });
+  }
+
+  /** One visible project in its response shape. */
+  async get(projectId: string, userId: string): Promise<Project> {
+    const access = await this.require(projectId, userId);
+    return this.toProject(access.project, access.access, access.canManage);
+  }
+
+  /** Projects in a workspace visible to this caller. */
+  async list(workspaceId: string, userId: string): Promise<Project[]> {
+    const workspace = await this.workspace(workspaceId);
+    const orgRole = await this.orgRole(workspace.orgId, userId);
+    if (!orgRole) throw notFound('Workspace not found');
+    const rows = await this.db
+      .select()
+      .from(projects)
+      .where(eq(projects.workspaceId, workspace.id))
+      .orderBy(projects.name);
+    const mine = await this.db
+      .select()
+      .from(projectParticipants)
+      .where(eq(projectParticipants.userId, userId));
+    const byProject = new Map(mine.map((p) => [p.projectId, p]));
+    return rows.flatMap((row) => {
+      const shaped = this.shape(row, byProject.get(row.id) ?? null, orgRole);
+      return shaped ? [this.toProject(row, shaped.access, shaped.canManage)] : [];
+    });
+  }
+
+  async create(
+    workspaceId: string,
+    userId: string,
+    input: z.infer<typeof CreateProjectSchema>,
+  ): Promise<Project> {
+    const workspace = await this.workspace(workspaceId);
+    const orgRole = await this.orgRole(workspace.orgId, userId);
+    if (!orgRole) throw notFound('Workspace not found');
+    if (!isFullOrgRole(orgRole))
+      throw forbidden('Only full organization members can create projects.');
+    const created = await this.db.transaction(async (tx) => {
+      const [project] = await tx
+        .insert(projects)
+        .values({
+          workspaceId: workspace.id,
+          orgId: workspace.orgId,
+          name: input.name,
+          summary: input.summary,
+          color: input.color,
+          createdBy: userId,
+        })
+        .returning();
+      await tx.insert(projectParticipants).values({
+        projectId: project!.id,
+        userId,
+        role: 'owner',
+      });
+      return project!;
+    });
+    return this.toProject(created, 'owner', true);
+  }
+
+  async update(
+    projectId: string,
+    userId: string,
+    input: z.infer<typeof UpdateProjectSchema>,
+  ): Promise<Project> {
+    const access = await this.requireManage(projectId, userId);
+    const patch: Partial<typeof projects.$inferInsert> = {};
+    if (input.name !== undefined) patch.name = input.name;
+    if (input.summary !== undefined) patch.summary = input.summary;
+    if (input.color !== undefined) patch.color = input.color;
+    if (input.archived !== undefined) patch.archivedAt = input.archived ? new Date() : null;
+    const [updated] = await this.db
+      .update(projects)
+      .set(patch)
+      .where(eq(projects.id, access.project.id))
+      .returning();
+    return this.toProject(updated!, access.access, access.canManage);
+  }
+
+  async participants(projectId: string, userId: string): Promise<ProjectParticipant[]> {
+    const access = await this.require(projectId, userId);
+    const rows = await this.db
+      .select({
+        projectId: projectParticipants.projectId,
+        userId: users.id,
+        name: users.name,
+        githubLogin: users.githubLogin,
+        avatarUrl: users.avatarUrl,
+        email: users.email,
+        role: projectParticipants.role,
+        invitedBy: projectParticipants.invitedBy,
+        createdAt: projectParticipants.createdAt,
+      })
+      .from(projectParticipants)
+      .innerJoin(users, eq(users.id, projectParticipants.userId))
+      .where(eq(projectParticipants.projectId, access.project.id))
+      .orderBy(users.name);
+    return rows.map((row) => ({
+      ...row,
+      // Participant lists are project-scoped, not an organization directory. Only managers see emails.
+      email: access.canManage ? row.email : null,
+      createdAt: row.createdAt.toISOString(),
+    }));
+  }
+
+  async removeParticipant(
+    projectId: string,
+    userId: string,
+    participantUserId: string,
+  ): Promise<void> {
+    const access = await this.require(projectId, userId);
+    if (participantUserId !== userId && !access.canManage)
+      throw forbidden(
+        'Only a project owner or an organization administrator can remove participants.',
+      );
+    const [participant] = await this.db
+      .select()
+      .from(projectParticipants)
+      .where(
+        and(
+          eq(projectParticipants.projectId, access.project.id),
+          eq(projectParticipants.userId, participantUserId),
+        ),
+      );
+    if (!participant) throw notFound('Participant not found');
+    if (participant.role === 'owner') {
+      const owners = await this.db
+        .select()
+        .from(projectParticipants)
+        .where(
+          and(
+            eq(projectParticipants.projectId, access.project.id),
+            eq(projectParticipants.role, 'owner'),
+            ne(projectParticipants.userId, participantUserId),
+          ),
+        );
+      if (owners.length === 0) throw conflict('A project needs at least one owner');
+    }
+    await this.db
+      .delete(projectParticipants)
+      .where(
+        and(
+          eq(projectParticipants.projectId, access.project.id),
+          eq(projectParticipants.userId, participantUserId),
+        ),
+      );
+  }
+
+  /** Pending invitations visible to project managers. */
+  async invites(projectId: string, userId: string) {
+    const access = await this.requireManage(projectId, userId);
+    const rows = await this.db
+      .select()
+      .from(projectInvites)
+      .where(
+        and(
+          eq(projectInvites.projectId, access.project.id),
+          isNull(projectInvites.acceptedAt),
+          isNull(projectInvites.revokedAt),
+          sql`${projectInvites.expiresAt} > now()`,
+        ),
+      );
+    return rows.map((row) => ({
+      id: row.id,
+      projectId: row.projectId,
+      githubLogin: row.githubLogin,
+      email: row.email,
+      invitedBy: row.invitedBy,
+      createdAt: row.createdAt.toISOString(),
+      expiresAt: row.expiresAt.toISOString(),
+    }));
+  }
+
+  private async matchingUser(githubLogin: string | null, email: string | null) {
+    const matches = [];
+    if (githubLogin) matches.push(sql`lower(${users.githubLogin}) = lower(${githubLogin})`);
+    if (email)
+      matches.push(
+        sql`(lower(${users.email}) = lower(${email}) and ${users.emailVerifiedAt} is not null)`,
+      );
+    if (matches.length === 0) return null;
+    const [row] = await this.db
+      .select()
+      .from(users)
+      .where(sql.join(matches, sql` or `));
+    return row ?? null;
+  }
+
+  /** Creates an expiring, single-use project invitation. Acceptance is always explicit. */
+  async invite(
+    projectId: string,
+    userId: string,
+    input: { githubLogin?: string | undefined; email?: string | undefined; expiresInDays?: number },
+  ): Promise<{ invite: typeof projectInvites.$inferSelect; token: string }> {
+    const access = await this.requireManage(projectId, userId);
+    const existing = await this.matchingUser(input.githubLogin ?? null, input.email ?? null);
+    if (existing) {
+      const [participant] = await this.db
+        .select()
+        .from(projectParticipants)
+        .where(
+          and(
+            eq(projectParticipants.projectId, access.project.id),
+            eq(projectParticipants.userId, existing.id),
+          ),
+        );
+      if (participant) throw conflict(`${existing.name} is already a project participant`);
+    }
+    const token = randomToken();
+    const expiresAt = new Date(
+      Date.now() + (input.expiresInDays ?? PROJECT_INVITE_DAYS) * 86_400_000,
+    );
+    const [invite] = await this.db
+      .insert(projectInvites)
+      .values({
+        projectId: access.project.id,
+        githubLogin: input.githubLogin ?? null,
+        email: input.email ?? null,
+        invitedBy: userId,
+        expiresAt,
+        tokenHash: sha256(token),
+      })
+      .returning();
+    return { invite: invite!, token };
+  }
+
+  async revokeInvite(projectId: string, inviteId: string, userId: string) {
+    const access = await this.requireManage(projectId, userId);
+    const [revoked] = await this.db
+      .update(projectInvites)
+      .set({ revokedAt: new Date() })
+      .where(
+        and(
+          eq(projectInvites.id, inviteId),
+          eq(projectInvites.projectId, access.project.id),
+          isNull(projectInvites.acceptedAt),
+        ),
+      )
+      .returning();
+    if (!revoked) throw notFound('Invite not found');
+    return revoked;
+  }
+
+  async inviteByToken(token: string) {
+    const [row] = token
+      ? await this.db
+          .select()
+          .from(projectInvites)
+          .where(eq(projectInvites.tokenHash, sha256(token)))
+      : [];
+    if (!row) throw notFound('This invite link is not valid. Ask for a new one.');
+    return row;
+  }
+
+  async inviteLookup(token: string) {
+    const invite = await this.inviteByToken(token);
+    const [row] = await this.db
+      .select({ project: projects, workspace: workspaces })
+      .from(projects)
+      .innerJoin(workspaces, eq(workspaces.id, projects.workspaceId))
+      .where(eq(projects.id, invite.projectId));
+    if (!row) throw notFound('This project no longer exists.');
+    const [org] = await this.db.select().from(orgs).where(eq(orgs.id, row.project.orgId));
+    const inviter = invite.invitedBy
+      ? (
+          await this.db
+            .select({ name: users.name })
+            .from(users)
+            .where(eq(users.id, invite.invitedBy))
+        )[0]
+      : null;
+    const expired = invite.expiresAt.getTime() <= Date.now();
+    return {
+      status: invite.revokedAt
+        ? ('revoked' as const)
+        : invite.acceptedAt
+          ? ('accepted' as const)
+          : expired
+            ? ('expired' as const)
+            : ('pending' as const),
+      projectName: row.project.name,
+      workspaceName: row.workspace.name,
+      organizationName: org?.name ?? '',
+      repoUrl: row.workspace.repoUrl,
+      inviterName: inviter?.name ?? null,
+      sentTo: invite.email ?? `@${invite.githubLogin}`,
+      expiresAt: invite.expiresAt.toISOString(),
+    };
+  }
+
+  /**
+   * Accepts one project invitation. It creates collaborator organization membership when the
+   * person has no org membership yet; it never upgrades them to full organization membership.
+   */
+  async acceptInvite(token: string, userId: string) {
+    const invite = await this.inviteByToken(token);
+    if (invite.revokedAt) throw conflict('This invite was taken back. Ask for a new one.');
+    if (invite.expiresAt.getTime() <= Date.now())
+      throw conflict('This invite has expired. Ask for a new one.');
+    if (invite.acceptedAt && invite.acceptedBy !== userId)
+      throw conflict('Someone already joined with this invite. Ask for a new one.');
+    const [project] = await this.db
+      .select()
+      .from(projects)
+      .where(eq(projects.id, invite.projectId));
+    if (!project) throw notFound('This project no longer exists.');
+
+    await this.db.transaction(async (tx) => {
+      const [membership] = await tx
+        .select()
+        .from(orgMembers)
+        .where(and(eq(orgMembers.orgId, project.orgId), eq(orgMembers.userId, userId)));
+      if (!membership) {
+        await tx.insert(orgMembers).values({ orgId: project.orgId, userId, role: 'collaborator' });
+      }
+      await tx
+        .insert(projectParticipants)
+        .values({ projectId: project.id, userId, role: 'participant', invitedBy: invite.invitedBy })
+        .onConflictDoNothing();
+      if (!invite.acceptedAt) {
+        await tx
+          .update(projectInvites)
+          .set({ acceptedAt: new Date(), acceptedBy: userId })
+          .where(eq(projectInvites.id, invite.id));
+      }
+    });
+    return { projectId: project.id, projectName: project.name, workspaceId: project.workspaceId };
+  }
+}

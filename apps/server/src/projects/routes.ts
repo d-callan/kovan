@@ -1,0 +1,183 @@
+import {
+  CreateProjectInviteSchema,
+  CreateProjectSchema,
+  UpdateProjectSchema,
+  type ProjectInvite,
+} from '@kovan/shared';
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { requireUser } from '../auth/guard.js';
+import type { AppContext } from '../context.js';
+import { t } from '../i18n/index.js';
+import { actionMail } from '../mail.js';
+
+const ProjectParams = z.object({ id: z.string().uuid() });
+const WorkspaceParams = z.object({ id: z.string().uuid() });
+
+export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext): void {
+  const { config, mailer, audit } = ctx;
+
+  app.get('/api/orgs/:id/projects', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = WorkspaceParams.parse(req.params);
+    return { projects: await ctx.projects.listOrg(id, user.id) };
+  });
+
+  app.get('/api/workspaces/:id/projects', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = WorkspaceParams.parse(req.params);
+    return { projects: await ctx.projects.list(id, user.id) };
+  });
+
+  app.post('/api/workspaces/:id/projects', async (req, reply) => {
+    const user = await requireUser(ctx, req);
+    const { id } = WorkspaceParams.parse(req.params);
+    const body = CreateProjectSchema.parse(req.body);
+    const project = await ctx.projects.create(id, user.id, body);
+    await audit.record({
+      orgId: project.orgId,
+      workspaceId: project.workspaceId,
+      actor: user,
+      action: 'project.created',
+      target: project.name,
+      req,
+    });
+    return reply.code(201).send({ project });
+  });
+
+  app.get('/api/projects/:id', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = ProjectParams.parse(req.params);
+    return { project: await ctx.projects.get(id, user.id) };
+  });
+
+  app.patch('/api/projects/:id', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = ProjectParams.parse(req.params);
+    const body = UpdateProjectSchema.parse(req.body);
+    const project = await ctx.projects.update(id, user.id, body);
+    await audit.record({
+      orgId: project.orgId,
+      workspaceId: project.workspaceId,
+      actor: user,
+      action: 'project.updated',
+      target: project.name,
+      meta: { fields: Object.keys(body).join(', ') },
+      req,
+    });
+    return { project };
+  });
+
+  app.get('/api/projects/:id/participants', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = ProjectParams.parse(req.params);
+    return { participants: await ctx.projects.participants(id, user.id) };
+  });
+
+  app.delete('/api/projects/:id/participants/:userId', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id, userId } = z
+      .object({ id: z.string().uuid(), userId: z.string().uuid() })
+      .parse(req.params);
+    const before = await ctx.projects.require(id, user.id);
+    await ctx.projects.removeParticipant(id, user.id, userId);
+    await audit.record({
+      orgId: before.project.orgId,
+      workspaceId: before.project.workspaceId,
+      actor: user,
+      action: userId === user.id ? 'project.participant_left' : 'project.participant_removed',
+      target: userId,
+      req,
+    });
+    return { ok: true };
+  });
+
+  app.get('/api/projects/:id/invites', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = ProjectParams.parse(req.params);
+    return { invites: await ctx.projects.invites(id, user.id) };
+  });
+
+  app.post('/api/projects/:id/invites', async (req, reply) => {
+    const user = await requireUser(ctx, req);
+    const { id } = ProjectParams.parse(req.params);
+    const body = CreateProjectInviteSchema.parse(req.body);
+    const { invite, token } = await ctx.projects.invite(id, user.id, body);
+    const link = `${config.PUBLIC_URL}/join/?kind=project&t=${token}`;
+    const access = await ctx.projects.require(id, user.id);
+    if (body.email) {
+      const values = { name: user.name, project: access.project.name };
+      await mailer.send(
+        actionMail(
+          body.email,
+          t('{name} invited you to collaborate on {project} in Kovan', values),
+          t(
+            '{name} invited you to collaborate on the {project} project in Kovan. This invitation is only for that project; it does not make you a full member of the organization.',
+            values,
+          ),
+          t('See the project invitation'),
+          link,
+          t,
+        ),
+      );
+    }
+    await audit.record({
+      orgId: access.project.orgId,
+      workspaceId: access.project.workspaceId,
+      actor: user,
+      action: 'project.invite_created',
+      target: body.email ?? `@${body.githubLogin}`,
+      req,
+    });
+    const shaped: ProjectInvite = {
+      id: invite.id,
+      projectId: invite.projectId,
+      githubLogin: invite.githubLogin,
+      email: invite.email,
+      invitedBy: invite.invitedBy,
+      createdAt: invite.createdAt.toISOString(),
+      expiresAt: invite.expiresAt.toISOString(),
+      link,
+    };
+    return reply.code(201).send({ invite: shaped });
+  });
+
+  app.delete('/api/projects/:id/invites/:inviteId', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id, inviteId } = z
+      .object({ id: z.string().uuid(), inviteId: z.string().uuid() })
+      .parse(req.params);
+    const before = await ctx.projects.require(id, user.id);
+    const revoked = await ctx.projects.revokeInvite(id, inviteId, user.id);
+    await audit.record({
+      orgId: before.project.orgId,
+      workspaceId: before.project.workspaceId,
+      actor: user,
+      action: 'project.invite_revoked',
+      target: revoked.email ?? `@${revoked.githubLogin}`,
+      req,
+    });
+    return { ok: true };
+  });
+
+  app.get('/api/project-invites/lookup', async (req) => {
+    const { t: token = '' } = req.query as { t?: string };
+    return await ctx.projects.inviteLookup(token);
+  });
+
+  app.post('/api/project-invites/accept', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { token } = z.object({ token: z.string().min(10).max(200) }).parse(req.body);
+    const accepted = await ctx.projects.acceptInvite(token, user.id);
+    const project = await ctx.projects.require(accepted.projectId, user.id);
+    await audit.record({
+      orgId: project.project.orgId,
+      workspaceId: project.project.workspaceId,
+      actor: user,
+      action: 'project.invite_accepted',
+      target: project.project.name,
+      req,
+    });
+    return accepted;
+  });
+}

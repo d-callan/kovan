@@ -18,6 +18,8 @@ import type { SessionService } from './sessions/service.js';
 import type { SubagentService } from './sessions/subagents.js';
 import type { BillingService } from './billing/service.js';
 import type { AppleSignIn } from './auth/apple.js';
+import type { Projects } from './projects/service.js';
+import type { Organizations } from './organizations/service.js';
 
 export interface AppContext {
   config: Config;
@@ -39,5 +41,7 @@ export interface AppContext {
   apiKeys: ApiKeys;
   events: WorkspaceEvents;
   machines: Machines;
+  projects: Projects;
+  organizations: Organizations;
   apple: AppleSignIn;
 }

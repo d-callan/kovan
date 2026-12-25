@@ -44,16 +44,6 @@ const machinesNow = async () =>
     slots: number;
   }[];
 
-async function until<T>(read: () => Promise<T>, ms = 3000): Promise<T> {
-  const end = Date.now() + ms;
-  for (;;) {
-    const value = await read();
-    if (value) return value;
-    if (Date.now() > end) throw new Error('timed out');
-    await new Promise((r) => setTimeout(r, 25));
-  }
-}
-
 /** Frees every machine's slots: ends what runs. */
 async function endAll() {
   const live = (await api(founder, 'GET', `/api/workspaces/${workspaceId}/sessions`)).body
@@ -92,93 +82,9 @@ beforeAll(async () => {
   piKey = await key('pi', ['machine']);
   macKey = await key('mac', ['machine']);
   founder = await key('FounderOS', ['read', 'dispatch']);
-  it('are personal: only their owner can see or dispatch work to them', async () => {
-    await endAll();
-    const laptop = (
-      await register(bob, {
-        ...PI,
-        name: 'bob-laptop',
-        connectorVersion: 'desktop-0.1',
-      })
-    ).body.machine;
-    expect(laptop).toMatchObject({
-      access: 'personal',
-      ownerName: 'bob',
-      connectorVersion: 'desktop-0.1',
-    });
-
-    // Bob sees it; Alice and her integration key do not.
-    expect(
-      (await api(bob, 'GET', `/api/workspaces/${workspaceId}/machines`)).body.machines.map(
-        (m: { name: string }) => m.name,
-      ),
-    ).toContain('bob-laptop');
-    expect((await machinesNow()).map((m) => m.name)).not.toContain('bob-laptop');
-
-    // Naming it explicitly does not let Alice's dispatch integration use Bob's machine.
-    expect((await start('Not Bob', laptop.id)).status).toBe(404);
-    // Bob can use it himself.
-    const own = await start('Bob work', laptop.id, bob);
-    expect(own.status).toBe(200);
-    expect(own.body.session.machine).toEqual({ id: laptop.id, name: 'bob-laptop' });
-    await api(bob, 'POST', `/api/sessions/${own.body.session.id}/end`, {});
-
-    // Auto never falls back to someone else's online personal machine, even when every machine
-    // Alice may use is offline.
-    await h.ctx.db.update(machines).set({ lastSeenAt: new Date(Date.now() - ONLINE_MS - 1000) });
-    await api(bob, 'POST', `/api/machines/${laptop.id}/heartbeat`, {});
-    expect((await start('Auto respects ownership', 'auto')).status).toBe(409);
-
-    // An ordinary member manages their own machine even though they cannot manage workspace settings.
-    expect(
-      (await api(bob, 'DELETE', `/api/workspaces/${workspaceId}/machines/${laptop.id}`)).status,
-    ).toBe(200);
-  });
 });
 afterAll(async () => {
   await h.close();
-  it('are personal: only their owner can see or dispatch work to them', async () => {
-    await endAll();
-    const laptop = (
-      await register(bob, {
-        ...PI,
-        name: 'bob-laptop',
-        connectorVersion: 'desktop-0.1',
-      })
-    ).body.machine;
-    expect(laptop).toMatchObject({
-      access: 'personal',
-      ownerName: 'bob',
-      connectorVersion: 'desktop-0.1',
-    });
-
-    // Bob sees it; Alice and her integration key do not.
-    expect(
-      (await api(bob, 'GET', `/api/workspaces/${workspaceId}/machines`)).body.machines.map(
-        (m: { name: string }) => m.name,
-      ),
-    ).toContain('bob-laptop');
-    expect((await machinesNow()).map((m) => m.name)).not.toContain('bob-laptop');
-
-    // Naming it explicitly does not let Alice's dispatch integration use Bob's machine.
-    expect((await start('Not Bob', laptop.id)).status).toBe(404);
-    // Bob can use it himself.
-    const own = await start('Bob work', laptop.id, bob);
-    expect(own.status).toBe(200);
-    expect(own.body.session.machine).toEqual({ id: laptop.id, name: 'bob-laptop' });
-    await api(bob, 'POST', `/api/sessions/${own.body.session.id}/end`, {});
-
-    // Auto never falls back to someone else's online personal machine, even when every machine
-    // Alice may use is offline.
-    await h.ctx.db.update(machines).set({ lastSeenAt: new Date(Date.now() - ONLINE_MS - 1000) });
-    await api(bob, 'POST', `/api/machines/${laptop.id}/heartbeat`, {});
-    expect((await start('Auto respects ownership', 'auto')).status).toBe(409);
-
-    // An ordinary member manages their own machine even though they cannot manage workspace settings.
-    expect(
-      (await api(bob, 'DELETE', `/api/workspaces/${workspaceId}/machines/${laptop.id}`)).status,
-    ).toBe(200);
-  });
 });
 
 describe('machines', () => {
