@@ -272,22 +272,26 @@ This model means the browser-hosted UI can coordinate work while execution remai
 
 ### Personal-machine implementation state and gaps
 
-The server-side ownership foundation is now in place:
+The server-side ownership foundation and an initial desktop connector execution path are now in place:
 
 - machines have explicit human owners, personal/shared access classes, connector versions, owner-scoped names, online state, harness/repository capability metadata, and heartbeats;
 - machine API keys currently act for the person who created them;
 - personal machine listing and both explicit and `auto` dispatch are owner-filtered;
 - owners can remove their own machines;
-- heartbeat responses include active session assignments so offline assigned work can be detected.
+- the desktop connector registers and heartbeats outward, advertises repositories/harnesses, receives assigned work, materializes checkouts, starts the requested harness/model locally, and reports startup failure without uploading secrets;
+- machine-assigned sessions carry instructions plus portable harness/model choices;
+- lane `turn_end` events mark machine work ended, while startup and harness errors are surfaced on the session;
+- connectors report which assigned lanes are actively running, forming a short machine-run lease; stalled-after-start work is distinguished from queued work and can be retried explicitly by the machine owner;
+- machine-run startup/failure changes are announced to session clients.
 
-This is only a foundation. The missing production path is the connector/run-assignment loop:
+This is still not the production assignment architecture. The missing pieces are:
 
-1. desktop or a lightweight connector must continuously register and heartbeat;
-2. it must advertise truthful installed-harness/model/account capabilities without uploading secrets;
-3. the server must create first-class run assignments containing the task/work instructions, harness/model/account reference, repository context, checkout requirements, and lifecycle state—not merely expose active session ids;
-4. the connector must claim work, materialize checkouts, start the selected harness, stream events/status/diffs/errors back, and handle interruption/restart;
-5. offline work must be visibly queued or failed rather than silently absent;
-6. users must understand when an API key created by them can remotely dispatch work to their personal machine. That is technically owner-authorized remote-code-execution capability and needs explicit credential scope/UI treatment.
+1. first-class run assignments containing the task/work instructions, harness/model/account reference, repository context, checkout requirements, lifecycle state, process/external run id, errors, cancellation state, and event-stream linkage—not machine lifecycle columns spread across active sessions;
+2. truthful model/account capability advertisement, so API and phone clients can choose among actual host-scoped configurations rather than inferring them;
+3. cancellation, reassignment, duplicate-claim, stale-lease, and crash recovery semantics tied to those assignment records;
+4. explicit queued/offline behavior rather than refusing assignment creation whenever the machine is unavailable;
+5. complete status/event/diff streaming shaped for browser observation of laptop execution;
+6. credential-scope UI making clear that an API key created by a person may authorize remote-code execution on that person's machine.
 
 The schema reserves a shared-machine access class, but shared lab machines and operator grants are intentionally not implemented yet. Do not describe shared-machine support as available merely because the enum exists.
 
@@ -810,8 +814,10 @@ The following slices have landed and should be treated as constraints on subsequ
 - **Harness-neutral delegated execution:** Claude Code/Codex use unattended detached runners; Devin/Antigravity use ACP detached execution; fake ACP integration coverage exists. A real credentialed external harness smoke matrix is still required.
 - **Swarm removal:** server control plane, runner orchestration, desktop/mobile launch surfaces, shared read model, persistence tables/columns, push/activity contracts, and obsolete tests are removed. Direct AI teammates, mentions, direct lanes, machines, subagents, and learnings are preserved.
 - **Personal-machine server foundation:** owner-scoped machine registration/listing/removal, owner-only personal dispatch, connector metadata/heartbeats, and assigned-session offline detection are implemented server-side.
+- **Initial organization/project access:** organization membership classes, project participation/invitations, collaborator restriction, and desktop organization/project management surfaces are implemented; centralized authorization hardening and comprehensive negative tests remain.
+- **Initial machine connector execution:** the desktop connector registers, heartbeats, advertises capabilities, materializes assigned checkouts, executes requested harness/model instructions, reports start/failure, tracks completion from lane outcomes, maintains active-run leases, distinguishes stalled harnesses, and supports owner-initiated retry. First-class assignment records and cancellation remain missing.
 
-Latest validation after this foundation: server typecheck/build and 185 tests passed; shared typecheck/build and 39 tests passed; runner typecheck/build and 72 tests passed; desktop typecheck and 190 tests passed; mobile typecheck and 37 tests passed.
+Latest machine-lifecycle validation: server and desktop typechecks passed; server machine tests passed (7); desktop machine-connector tests passed (6). Broader suites should be rerun after the next cross-cutting schema refactor.
 
 ### Phase 5 — implement organization/project access first
 
@@ -1031,18 +1037,22 @@ If a gate is not met, the corresponding UI/deployment claim must not ship.
 
 The original first correctness slice is no longer hypothetical: explicit agent setup, billing-UX removal, honest teammate/delegation semantics, swarm removal, and personal-machine ownership foundations are committed. Do not restart those slices. The next work should proceed in this order:
 
-### Slice 1 — organization/project access control
+### Slice 1 — harden organization/project access control
 
-1. Define minimal organization membership classes and bootstrap/invitation behavior.
-2. Introduce the minimal project entity and project participation/invitation records.
-3. Centralize authorization and add negative tests before expanding UI.
-4. Keep machine dispatch authorization independent from project visibility.
+The initial organization membership, project participation, invitation, and desktop management surfaces are implemented. Finish the authorization boundary before expanding UI:
 
-### Slice 2 — connector assignment execution
+1. Audit and centralize authorization for every project/session/machine/credential/repository/realtime artifact.
+2. Add comprehensive negative tests, especially collaborator versus full-member visibility and websocket subscriptions.
+3. Keep machine dispatch authorization independent from project visibility.
+4. Make machine/dispatch API-key execution scope and risk explicit in product UI.
 
-1. Implement first-class assignment/run records instead of active-session-id handoff.
-2. Build the desktop/lightweight connector registration, heartbeat, claim, execute, cancel, reconnect, and reporting loop.
-3. Make machine/API-key execution scopes explicit.
+### Slice 2 — first-class connector assignments
+
+The desktop connector loop exists, but it is still session-centric. Make execution assignments first-class:
+
+1. Replace active-session-id handoff and session machine-lifecycle columns with first-class assignment/run records.
+2. Add assignment claim, execute, cancel, reconnect, stale-lease, and reporting semantics.
+3. Advertise truthful host-scoped harness/model capabilities without uploading account secrets.
 4. Prove the loop with one built-in and one external harness.
 
 ### Slice 3 — real harness verification and billing cleanup
@@ -1085,7 +1095,7 @@ An important semantic correction followed from implementation: harness choice sh
 Still incomplete:
 
 1. A real credentialed external CLI run has not been manually proven in this development environment; fake ACP coverage is not a substitute for a live harness smoke matrix.
-2. Machine identity now exists server-side, but delegated work is not yet routed through first-class machine assignment/run records or a continuous connector claim loop.
+2. Machine assignments are still session-centric rather than first-class run records, even though the desktop connector now continuously registers, heartbeats, claims instructions, executes them, and reports lifecycle state.
 3. Mid-turn steering support varies by harness; unsupported steering queues for the next task honestly rather than pretending to interrupt.
 4. Exact external subscription/seat cost is not portable or uniformly available, so built-in monthly dollar limits cannot meaningfully meter it.
 5. Approval/permission behavior is uneven across harnesses and must be verified before making product claims.
