@@ -1054,3 +1054,16 @@ The second slice should implement the access/execution/object foundation directl
 The third slice should implement first-class repositories and many-to-many workspace/repository associations, then improve observability and repo-aware execution.
 
 Do **not** spend time on backward-compatible session APIs, dual writes, id preservation, or migration adapters for current disposable data. Do establish normal migration discipline before real hosted lab users create data.
+
+## Harness-neutral delegated execution design
+
+Option 2 means AI teammates must not be hardwired to Kovan's built-in detached runner. Implement it as a dedicated execution abstraction rather than disguising an interactive lane as a worker:
+
+1. Extend detached run requests with an explicit host-scoped execution binding: harness, model, account where applicable, and machine identity.
+2. Resolve that binding on the host machine, never centrally on the server. The server may record the selected capability, but provider keys and CLI account folders remain local.
+3. Teach detached execution to instantiate the same harness adapters used by interactive lanes. ACP harnesses can mediate approvals through their native permission callbacks; Claude Code needs a detached approval bridge keyed by run id rather than conversation id.
+4. Preserve the worker contract independently of harness: one task, isolated worktree, structured events, usage/cost when available, stop/steer where supported, checks, review, integration, and a final reply.
+5. Represent unsupported capabilities honestly. Some harnesses may not support mid-turn steering, image input, exact cost, or strong write confinement.
+6. Only after that foundation should AI teammate creation expose harness choice. Until a delegated external run works end-to-end, the UI should say built-in Kovan execution rather than implying Claude/Devin support.
+
+The first implementation slice should prove one external harness end-to-end with a direct delegated task before generalizing subagent orchestration. Swarm orchestration remains out of scope.
