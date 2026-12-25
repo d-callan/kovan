@@ -19,34 +19,29 @@ const session = {
 } as Session;
 const machine = { id: 'm1', name: 'laptop' } as Machine;
 
-function harness(requests: { method: string; path: string; body?: unknown }[]) {
+function harness(
+  requests: { method: string; path: string; body?: unknown }[],
+  state: { started: boolean; running: boolean },
+) {
   return async <T>(method: string, path: string, body?: unknown): Promise<T> => {
     requests.push({ method, path, ...(body === undefined ? {} : { body }) });
     if (method === 'GET' && path === '/api/workspaces') return { workspaces: [workspace] } as T;
-    if (method === 'POST' && path === '/api/orgs/o1/machines')
-      return {
-        machine,
-        work: [
+    if (method === 'POST' && path === '/api/sessions/s1/machine-run') {
+      if ((body as { outcome?: string }).outcome === 'started') state.started = true;
+      return {} as T;
+    }
+    const work = state.started
+      ? [{ sessionId: 's1' }]
+      : [
           {
             sessionId: 's1',
             instructions: 'Fix the cart total',
             harness: 'claude-code',
             model: 'sonnet',
           },
-        ],
-      } as T;
-    if (method === 'POST' && path === '/api/machines/m1/heartbeat')
-      return {
-        machine,
-        work: [
-          {
-            sessionId: 's1',
-            instructions: 'Fix the cart total',
-            harness: 'claude-code',
-            model: 'sonnet',
-          },
-        ],
-      } as T;
+        ];
+    if (method === 'POST' && path === '/api/orgs/o1/machines') return { machine, work } as T;
+    if (method === 'POST' && path === '/api/machines/m1/heartbeat') return { machine, work } as T;
     if (method === 'GET' && path === '/api/sessions/s1') return { session } as T;
     if (method === 'PUT' && path === '/api/sessions/s1/checkout') return {} as T;
     throw new Error(`${method} ${path}`);
@@ -74,10 +69,11 @@ function connector(
   checkout: (session: Session) => Promise<string>,
   signedIn = true,
   prompts: { session: Session; text: string; execution?: unknown }[] = [],
+  state = { started: false, running: false },
 ) {
   return new MachineConnector({
     signedIn: () => signedIn,
-    request: harness(requests),
+    request: harness(requests, state),
     bindings: async () => ({ w1: '/tmp/shop' }),
     settings: async () => ({
       agentOrder: [
@@ -89,8 +85,10 @@ function connector(
     accounts: async () => [account('claude-code')],
     checkout,
     prompt: async (session, text, execution) => {
+      state.running = true;
       prompts.push({ session, text, execution });
     },
+    laneRunning: () => state.running,
     appVersion: '0.10.0',
   });
 }
@@ -152,6 +150,42 @@ describe('machine connector', () => {
     expect(requests.filter((r) => r.path === '/api/orgs/o1/machines')).toHaveLength(1);
     expect(requests.filter((r) => r.path === '/api/machines/m1/heartbeat')).toHaveLength(1);
     expect(checkout).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs redelivered instructions again after a retry when the lane is not running', async () => {
+    const requests: { method: string; path: string; body?: unknown }[] = [];
+    const checkout = vi.fn(async (_session: Session) => '/tmp/session-checkout');
+    const prompts: { session: Session; text: string; execution?: unknown }[] = [];
+    const state = { started: false, running: false };
+    const c = connector(requests, checkout, true, prompts, state);
+    await c.tick();
+    expect(prompts).toHaveLength(1);
+
+    state.running = false;
+    state.started = false;
+    await c.tick();
+    expect(prompts).toHaveLength(2);
+    expect(checkout).toHaveBeenCalledTimes(1);
+    expect(
+      requests.filter(
+        (r) =>
+          r.path === '/api/sessions/s1/machine-run' &&
+          (r.body as { outcome?: string }).outcome === 'started',
+      ),
+    ).toHaveLength(2);
+  });
+
+  it('reports an already-running lane instead of prompting it twice', async () => {
+    const requests: { method: string; path: string; body?: unknown }[] = [];
+    const checkout = vi.fn(async (_session: Session) => '/tmp/session-checkout');
+    const prompts: { session: Session; text: string; execution?: unknown }[] = [];
+    const state = { started: false, running: false };
+    const c = connector(requests, checkout, true, prompts, state);
+    await c.tick();
+    state.started = false;
+    await c.tick();
+    expect(prompts).toHaveLength(1);
+    expect(state.started).toBe(true);
   });
 
   it('stays quiet while signed out', async () => {

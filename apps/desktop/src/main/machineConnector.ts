@@ -27,6 +27,8 @@ export interface MachineConnectorDeps {
     text: string,
     execution?: { harness: string; model: string | null },
   ): Promise<unknown>;
+  /** Whether the person's lane for this session is actively running on this machine. */
+  laneRunning(sessionId: string): boolean;
   appVersion: string;
   /** Test hook: one report every this many milliseconds. */
   intervalMs?: number;
@@ -149,42 +151,54 @@ export class MachineConnector {
     work: { sessionId: string; instructions?: string; harness?: string; model?: string },
   ): Promise<void> {
     const sessionId = work.sessionId;
-    if (this.prepared.has(sessionId) || Date.now() < (this.retryAfter.get(sessionId) ?? 0)) return;
-    try {
-      const { session } = await this.deps.request<{ session: Session }>(
-        'GET',
-        `/api/sessions/${sessionId}`,
-      );
-      const root = await this.deps.checkout(session);
-      if (session.worktreePath !== root)
-        await this.deps.request('PUT', `/api/sessions/${sessionId}/checkout`, { path: root });
-      this.prepared.add(sessionId);
-      this.retryAfter.delete(sessionId);
-      if (work.instructions) {
-        try {
-          await this.deps.prompt(
-            session,
-            work.instructions,
-            work.harness ? { harness: work.harness, model: work.model ?? null } : undefined,
-          );
-          await this.deps.request('POST', `/api/sessions/${sessionId}/machine-run`, {
-            machineId,
-            outcome: 'started',
-          });
-        } catch (error) {
-          await this.deps
-            .request('POST', `/api/sessions/${sessionId}/machine-run`, {
-              machineId,
-              outcome: 'failed',
-              error: error instanceof Error ? error.message : String(error),
-            })
-            .catch(() => undefined);
-          throw error;
-        }
+    if (!this.prepared.has(sessionId)) {
+      if (Date.now() < (this.retryAfter.get(sessionId) ?? 0)) return;
+      try {
+        const { session } = await this.deps.request<{ session: Session }>(
+          'GET',
+          `/api/sessions/${sessionId}`,
+        );
+        const root = await this.deps.checkout(session);
+        if (session.worktreePath !== root)
+          await this.deps.request('PUT', `/api/sessions/${sessionId}/checkout`, { path: root });
+        this.prepared.add(sessionId);
+        this.retryAfter.delete(sessionId);
+      } catch (error) {
+        this.retryAfter.set(sessionId, Date.now() + 5 * 60_000);
+        console.warn(`Machine assignment ${sessionId}:`, error);
+        return;
       }
+    }
+    if (!work.instructions) return;
+    const { session } = await this.deps.request<{ session: Session }>(
+      'GET',
+      `/api/sessions/${sessionId}`,
+    );
+    try {
+      if (!this.deps.laneRunning(sessionId))
+        await this.deps.prompt(
+          session,
+          work.instructions,
+          work.harness ? { harness: work.harness, model: work.model ?? null } : undefined,
+        );
     } catch (error) {
-      this.retryAfter.set(sessionId, Date.now() + 5 * 60_000);
+      await this.deps
+        .request('POST', `/api/sessions/${sessionId}/machine-run`, {
+          machineId,
+          outcome: 'failed',
+          error: error instanceof Error ? error.message : String(error),
+        })
+        .catch(() => undefined);
       console.warn(`Machine assignment ${sessionId}:`, error);
+      return;
+    }
+    try {
+      await this.deps.request('POST', `/api/sessions/${sessionId}/machine-run`, {
+        machineId,
+        outcome: 'started',
+      });
+    } catch (error) {
+      console.warn(`Machine assignment ${sessionId} start report:`, error);
     }
   }
 

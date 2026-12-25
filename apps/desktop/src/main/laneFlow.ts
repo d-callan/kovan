@@ -218,6 +218,15 @@ export class LaneFlow {
    * guidance before its next step; an idle one starts a turn with it, in the session's checkout
    * (made when needed), in a window that has the session or its workspace open, else any window.
    */
+  /** Whether this person's lane in a session has a turn running on this machine now. */
+  running(sessionId: string): boolean {
+    for (const ctx of this.deps.contexts()) {
+      const conversation = ctx.agents?.laneConversation(sessionId);
+      if (conversation && ctx.agents!.running(conversation)) return true;
+    }
+    return false;
+  }
+
   async prompt(
     session: Session,
     text: string,

@@ -306,7 +306,8 @@ machineConnector = new MachineConnector({
         branch: session.branch,
       })
     ).root,
-  prompt: (session, text) => flow.prompt(session, text),
+  prompt: (session, text, execution) => flow.prompt(session, text, execution),
+  laneRunning: (sessionId) => flow.running(sessionId),
   appVersion: app.getVersion(),
 });
 
