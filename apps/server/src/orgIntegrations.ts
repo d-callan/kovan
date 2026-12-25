@@ -4,7 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireUser } from './auth/guard.js';
 import type { AppContext } from './context.js';
-import { orgMembers, workspaceMembers } from './db/schema.js';
+import { orgMembers, users, workspaceMembers } from './db/schema.js';
 import { badRequest, forbidden, notFound } from './errors.js';
 import { targetProblem } from './events/deliver.js';
 import { requireOrgAdmin, visibleOrgWorkspaces } from './scope.js';
@@ -163,12 +163,23 @@ export function registerOrgIntegrationRoutes(app: FastifyInstance, ctx: AppConte
     if (!member) await visible(id, user.id);
     return { machines: await machines.listOrg(id, user.id) };
   });
-  // A machine connector with an organization's machine key.
+  // A machine connector with an organization's machine key, or the signed-in desktop itself.
   app.post('/api/orgs/:id/machines', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = Org.parse(req.params);
     const key = await apiKeys.keyOf(user.id);
-    if (key?.orgId !== id) throw forbidden('Register with a machine key of this organization');
+    if (key?.orgId !== id) {
+      const [person] = await db
+        .select({ kind: users.kind })
+        .from(users)
+        .where(eq(users.id, user.id));
+      const [member] = await db
+        .select({ role: orgMembers.role })
+        .from(orgMembers)
+        .where(and(eq(orgMembers.orgId, id), eq(orgMembers.userId, user.id)));
+      if (person?.kind !== 'human' || !member)
+        throw forbidden('Register with a machine key of this organization');
+    }
     const machine = await machines.register(
       { orgId: id },
       user.id,
@@ -179,7 +190,11 @@ export function registerOrgIntegrationRoutes(app: FastifyInstance, ctx: AppConte
   app.delete('/api/orgs/:id/machines/:itemId', async (req) => {
     const user = await requireUser(ctx, req);
     const { id, itemId } = OrgItem.parse(req.params);
-    await requireOrgAdmin(db, id, user.id);
+    const [member] = await db
+      .select({ role: orgMembers.role })
+      .from(orgMembers)
+      .where(and(eq(orgMembers.orgId, id), eq(orgMembers.userId, user.id)));
+    if (!member) throw notFound('Organization not found');
     const gone = await machines.remove({ orgId: id }, itemId, user.id);
     await audit.record({
       orgId: id,

@@ -5,7 +5,6 @@ import {
   BrowserWindow,
   Menu,
   nativeTheme,
-  safeStorage,
   shell,
   type IpcMainInvokeEvent,
 } from 'electron';
@@ -21,6 +20,7 @@ import { checkOverlap } from './overlap.js';
 import { TeamTools, type TeamCaller } from './teamTools.js';
 import { Desk } from './desk.js';
 import { LaneFlow } from './laneFlow.js';
+import { MachineConnector } from './machineConnector.js';
 import { connectRepo, isConnected } from './repoSetup.js';
 import { GithubClient } from './github.js';
 import { SessionCheckouts } from '@kovan/runner';
@@ -133,13 +133,17 @@ function broadcast<C extends EventChannel>(channel: C, ...args: EventContract[C]
 
 /** Set once settings are read: what a fresh sign-in sends along (the language). */
 let afterSignIn: () => void = () => undefined;
+let machineConnector: MachineConnector | null = null;
 const brain = new BrainClient(
   serverUrl,
   app.getPath('userData'),
   {
     user: (user) => {
       broadcast('brain:user', user);
-      if (user) afterSignIn();
+      if (user) {
+        afterSignIn();
+        machineConnector?.syncSoon();
+      }
     },
     loginCode: (code) => broadcast('brain:loginCode', code),
     connection: (state) => {
@@ -291,6 +295,25 @@ const flow = new LaneFlow({
         branch: session.branch,
       })
     ).root,
+});
+
+machineConnector = new MachineConnector({
+  signedIn: () => brain.status().signedIn,
+  request: (method, path, body) => brain.request(method, path, body),
+  bindings: () => bindings.all(),
+  settings: () => settings.get(),
+  externalAgents: () => externalAgents(),
+  accounts: () => agentAccounts.list(),
+  checkout: async (session) =>
+    (
+      await checkouts.ensure({
+        id: session.id,
+        workspaceId: session.workspaceId,
+        title: session.title,
+        branch: session.branch,
+      })
+    ).root,
+  appVersion: app.getVersion(),
 });
 
 /** Who an MCP call comes from: a conversation (native mode) or a terminal session. */
@@ -796,9 +819,11 @@ void app.whenReady().then(async () => {
     updater.setAutomatic(next.autoUpdate);
     mcp.allow(next.mcpAlwaysAllow);
     for (const ctx of contexts.values()) ctx.send('settings:changed', next);
+    machineConnector?.syncSoon();
   });
 
   await brain.init();
+  machineConnector?.start();
   await bridge.start();
   registerIpc({
     contextFor: (event) => contexts.get(event.sender.id),
@@ -913,6 +938,7 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', () => {
   for (const ctx of contexts.values()) ctx.close();
+  machineConnector?.stop();
   sessionSync.detachAll();
   liveDiffs.stop();
   subagents.stopAll();

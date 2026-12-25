@@ -9,6 +9,7 @@ let alice: string; // owner
 let bob: string; // another owner
 let eve: string; // not a member
 let workspaceId: string;
+let orgId: string;
 let piKey: string; // a machine's key
 let macKey: string; // another machine's key
 let founder: string; // read + dispatch, like FounderOS
@@ -67,7 +68,7 @@ beforeAll(async () => {
   alice = (await oauthLogin(h, 'github', 'alice', { providerUserId: '1', login: 'alice' })).token;
   bob = (await oauthLogin(h, 'github', 'bob', { providerUserId: '2', login: 'bob' })).token;
   eve = (await oauthLogin(h, 'github', 'eve', { providerUserId: '9', login: 'eve' })).token;
-  const orgId = (await api(alice, 'GET', '/api/me')).body.orgs[0].id;
+  orgId = (await api(alice, 'GET', '/api/me')).body.orgs[0].id;
   workspaceId = (
     await api(alice, 'POST', '/api/workspaces', {
       orgId,
@@ -123,15 +124,45 @@ describe('machines', () => {
     expect((await api(eve, 'GET', `/api/workspaces/${workspaceId}/machines`)).status).toBe(404);
   });
 
+  it('lets a signed-in desktop register its owner machine for the organization', async () => {
+    const made = await api(alice, 'POST', `/api/orgs/${orgId}/machines`, {
+      ...PI,
+      name: 'alice-laptop',
+      repos: [],
+      connectorVersion: '0.10.0',
+    });
+    expect(made.status).toBe(200);
+    expect(made.body.machine).toMatchObject({
+      name: 'alice-laptop',
+      keyName: null,
+      ownerName: 'alice',
+      scope: 'organization',
+      connectorVersion: '0.10.0',
+    });
+    const id = made.body.machine.id as string;
+    expect((await api(alice, 'POST', `/api/machines/${id}/heartbeat`, { slots: 2 })).status).toBe(
+      200,
+    );
+    expect((await api(bob, 'POST', `/api/machines/${id}/heartbeat`, {})).status).toBe(403);
+    expect(
+      (await api(eve, 'POST', `/api/orgs/${orgId}/machines`, { ...PI, name: 'eve-laptop' })).status,
+    ).toBe(403);
+    expect((await api(bob, 'DELETE', `/api/orgs/${orgId}/machines/${id}`)).status).toBe(403);
+    expect((await api(alice, 'DELETE', `/api/orgs/${orgId}/machines/${id}`)).status).toBe(200);
+  });
+
   it('take work by id or "auto", within their slots and only when online', async () => {
-    const pi = (await machinesNow())[0]!;
+    const pi = (await machinesNow()).find((m) => m.name === 'pi')!;
     // A session without a machine is a desktop's, as before.
     expect((await start('Desktop')).body.session).toMatchObject({ machine: null });
 
     const first = await start('Cart total', 'auto');
     expect(first.status).toBe(200);
     expect(first.body.session.machine).toEqual({ id: pi.id, name: 'pi' });
-    expect((await machinesNow())[0]).toMatchObject({ running: 1, slots: 1 });
+    expect((await machinesNow()).find((m) => m.name === 'pi')).toMatchObject({
+      running: 1,
+      slots: 1,
+    });
     const beat = await api(piKey, 'POST', `/api/machines/${pi.id}/heartbeat`, {
       connectorVersion: 'connector-test',
     });
