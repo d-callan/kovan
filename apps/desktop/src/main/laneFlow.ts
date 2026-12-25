@@ -164,11 +164,27 @@ export class LaneFlow {
   }
 
   /** This person's lane in a session: joined with their agent if they weren't yet. */
-  private async ensureLane(session: Session, ctx: WindowContext, root: string) {
+  private async ensureLane(
+    session: Session,
+    ctx: WindowContext,
+    root: string,
+    execution?: { harness: string; model: string | null },
+  ) {
     const s = await this.deps.settings();
     const me = this.me()!;
-    const agent = s.agentOrder[0];
-    if (!agent) throw new Error('Configure a runnable agent before joining a session.');
+    const agent = execution
+      ? s.agentOrder.find(
+          (step) =>
+            step.harness === execution.harness &&
+            (!execution.model || step.model === execution.model),
+        )
+      : s.agentOrder[0];
+    if (!agent)
+      throw new Error(
+        execution
+          ? `${execution.harness} isn't configured on this machine for the assigned work.`
+          : 'Configure a runnable agent before joining a session.',
+      );
     if (!session.participants.some((p) => p.userId === me.id && p.mode === 'join'))
       await this.deps.brain.request('POST', `/api/sessions/${session.id}/join`, {
         mode: 'join',
@@ -202,7 +218,11 @@ export class LaneFlow {
    * guidance before its next step; an idle one starts a turn with it, in the session's checkout
    * (made when needed), in a window that has the session or its workspace open, else any window.
    */
-  async prompt(session: Session, text: string): Promise<'started' | 'steered'> {
+  async prompt(
+    session: Session,
+    text: string,
+    execution?: { harness: string; model: string | null },
+  ): Promise<'started' | 'steered'> {
     const me = this.me();
     if (!me) throw new Error('This desktop is signed out.');
     for (const ctx of this.deps.contexts()) {
@@ -226,7 +246,7 @@ export class LaneFlow {
       windows.find((c) => c.workspace?.root === mainRoot) ??
       windows[0];
     if (!ctx) throw new Error('Open a Kovan window on your desktop so your agent can work.');
-    const lane = await this.ensureLane(session, ctx, root);
+    const lane = await this.ensureLane(session, ctx, root, execution);
     await ctx.agents!.send(root, lane.id, text, []);
     return 'started';
   }

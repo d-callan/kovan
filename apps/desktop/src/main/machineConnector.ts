@@ -22,7 +22,11 @@ export interface MachineConnectorDeps {
   /** The session's checkout on this machine, made when needed. */
   checkout(session: Session): Promise<string>;
   /** Starts or steers the person's lane in the session on this machine. */
-  prompt(session: Session, text: string): Promise<unknown>;
+  prompt(
+    session: Session,
+    text: string,
+    execution?: { harness: string; model: string | null },
+  ): Promise<unknown>;
   appVersion: string;
   /** Test hook: one report every this many milliseconds. */
   intervalMs?: number;
@@ -104,11 +108,21 @@ export class MachineConnector {
           const response = known
             ? await this.deps.request<{
                 machine: Machine;
-                work: { sessionId: string; instructions?: string }[];
+                work: {
+                  sessionId: string;
+                  instructions?: string;
+                  harness?: string;
+                  model?: string;
+                }[];
               }>('POST', `/api/machines/${known}/heartbeat`, body)
             : await this.deps.request<{
                 machine: Machine;
-                work: { sessionId: string; instructions?: string }[];
+                work: {
+                  sessionId: string;
+                  instructions?: string;
+                  harness?: string;
+                  model?: string;
+                }[];
               }>('POST', `/api/orgs/${orgId}/machines`, body);
           this.machineIds.set(orgId, response.machine.id);
           for (const work of response.work) assigned.add(work.sessionId);
@@ -132,7 +146,7 @@ export class MachineConnector {
   /** A session assigned to this machine gets its checkout here; the server learns where it is. */
   private async prepare(
     machineId: string,
-    work: { sessionId: string; instructions?: string },
+    work: { sessionId: string; instructions?: string; harness?: string; model?: string },
   ): Promise<void> {
     const sessionId = work.sessionId;
     if (this.prepared.has(sessionId) || Date.now() < (this.retryAfter.get(sessionId) ?? 0)) return;
@@ -148,7 +162,11 @@ export class MachineConnector {
       this.retryAfter.delete(sessionId);
       if (work.instructions) {
         try {
-          await this.deps.prompt(session, work.instructions);
+          await this.deps.prompt(
+            session,
+            work.instructions,
+            work.harness ? { harness: work.harness, model: work.model ?? null } : undefined,
+          );
           await this.deps.request('POST', `/api/sessions/${sessionId}/machine-run`, {
             machineId,
             outcome: 'started',

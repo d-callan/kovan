@@ -330,6 +330,13 @@
       "when": 1798231146500,
       "tag": "0046_machine_instructions",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798234831467,
+      "tag": "0047_machine_execution_choice",
+      "breakpoints": true
     }
   ]
 }

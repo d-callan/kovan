@@ -211,13 +211,20 @@ describe('machines', () => {
       branch: 'kovan/instructed',
       machine: 'auto',
       instructions: 'Fix the cart total and run its tests.',
+      machineHarness: 'claude-code',
+      machineModel: 'sonnet',
     });
     expect(made.status).toBe(200);
     const session = made.body.session;
     const key = session.machine.name === 'pi' ? piKey : macKey;
     const beat = await api(key, 'POST', `/api/machines/${session.machine.id}/heartbeat`, {});
     expect(beat.body.work).toEqual([
-      { sessionId: session.id, instructions: 'Fix the cart total and run its tests.' },
+      {
+        sessionId: session.id,
+        instructions: 'Fix the cart total and run its tests.',
+        harness: 'claude-code',
+        model: 'sonnet',
+      },
     ]);
     const wrongKey = session.machine.name === 'pi' ? macKey : piKey;
     expect(

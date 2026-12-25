@@ -174,11 +174,15 @@ export class Machines {
   }
 
   /** Active sessions assigned to a machine: the work its connector should be running. */
-  async work(machineId: string): Promise<{ sessionId: string; instructions?: string }[]> {
+  async work(
+    machineId: string,
+  ): Promise<{ sessionId: string; instructions?: string; harness?: string; model?: string }[]> {
     const rows = await this.db
       .select({
         sessionId: sessions.id,
         instructions: sessions.instructions,
+        harness: sessions.machineHarness,
+        model: sessions.machineModel,
         startedAt: sessions.machineStartedAt,
         error: sessions.machineError,
       })
@@ -187,7 +191,11 @@ export class Machines {
     return rows.map((row) => ({
       sessionId: row.sessionId,
       ...(row.instructions && !row.startedAt && !row.error
-        ? { instructions: row.instructions }
+        ? {
+            instructions: row.instructions,
+            ...(row.harness ? { harness: row.harness } : {}),
+            ...(row.model ? { model: row.model } : {}),
+          }
         : {}),
     }));
   }

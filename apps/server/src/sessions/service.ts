@@ -615,6 +615,8 @@ export class SessionService {
         issueUrl,
         machineId,
         instructions: input.machine ? input.instructions : null,
+        machineHarness: input.machine ? input.machineHarness : null,
+        machineModel: input.machine ? input.machineModel : null,
       })
       .returning();
     const session = await this.announce(row!.id);

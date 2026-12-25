@@ -435,6 +435,8 @@ export const sessions = pgTable(
     worktreePath: text('worktree_path'),
     /** Initial instructions for the assigned machine, and whether its connector started them. */
     instructions: text('instructions'),
+    machineHarness: text('machine_harness'),
+    machineModel: text('machine_model'),
     machineStartedAt: timestamp('machine_started_at', { withTimezone: true }),
     machineError: text('machine_error'),
     createdAt: createdAt(),

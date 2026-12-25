@@ -24,9 +24,29 @@ function harness(requests: { method: string; path: string; body?: unknown }[]) {
     requests.push({ method, path, ...(body === undefined ? {} : { body }) });
     if (method === 'GET' && path === '/api/workspaces') return { workspaces: [workspace] } as T;
     if (method === 'POST' && path === '/api/orgs/o1/machines')
-      return { machine, work: [{ sessionId: 's1', instructions: 'Fix the cart total' }] } as T;
+      return {
+        machine,
+        work: [
+          {
+            sessionId: 's1',
+            instructions: 'Fix the cart total',
+            harness: 'claude-code',
+            model: 'sonnet',
+          },
+        ],
+      } as T;
     if (method === 'POST' && path === '/api/machines/m1/heartbeat')
-      return { machine, work: [{ sessionId: 's1', instructions: 'Fix the cart total' }] } as T;
+      return {
+        machine,
+        work: [
+          {
+            sessionId: 's1',
+            instructions: 'Fix the cart total',
+            harness: 'claude-code',
+            model: 'sonnet',
+          },
+        ],
+      } as T;
     if (method === 'GET' && path === '/api/sessions/s1') return { session } as T;
     if (method === 'PUT' && path === '/api/sessions/s1/checkout') return {} as T;
     throw new Error(`${method} ${path}`);
@@ -53,7 +73,7 @@ function connector(
   requests: { method: string; path: string; body?: unknown }[],
   checkout: (session: Session) => Promise<string>,
   signedIn = true,
-  prompts: { session: Session; text: string }[] = [],
+  prompts: { session: Session; text: string; execution?: unknown }[] = [],
 ) {
   return new MachineConnector({
     signedIn: () => signedIn,
@@ -68,8 +88,8 @@ function connector(
     externalAgents: async () => [external('claude-code'), external('opencode', false)],
     accounts: async () => [account('claude-code')],
     checkout,
-    prompt: async (session, text) => {
-      prompts.push({ session, text });
+    prompt: async (session, text, execution) => {
+      prompts.push({ session, text, execution });
     },
     appVersion: '0.10.0',
   });
@@ -103,7 +123,13 @@ describe('machine connector', () => {
     });
     expect(agents.some((a) => a.name === 'opencode')).toBe(false);
     expect(checkout).toHaveBeenCalledWith(session);
-    expect(prompts).toEqual([{ session, text: 'Fix the cart total' }]);
+    expect(prompts).toEqual([
+      {
+        session,
+        text: 'Fix the cart total',
+        execution: { harness: 'claude-code', model: 'sonnet' },
+      },
+    ]);
     expect(requests).toContainEqual({
       method: 'POST',
       path: '/api/sessions/s1/machine-run',
