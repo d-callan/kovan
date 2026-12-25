@@ -370,6 +370,10 @@ export class SessionService {
             ? { id: r.machineId, name: machineNames.get(r.machineId)! }
             : null,
         worktreePath: r.machineId ? r.worktreePath : null,
+        machineHarness: r.machineId ? r.machineHarness : null,
+        machineModel: r.machineId ? r.machineModel : null,
+        machineStartedAt: r.machineId ? iso(r.machineStartedAt) : null,
+        machineError: r.machineId ? r.machineError : null,
       };
     });
   }

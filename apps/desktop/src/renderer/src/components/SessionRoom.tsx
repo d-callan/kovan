@@ -678,6 +678,22 @@ function SessionTab({ session }: { session: Session }) {
           <div className="rail-label">Machine</div>
           <div className="mono small" title={session.worktreePath ?? undefined}>
             {session.machine.name}
+            {session.machineHarness && (
+              <div className="muted small">
+                {session.machineHarness}
+                {session.machineModel ? ` · ${session.machineModel}` : ''}
+              </div>
+            )}
+            <div
+              className="small"
+              style={session.machineError ? { color: 'var(--warn)' } : undefined}
+            >
+              {session.machineError
+                ? `Machine run failed: ${session.machineError}`
+                : session.machineStartedAt
+                  ? `Started ${new Date(session.machineStartedAt).toLocaleString()}`
+                  : 'Waiting for the machine connector'}
+            </div>
             {session.worktreePath && <div className="muted rail-path">{session.worktreePath}</div>}
           </div>
         </div>

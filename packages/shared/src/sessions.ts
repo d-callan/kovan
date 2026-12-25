@@ -83,6 +83,11 @@ export const SessionSchema = z.object({
   /** The registered machine running it, when one does, and its checkout there. */
   machine: z.object({ id: z.string(), name: z.string() }).nullable().default(null),
   worktreePath: z.string().nullable().default(null),
+  /** Portable execution requested for the assigned machine, and its visible start state. */
+  machineHarness: z.string().nullable().optional(),
+  machineModel: z.string().nullable().optional(),
+  machineStartedAt: z.string().nullable().optional(),
+  machineError: z.string().nullable().optional(),
 });
 export type Session = z.infer<typeof SessionSchema>;
 

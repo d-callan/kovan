@@ -245,6 +245,13 @@ describe('machines', () => {
     ).toBe(200);
     const again = await api(key, 'POST', `/api/machines/${session.machine.id}/heartbeat`, {});
     expect(again.body.work).toEqual([{ sessionId: session.id }]);
+    const view = (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session;
+    expect(view).toMatchObject({
+      machineHarness: 'claude-code',
+      machineModel: 'sonnet',
+      machineError: null,
+    });
+    expect(Date.parse(view.machineStartedAt)).toBeGreaterThan(Date.now() - 60_000);
   });
 
   it('say where their checkout is, and that shows on the session and in events', async () => {
