@@ -1,4 +1,4 @@
-import { mayActOnLane, openQuestions, type Action, type Participant } from '@kovan/shared';
+import { mayActOnLane, type Action, type Participant } from '@kovan/shared';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { GitBranch, Plus, Radio } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -10,7 +10,6 @@ import { Composer } from '../../components/Composer';
 import { KeyboardScreen } from '../../components/KeyboardScreen';
 import { LaneControls } from '../../components/LaneControls';
 import { LaneView } from '../../components/LaneView';
-import { SwarmView } from '../../components/SwarmView';
 import { TaskList } from '../../components/TaskList';
 import { Avatar, ConnectionBar, Segmented, T } from '../../components/ui';
 import { allowed, useActions } from '../../lib/actions';
@@ -21,9 +20,9 @@ import { useRoom } from '../../lib/room';
 import { useSession } from '../../lib/session';
 import { colors, fonts, STATE_COLOR } from '../../lib/theme';
 
-type Tab = 'lanes' | 'tasks' | 'swarm' | 'changes' | 'activity';
+type Tab = 'lanes' | 'tasks' | 'changes' | 'activity';
 
-/** One session, live: every lane's agent at work, the task graph, the swarm and its chat. */
+/** One session, live: every lane's agent at work, the task graph and its changes. */
 export default function SessionScreen() {
   useLocale();
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -94,19 +93,10 @@ export default function SessionScreen() {
   const live = session.status === 'active';
   const canJoin = live && may('session.join');
   const mine = lanes.some((p) => p.userId === user?.id);
-  const questions = room.swarm
-    ? openQuestions(
-        room.messages,
-        room.swarm.agents.map((a) => a.agentId),
-      )
-    : [];
   const tabs: { value: Tab; label: string; badge?: number }[] = [
     { value: 'lanes', label: t('Lanes'), badge: approvals.length },
-    ...(room.plan?.steps.length || session.swarm
+    ...(room.plan?.steps.length
       ? [{ value: 'tasks' as const, label: t('Tasks'), badge: taskAsks }]
-      : []),
-    ...(room.swarm || (session.status === 'active' && may('session.start'))
-      ? [{ value: 'swarm' as const, label: 'Swarm', badge: questions.length }]
       : []),
     { value: 'changes', label: t('Changes') },
     { value: 'activity', label: t('Activity') },
@@ -138,34 +128,6 @@ export default function SessionScreen() {
           </View>
           <Segmented value={tab} options={tabs} onChange={setTab} />
         </View>
-        {/* A swarm agent waiting on a person says so wherever you are in the session. */}
-        {questions.length > 0 && tab !== 'swarm' && (
-          <Pressable
-            style={s.swarmAsk}
-            onPress={() => setTab('swarm')}
-            accessibilityRole="button"
-            accessibilityLabel={
-              may('agent.steer')
-                ? t('{name} asks: {text}. Open the swarm to answer.', {
-                    name: questions[0]!.fromName,
-                    text: questions[0]!.text,
-                  })
-                : t('{name} asks: {text}. Open the swarm.', {
-                    name: questions[0]!.fromName,
-                    text: questions[0]!.text,
-                  })
-            }
-          >
-            <T style={[s.small, { color: colors.warn }]} numberOfLines={2}>
-              {t('{name} asks: {text}', { name: questions[0]!.fromName, text: questions[0]!.text })}
-            </T>
-            <T muted style={s.tiny}>
-              {questions.length > 1 ? `${t('{n} questions', { n: questions.length })} · ` : ''}
-              {may('agent.steer') ? t('Answer in Swarm') : t('An editor or owner answers it')}
-            </T>
-          </Pressable>
-        )}
-
         {tab === 'lanes' && (
           <>
             {(lanes.length > 1 || canJoin) && (
@@ -279,28 +241,7 @@ export default function SessionScreen() {
           </>
         )}
         {tab === 'tasks' && (
-          <TaskList
-            plan={room.plan}
-            session={session}
-            swarm={room.swarm}
-            canApprove={may('approval.answer')}
-            canSteer={may('agent.steer')}
-          />
-        )}
-        {tab === 'swarm' && (
-          <SwarmView
-            swarm={room.swarm}
-            messages={room.messages}
-            session={session}
-            rights={{
-              canStart: may('session.start'),
-              canSteer: may('agent.steer'),
-              canResume:
-                may('session.start') &&
-                (!room.swarm?.launchedBy || room.swarm.launchedBy === user?.id),
-              live: session.status === 'active',
-            }}
-          />
+          <TaskList plan={room.plan} session={session} canApprove={may('approval.answer')} />
         )}
         {tab === 'changes' && (
           <ChangesView session={session} lanes={room.lanes} canComment={may('comment.create')} />
@@ -327,16 +268,6 @@ const s = StyleSheet.create({
   line: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   small: { fontSize: 13, color: colors.fg3 },
   tiny: { fontSize: 11.5 },
-  swarmAsk: {
-    gap: 3,
-    marginHorizontal: 16,
-    marginTop: 8,
-    padding: 10,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: colors.warn,
-    backgroundColor: colors.bg3,
-  },
   pickerScroll: { flexGrow: 0, borderBottomWidth: 1, borderBottomColor: colors.line },
   picker: { paddingHorizontal: 12, paddingVertical: 8, gap: 6 },
   pick: {

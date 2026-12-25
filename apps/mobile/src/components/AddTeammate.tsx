@@ -13,7 +13,7 @@ import { Button, Chip, T } from './ui';
 /** Teammates just fetched, for a few seconds: a screen of lanes asks once, not once per lane. */
 const recent = new Map<string, { at: number; agents: Promise<AiAgent[]> }>();
 
-/** The workspace's AI teammates, for a session or a swarm (archived ones left out). */
+/** The workspace's AI teammates, for a session (archived ones left out). */
 export function useTeammates(workspaceId: string | undefined) {
   const { api } = useSession();
   const [agents, setAgents] = useState<AiAgent[] | null>(null);

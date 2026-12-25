@@ -1,17 +1,15 @@
 import {
   can,
   mayActOnLane,
-  swarmBadge,
   type Action,
   type Handoff,
   type Outcome,
   type ServerMessage,
   type Session,
   type SessionApproval,
-  type SwarmOutcome,
   type Workspace,
 } from '@kovan/shared';
-import { locale, t } from './i18n';
+import { t } from './i18n';
 
 /** Everything the phone shows across workspaces, kept current by the server's live messages. */
 export interface Board {
@@ -26,8 +24,7 @@ export interface Board {
 
 export const EMPTY_BOARD: Board = { workspaces: [], sessions: {}, approvals: [], flow: {} };
 
-export type SessionState =
-  'running' | 'waiting' | 'awaiting' | 'paused' | 'review' | 'idle' | 'ended';
+export type SessionState = 'running' | 'waiting' | 'awaiting' | 'review' | 'idle' | 'ended';
 
 /** A card's state in words, in the app's language. */
 export function stateLabel(state: SessionState): string {
@@ -38,8 +35,6 @@ export function stateLabel(state: SessionState): string {
       return t('Needs a yes');
     case 'awaiting':
       return t('Stopped: someone needs to take over');
-    case 'paused':
-      return t('Swarm paused');
     case 'review':
       return t('Changes to review');
     case 'idle':
@@ -54,36 +49,11 @@ export function sessionState(session: Session): SessionState {
   if (session.status === 'ended') return 'ended';
   if (session.participants.some((p) => p.state === 'awaiting')) return 'awaiting';
   if (session.pendingApprovals > 0 || session.taskApprovals.length > 0) return 'waiting';
-  // A swarm counts: its tasks run even when no person's lane does.
+  // Delegated tasks count even when no person's lane does.
   if (session.running.length > 0 || session.tasks.running > 0) return 'running';
-  if (session.swarm?.status === 'running') return 'running';
-  if (session.swarm?.status === 'paused') return 'paused';
   // Quiet, with work done: not the same as nothing happening.
   if (session.touchedFiles.length > 0 && !session.pr) return 'review';
   return 'idle';
-}
-
-/** A swarm's badge ("RUNNING", "DONE · 1 FAILED") in the app's language, in capitals. */
-export function swarmLabel(swarm: { status: string; outcome?: SwarmOutcome | null }): string {
-  const badge = swarmBadge(swarm);
-  const o = swarm.outcome;
-  const label =
-    badge.tone === 'failed' && swarm.status === 'done'
-      ? t('Failed')
-      : badge.tone === 'partial' && o
-        ? t('Done · {n} failed', { n: o.failed + o.blocked })
-        : swarm.status === 'draft'
-          ? t('Draft')
-          : swarm.status === 'running'
-            ? t('Running')
-            : swarm.status === 'paused'
-              ? t('Paused')
-              : swarm.status === 'done'
-                ? t('Done')
-                : swarm.status === 'stopped'
-                  ? t('Stopped')
-                  : badge.label;
-  return label.toLocaleUpperCase(locale());
 }
 
 export function ago(iso: string, now = Date.now()): string {
@@ -200,7 +170,6 @@ function omit<T>(record: Record<string, T>, key: string): Record<string, T> {
 export type Alert =
   | { kind: 'approval'; key: string; session: Session; approval: SessionApproval }
   | { kind: 'task'; key: string; session: Session; stepId: string; title: string; reason: string }
-  | { kind: 'swarm'; key: string; session: Session; reason: string }
   | {
       kind: 'awaiting';
       key: string;
@@ -215,7 +184,7 @@ export type Alert =
 
 /**
  * What needs someone, in the order it matters: approvals hold an agent mid-turn, task approvals
- * and paused swarms hold a swarm, stopped lanes wait for a takeover, then handoffs to this
+ * and stopped lanes wait for a takeover, then handoffs to this
  * person and actions nobody has recorded.
  */
 export function alertsOf(board: Board, userId: string | null, workspaceId?: string): Alert[] {
@@ -251,18 +220,6 @@ export function alertsOf(board: Board, userId: string | null, workspaceId?: stri
     if (may(session, 'approval.answer'))
       for (const task of session.taskApprovals)
         out.push({ kind: 'task', key: `t:${task.stepId}`, session, ...task });
-  for (const session of sessions)
-    if (
-      may(session, 'agent.steer') &&
-      session.swarm?.status === 'paused' &&
-      session.swarm.pausedReason
-    )
-      out.push({
-        kind: 'swarm',
-        key: `s:${session.id}`,
-        session,
-        reason: session.swarm.pausedReason,
-      });
   for (const session of sessions)
     for (const p of session.participants)
       if (p.state === 'awaiting' && p.userId !== userId && may(session, 'agent.takeover'))

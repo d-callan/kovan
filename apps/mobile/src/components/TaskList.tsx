@@ -1,8 +1,7 @@
-import { graphColumns, type Plan, type PlanStep, type Session, type Swarm } from '@kovan/shared';
+import { graphColumns, type Plan, type PlanStep, type Session } from '@kovan/shared';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useActions } from '../lib/actions';
 import { usd } from '../lib/board';
-import { confirm } from '../lib/confirm';
 import { t, useLocale } from '../lib/i18n';
 import { colors, fonts, radius } from '../lib/theme';
 import { Act, T } from './ui';
@@ -55,15 +54,11 @@ function runColor(state: PlanStep['runState'] | PlanStep['status']): string {
 export function TaskList({
   plan,
   session,
-  swarm,
   canApprove,
-  canSteer,
 }: {
   plan: Plan | null;
   session: Session;
-  swarm: Swarm | null;
   canApprove: boolean;
-  canSteer: boolean;
 }) {
   useLocale();
   const act = useActions();
@@ -71,7 +66,6 @@ export function TaskList({
   const steps = plan?.steps ?? [];
   const nameOf = (id: string | null) =>
     session.participants.find((p) => p.userId === id)?.name ??
-    swarm?.agents.find((a) => a.agentId === id)?.name ??
     (id ? t('someone') : t('nobody yet'));
   const titleOf = (id: string) => steps.find((x) => x.id === id)?.title ?? t('another task');
   const columns = graphColumns(steps.map((x) => ({ ...x, key: x.id })));
@@ -91,7 +85,7 @@ export function TaskList({
     return (
       <T muted style={s.empty}>
         {t(
-          "No tasks yet. A swarm's lead splits its goal into tasks here; people add plan steps on the desktop.",
+          'No tasks yet. People add plan steps on the desktop; delegated task states appear here.',
         )}
       </T>
     );
@@ -177,30 +171,6 @@ export function TaskList({
                     )}
                   </>
                 )}
-                {x.runState === 'running' &&
-                  swarm?.status === 'running' &&
-                  canSteer &&
-                  live &&
-                  x.ownerId &&
-                  swarm.agents.some((a) => a.agentId === x.ownerId) && (
-                    <View style={s.actions}>
-                      <Act
-                        small
-                        kind="secondary"
-                        title={t('Stop task')}
-                        onPress={async () =>
-                          (await confirm(
-                            t('Stop this task?'),
-                            t('{name} stops at its next step; the lead plans again around it.', {
-                              name: nameOf(x.ownerId),
-                            }),
-                            t('Stop'),
-                            true,
-                          )) && act.stopAgent(swarm.id, x.ownerId!, nameOf(x.ownerId))
-                        }
-                      />
-                    </View>
-                  )}
                 {x.approval && x.approval !== 'pending' && (
                   <T muted style={s.small}>
                     {x.approval === 'approved'

@@ -64,26 +64,8 @@ export function useActions() {
         run(() => api('POST', `/api/outcomes/${o.id}`, { status }), t('Recorded.')),
       declineHandoff: (h: Handoff) =>
         run(() => api('POST', `/api/handoffs/${h.id}/decline`), t('Declined.')),
-      setSwarmStatus: (swarmId: string, status: 'paused' | 'stopped') =>
-        run(
-          () => api('POST', `/api/swarms/${swarmId}/status`, { status, reason: null }),
-          status === 'paused'
-            ? t('Paused. Running tasks stop at their next step.')
-            : t('Stopped. Its agents stop at their next step.'),
-        ),
-      stopAgent: (swarmId: string, agentId: string, name: string) =>
-        run(
-          () => api('POST', `/api/swarms/${swarmId}/control`, { action: 'stop', agentId }),
-          t('Asked {name} to stop.', { name }),
-        ),
       desk: (action: DeskAction) =>
-        run(
-          () => api('POST', '/api/desk', { action }),
-          // A swarm may start on the workspace's machine instead; the answer says where.
-          action.kind === 'launch' || action.kind === 'resume'
-            ? t('Starting…')
-            : t('Sent to your desktop…'),
-        ),
+        run(() => api('POST', '/api/desk', { action }), t('Sent to your desktop…')),
       /** Calls an AI teammate in with @: it reads the conversation and answers in it. */
       mention: (sessionId: string, name: string, mention: Mention) =>
         run(

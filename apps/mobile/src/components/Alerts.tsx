@@ -49,16 +49,9 @@ function lines(
     case 'task':
       return {
         danger: risk !== null,
-        main: t('A swarm task needs a yes: {title}', { title: alert.title }),
+        main: t('A task needs a yes: {title}', { title: alert.title }),
         sub: `${alert.reason} · ${title}`,
         risk,
-      };
-    case 'swarm':
-      return {
-        danger: true,
-        main: t('A swarm paused itself: {reason}', { reason: alert.reason }),
-        sub: title,
-        risk: null,
       };
     case 'awaiting':
       return {
@@ -103,7 +96,7 @@ async function sure(alert: Alert, what: string): Promise<boolean> {
 }
 
 /** What can be done about an alert from here; nothing when the role doesn't allow it. */
-function Actions({ alert, board, userId }: { alert: Alert; board: Board; userId: string | null }) {
+function Actions({ alert, board }: { alert: Alert; board: Board }) {
   useLocale();
   const act = useActions();
   const ws = alert.session.workspaceId;
@@ -143,27 +136,6 @@ function Actions({ alert, board, userId }: { alert: Alert; board: Board; userId:
           { title: t('Reject'), run: () => act.answerTask(alert.stepId, false) },
         );
       break;
-    case 'swarm': {
-      const swarm = alert.session.swarm!;
-      if (may('session.start') && (!swarm.launchedBy || swarm.launchedBy === userId))
-        buttons.push({
-          title: t('Resume'),
-          primary: true,
-          run: () => act.desk({ kind: 'resume', swarmId: swarm.id, sessionId: alert.session.id }),
-        });
-      if (may('agent.steer'))
-        buttons.push({
-          title: t('Stop'),
-          run: async () =>
-            (await confirm(
-              t('Stop the swarm?'),
-              t('Its agents stop at their next step. Finished tasks stay.'),
-              t('Stop'),
-              true,
-            )) && act.setSwarmStatus(swarm.id, 'stopped'),
-        });
-      break;
-    }
     case 'awaiting':
       if (may('agent.takeover'))
         buttons.push({
@@ -265,7 +237,7 @@ export function Alerts({
                 </T>
               </View>
             </Pressable>
-            <Actions alert={alert} board={board} userId={userId} />
+            <Actions alert={alert} board={board} />
           </View>
         );
       })}

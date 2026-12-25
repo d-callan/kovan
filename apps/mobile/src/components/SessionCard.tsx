@@ -1,53 +1,11 @@
-import { swarmBadge, type Session } from '@kovan/shared';
+import type { Session } from '@kovan/shared';
 import { router } from 'expo-router';
 import { Eye, FileCode2, Radio } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { ago, harnessLine, nameOf, sessionState, stateLabel, swarmLabel, usd } from '../lib/board';
+import { ago, harnessLine, nameOf, sessionState, stateLabel, usd } from '../lib/board';
 import { t, useLocale } from '../lib/i18n';
 import { colors, fonts, radius, STATE_COLOR } from '../lib/theme';
 import { Avatar, Bar, T } from './ui';
-
-/** The swarm's line on a card: its state, its tasks by state, and spend against the budget. */
-function SwarmLine({ session }: { session: Session }) {
-  const swarm = session.swarm!;
-  const tasks = session.tasks;
-  const parts = [
-    tasks.running && t('{n} running', { n: tasks.running }),
-    tasks.waiting && t('{n} waiting', { n: tasks.waiting }),
-    session.taskApprovals.length && t('{n} need approval', { n: session.taskApprovals.length }),
-    tasks.done && t('{n} done', { n: tasks.done }),
-    tasks.failed && t('{n} failed', { n: tasks.failed }),
-    tasks.blocked && t('{n} blocked', { n: tasks.blocked }),
-  ].filter(Boolean);
-  return (
-    <View style={s.block}>
-      <T style={s.small}>
-        <T style={[s.swarmStatus, { color: swarmColor(swarmBadge(swarm).tone) }]}>
-          {swarmLabel(swarm)}
-        </T>{' '}
-        <T style={[s.small, { color: tasks.failed || tasks.blocked ? colors.danger : colors.fg3 }]}>
-          {parts.join(' · ') || t('no tasks yet')}
-        </T>
-      </T>
-      <View style={s.barRow}>
-        <Bar share={swarm.budget ? swarm.spent / swarm.budget : 0} budget />
-        <T muted mono style={s.tiny}>
-          {usd(swarm.spent)}
-          {swarm.budget !== null ? ` / ${usd(swarm.budget)}` : ''}
-        </T>
-      </View>
-    </View>
-  );
-}
-
-export function swarmColor(status: string): string {
-  if (status === 'failed') return colors.danger;
-  if (status === 'partial') return colors.warn;
-  if (status === 'running') return colors.okSoft;
-  if (status === 'paused') return colors.warn;
-  if (status === 'done') return colors.purple;
-  return colors.fg3;
-}
 
 export function SessionCard({ session }: { session: Session }) {
   useLocale();
@@ -111,7 +69,6 @@ export function SessionCard({ session }: { session: Session }) {
           </T>
         </View>
       )}
-      {session.swarm && <SwarmLine session={session} />}
       {session.touchedFiles.length > 0 && (
         <View style={s.status}>
           <FileCode2 size={12} color={colors.fg3} />
@@ -161,7 +118,6 @@ const s = StyleSheet.create({
   small: { fontSize: 13 },
   tiny: { fontSize: 11.5 },
   block: { gap: 6 },
-  swarmStatus: { fontFamily: fonts.mono, fontSize: 10.5, letterSpacing: 0.6 },
   barRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   foot: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 2 },
   avatars: { flexDirection: 'row' },

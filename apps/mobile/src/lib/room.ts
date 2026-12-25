@@ -1,12 +1,4 @@
-import type {
-  Activity,
-  LaneEvent,
-  Plan,
-  ServerMessage,
-  Session,
-  Swarm,
-  SwarmMessage,
-} from '@kovan/shared';
+import type { Activity, LaneEvent, Plan, ServerMessage, Session } from '@kovan/shared';
 import { useCallback, useEffect, useState } from 'react';
 import { useLive } from './live';
 import { useSession } from './session';
@@ -16,8 +8,6 @@ export interface Room {
   /** Each lane's events, by whose lane it is. */
   lanes: Record<string, LaneEvent[]>;
   plan: Plan | null;
-  swarm: Swarm | null;
-  messages: SwarmMessage[];
   /** Newest first, as the server keeps it. */
   activity: Activity[];
   error: string | null;
@@ -27,8 +17,6 @@ const EMPTY: Room = {
   session: null,
   lanes: {},
   plan: null,
-  swarm: null,
-  messages: [],
   activity: [],
   error: null,
 };
@@ -59,20 +47,6 @@ export function applyRoomMessage(room: Room, id: string, message: ServerMessage)
     }
     case 'plan':
       return message.plan.sessionId === id ? { ...room, plan: message.plan } : room;
-    case 'swarm': {
-      if (message.swarm.sessionId !== id) return room;
-      // A new swarm in the session starts its own chat.
-      const same = room.swarm?.id === message.swarm.id;
-      return { ...room, swarm: message.swarm, messages: same ? room.messages : [] };
-    }
-    case 'swarm.message':
-      if (
-        message.sessionId !== id ||
-        message.message.swarmId !== room.swarm?.id ||
-        room.messages.some((m) => m.id === message.message.id)
-      )
-        return room;
-      return { ...room, messages: [...room.messages, message.message] };
     case 'activity':
       if (message.activity.sessionId !== id) return room;
       if (room.activity.some((a) => a.id === message.activity.id)) return room;
@@ -84,7 +58,7 @@ export function applyRoomMessage(room: Room, id: string, message: ServerMessage)
 
 /**
  * One session as the phone follows it: the server's snapshot of every lane and then each new
- * event, plus its plan, swarm and activity. An ended session is read once from its transcript.
+ * event, plus its plan and activity. An ended session is read once from its transcript.
  */
 export function useRoom(id: string): Room & { reload(): Promise<void> } {
   const { api } = useSession();
@@ -101,9 +75,8 @@ export function useRoom(id: string): Room & { reload(): Promise<void> } {
   const reload = useCallback(async () => {
     try {
       const { session } = await api<{ session: Session }>('GET', `/api/sessions/${id}`);
-      const [plan, swarm, activity, transcript] = await Promise.all([
+      const [plan, activity, transcript] = await Promise.all([
         api<{ plan: Plan }>('GET', `/api/sessions/${id}/plan`),
-        api<{ swarm: Swarm | null; messages: SwarmMessage[] }>('GET', `/api/sessions/${id}/swarm`),
         api<{ activity: Activity[] }>('GET', `/api/sessions/${id}/activity`),
         session.status === 'ended'
           ? api<{ lanes: { userId: string; events: LaneEvent[] }[] }>(
@@ -116,8 +89,6 @@ export function useRoom(id: string): Room & { reload(): Promise<void> } {
         ...r,
         session,
         plan: plan.plan,
-        swarm: swarm.swarm,
-        messages: swarm.messages,
         activity: activity.activity,
         lanes: transcript
           ? Object.fromEntries(transcript.lanes.map((l) => [l.userId, l.events]))

@@ -99,7 +99,7 @@ export default function Spend() {
             <View style={s.card}>
               <T style={s.title}>{t('Agent limits this month')}</T>
               <T muted style={s.note}>
-                {t("A workspace's swarms pause when its agents reach the monthly limit.")}
+                {t("A workspace's agents pause when they reach the monthly limit.")}
               </T>
               {board.workspaces.map((w) => (
                 <Limit
