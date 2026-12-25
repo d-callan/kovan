@@ -1057,13 +1057,24 @@ Do **not** spend time on backward-compatible session APIs, dual writes, id prese
 
 ## Harness-neutral delegated execution design
 
-Option 2 means AI teammates must not be hardwired to Kovan's built-in detached runner. Implement it as a dedicated execution abstraction rather than disguising an interactive lane as a worker:
+Option 2 means AI teammates must not be hardwired to Kovan's built-in detached runner. The first implementation slice is now in place:
 
-1. Extend detached run requests with an explicit host-scoped execution binding: harness, model, account where applicable, and machine identity.
-2. Resolve that binding on the host machine, never centrally on the server. The server may record the selected capability, but provider keys and CLI account folders remain local.
-3. Teach detached execution to instantiate the same harness adapters used by interactive lanes. ACP harnesses can mediate approvals through their native permission callbacks; Claude Code needs a detached approval bridge keyed by run id rather than conversation id.
-4. Preserve the worker contract independently of harness: one task, isolated worktree, structured events, usage/cost when available, stop/steer where supported, checks, review, integration, and a final reply.
-5. Represent unsupported capabilities honestly. Some harnesses may not support mid-turn steering, image input, exact cost, or strong write confinement.
-6. Only after that foundation should AI teammate creation expose harness choice. Until a delegated external run works end-to-end, the UI should say built-in Kovan execution rather than implying Claude/Devin support.
+- detached run requests carry an explicit harness/model/account binding;
+- Claude Code and Codex use their existing unattended detached runners, with account environment propagation;
+- Antigravity and Devin run through ACP with detached lifecycle cleanup and run-scoped approval mediation;
+- direct delegation resolves execution on the host machine, never centrally on the server;
+- missing binaries/accounts fail visibly in the teammate lane instead of falling back to Kovan;
+- adding an AI participant exposes the host machine's configured execution choices;
+- the session lane stores the portable harness/model choice, while account resolution remains local to the host;
+- when work starts, the host reports the actual harness/model so lane metadata does not silently go stale;
+- the fake ACP integration test proves a detached Devin run, permission mediation, model launch configuration, and clean-worktree behavior end to end at the desktop runner boundary.
 
-The first implementation slice should prove one external harness end-to-end with a direct delegated task before generalizing subagent orchestration. Swarm orchestration remains out of scope.
+An important semantic correction followed from implementation: harness choice should **not** be stored as a portable property of an AI teammate. Accounts, installed binaries, and model catalogs are host-scoped. The durable choice belongs to the session participant lane as a harness/model preference; the host machine resolves the account when work starts. Older participants without a stored preference fall back to the host's current first execution step.
+
+Still incomplete:
+
+1. A real credentialed external CLI run has not been manually proven in this development environment.
+2. Machine identity is still implicit in the host user connection rather than a first-class registered machine.
+3. Mid-turn steering support varies by harness; unsupported steering queues for the next task honestly rather than pretending to interrupt.
+4. Exact external subscription/seat cost is not portable or uniformly available, so built-in monthly dollar limits cannot meaningfully meter it.
+5. Kovan-managed swarm orchestration remains out of scope and should be removed or quarantined rather than generalized.
