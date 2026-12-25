@@ -178,8 +178,6 @@ interface Live {
   router: JevRouter | null;
   /** Who pays and which workspace the router's client files usage under; a change makes a new one. */
   routerKey?: string;
-  /** The last turn went through Kovan's managed usage (the server files its usage). */
-  managed?: boolean;
   /** Set when the conversation runs on the user's Claude Code or Codex. */
   external: ExternalRunner | null;
   /** Set while KOVAN.md's "Before Build" commands run, to stop them. */
@@ -205,7 +203,7 @@ function payerOf(live: Live): string {
   if (harness === 'codex') return 'your Codex (OpenAI) plan';
   const custom = parseCustomModelId(s.model);
   if (custom) return `your ${custom.provider} key`;
-  return live.managed ? 'Kovan billing' : 'your OpenRouter key';
+  return 'your OpenRouter key';
 }
 
 /** A copy for teammates: paths relative to the repo, since their checkout lives elsewhere. */
@@ -275,14 +273,7 @@ export interface AgentHost {
   paused?(root: string): string | null;
   /** A session lane finished a turn: teammates' snapshots held back meanwhile can apply now. */
   laneIdle?(sessionId: string, root: string): void;
-  /**
-   * Kovan's managed endpoint, when the agent should use it (your settings, your key, signed
-   * in), with the token that bills you; null to use your own OpenRouter key.
-   */
-  managed?(): Promise<{ baseUrl: string; token: string } | null>;
-  /** Why managed usage can't bill this person, in words, when signed in (null otherwise). */
-  managedWhyNot?(): Promise<string | null>;
-  /** The shared workspace a folder belongs to, for filing managed usage under it. */
+  /** The shared workspace a folder belongs to, for filing usage under it. */
   workspaceOf?(root: string): Promise<string | null>;
   /** What this machine knows about each agent's account limit. */
   limits: Pick<AgentLimits, 'open' | 'report' | 'full' | 'list'>;
@@ -327,64 +318,30 @@ export class AgentManager {
     );
   }
 
-  /**
-   * The model client: your own OpenRouter key, or Kovan's managed endpoint (billed to you at
-   * provider cost × 1.05; the run and workspace go along so usage is filed under them).
-   */
-  private async client(run?: {
-    id: string;
-    root: string;
-    label: string;
-  }): Promise<{ client: OpenRouterClient; managed: boolean }> {
-    const managed = (await this.host.managed?.()) ?? null;
-    if (managed)
-      return {
-        managed: true,
-        client: new OpenRouterClient({
-          apiKey: managed.token,
-          baseUrl: managed.baseUrl,
-          appName: 'Kovan',
-          headers: run
-            ? {
-                'X-Kovan-Run': run.id,
-                'X-Kovan-Workspace': (await this.host.workspaceOf?.(run.root)) ?? '',
-                'X-Kovan-Run-Label': encodeURIComponent(run.label.slice(0, 120)),
-              }
-            : {},
-        }),
-      };
+  /** The model client for Kovan's own agent, using the person's OpenRouter key. */
+  private async client(): Promise<OpenRouterClient> {
     const apiKey = await this.keys.openRouterKey();
-    if (!apiKey) {
-      const whyNot = await this.host.managedWhyNot?.();
-      throw new Error(
-        whyNot
-          ? `${whyNot} Or add your own OpenRouter key in Settings → Model keys & spend.`
-          : 'Add an OpenRouter key in Settings → Model keys & spend, or sign in to pay through Kovan billing.',
-      );
-    }
-    return {
-      managed: false,
-      client: new OpenRouterClient({
-        apiKey,
-        appName: 'Kovan',
-        appUrl: 'https://kovan.alperkayan.dev',
-      }),
-    };
+    if (!apiKey) throw new Error('Add an OpenRouter key in Settings → Model keys & spend.');
+    return new OpenRouterClient({
+      apiKey,
+      appName: 'Kovan',
+      appUrl: 'https://kovan.alperkayan.dev',
+    });
   }
 
   /**
    * A commit message for the changes in `root` (staged ones, or all when nothing is staged),
-   * written by a small model in the repository's own style. Paid like any agent call: your
-   * OpenRouter key, or managed usage.
+   * written by a small model in the repository's own style. Uses your OpenRouter key like any
+   * agent call.
    */
   async commitMessage(root: string): Promise<{ message: string; cost: number | null }> {
     const context = await commitContext(root);
     if (!context) throw new Error('There are no changes to describe.');
     const id = `commit-${randomUUID()}`;
-    const made = await this.client({ id, root, label: 'Commit message' });
+    const client = await this.client();
     let text = '';
     let usage: Usage | null = null;
-    for await (const event of made.client.stream(
+    for await (const event of client.stream(
       {
         model: COMMIT_MODEL,
         effort: 'none',
@@ -401,8 +358,7 @@ export class AgentManager {
     }
     const message = cleanMessage(text);
     if (!message) throw new Error("The model didn't write a message; try again.");
-    // Managed usage is filed by the server; your own key's call goes on your usage like others.
-    if (usage && !made.managed)
+    if (usage)
       this.host.reportUsage(root, id, [
         {
           model: COMMIT_MODEL,
@@ -434,9 +390,9 @@ export class AgentManager {
     if (!refresh && this.catalog && Date.now() - this.catalog.fetchedAt < CATALOG_MAX_AGE_MS)
       return this.catalog.models;
     try {
-      const models = (
-        await (await this.client()).client.listModels(AbortSignal.timeout(20_000))
-      ).filter((m) => m.tools);
+      const models = (await (await this.client()).listModels(AbortSignal.timeout(20_000))).filter(
+        (m) => m.tools,
+      );
       this.catalog = { fetchedAt: Date.now(), models };
       await writeJson(file, this.catalog);
     } catch (error) {
@@ -732,7 +688,7 @@ export class AgentManager {
         };
       }),
     );
-    const canClassify = Boolean((await this.keys.openRouterKey()) ?? (await this.host.managed?.()));
+    const canClassify = Boolean(await this.keys.openRouterKey());
     const messages: ChatMessage[] = [
       ...s.events.flatMap((e): ChatMessage[] =>
         e.type === 'user' ? [{ role: 'user', content: e.text }] : [],
@@ -742,12 +698,11 @@ export class AgentManager {
     let classification = classifyByRules(messages);
     // The small model is asked only when the rules can't tell and someone can pay for the call.
     if (!asked && rulesUnsure(cleaned, classification) && canClassify) {
-      const made = await this.client({ id: s.id, root: s.root, label: 'Auto' }).catch(() => null);
-      const byModel = made ? await classifyByModel(made.client, CLASSIFIER_MODEL, messages) : null;
+      const client = await this.client().catch(() => null);
+      const byModel = client ? await classifyByModel(client, CLASSIFIER_MODEL, messages) : null;
       if (byModel) {
         classification = byModel.classification;
-        // Shown in the turn's receipt either way: with Kovan billing it is billed too, so the
-        // receipt adds up to the invoice.
+        // Shown in the turn's receipt so the cost of routing is visible.
         if (byModel.usage)
           live.routingUsage = {
             type: 'usage',
@@ -903,13 +858,11 @@ export class AgentManager {
     attachments: Attachment[],
   ): Promise<() => void> {
     const s = live.stored;
-    const { streamer, price, managed } = await this.streamerFor(s.model, live, {
+    const { streamer, price } = await this.streamerFor(s.model, live, {
       id: s.id,
       root,
       label: s.title === 'New chat' ? text.split('\n')[0]!.slice(0, 120) : s.title,
     });
-    live.managed = managed;
-
     if (!live.agent) {
       live.agent = new Agent(
         {
@@ -972,13 +925,10 @@ export class AgentManager {
   ): Promise<{
     streamer: ModelStreamer;
     price: (modelId: string, usage: Parameters<typeof estimateCost>[1]) => number | null;
-    /** Billed through Kovan's managed usage (the server files it, not this app). */
-    managed: boolean;
   }> {
     const catalog = await this.models().catch(() => [] as ModelInfo[]);
     const custom = await this.custom.resolve(model);
     let streamer: ModelStreamer;
-    let managed = false;
     if (custom) {
       // A custom provider gets its own client and the server's own model id.
       streamer = {
@@ -986,20 +936,17 @@ export class AgentManager {
           custom.client.stream({ ...request, model: custom.model }, signal),
       };
     } else {
-      const made = await this.client(run);
-      const client = made.client;
-      managed = made.managed;
+      const client = await this.client();
       streamer = client;
       // JevRouter stands in for the model when it's chosen; it streams through the same client.
       if (model === JEV_MODEL_ID) {
         const pool = catalog.filter((m) => !parseCustomModelId(m.id));
         if (pool.length === 0)
           throw new Error(
-            "Automatic model choice (JevRouter) needs the list of models, and it couldn't be loaded. Check your connection, and that Kovan billing or your OpenRouter key is set up.",
+            "Automatic model choice (JevRouter) needs the list of models, and it couldn't be loaded. Check your connection, and that your OpenRouter key is set up.",
           );
-        // A router keeps its client; a new one comes when the billing source changes, or the
-        // folder became (part of) a shared workspace since, so usage is filed under it.
-        const key = `${managed}:${(run && (await this.host.workspaceOf?.(run.root))) ?? ''}`;
+        // A router keeps its client for the folder's shared-workspace identity.
+        const key = (run && (await this.host.workspaceOf?.(run.root))) ?? '';
         const router =
           live?.router && live.routerKey === key
             ? live.router
@@ -1015,7 +962,7 @@ export class AgentManager {
       const info = catalog.find((m) => m.id === modelId);
       return info ? estimateCost(info, usage) : null;
     };
-    return { streamer, price, managed };
+    return { streamer, price };
   }
 
   /**
@@ -1024,7 +971,7 @@ export class AgentManager {
    */
   async runDetached(run: DetachedRun): Promise<Extract<AgentEvent, { type: 'turn_end' }>> {
     const runId = `run-${randomUUID()}`;
-    const { streamer, price, managed } = await this.streamerFor(run.model, null, {
+    const { streamer, price } = await this.streamerFor(run.model, null, {
       id: runId,
       root: run.root,
       label:
@@ -1066,12 +1013,7 @@ export class AgentManager {
     run.onAgent?.(agent);
     await agent.send(run.task);
     const receipt = foldEvents(events).findLast((i) => i.kind === 'end');
-    if (
-      receipt?.kind === 'end' &&
-      receipt.receipt.length &&
-      !parseCustomModelId(run.model) &&
-      !managed
-    )
+    if (receipt?.kind === 'end' && receipt.receipt.length && !parseCustomModelId(run.model))
       this.host.reportUsage(run.root, runId, receipt.receipt);
     return (
       end ?? {
@@ -1172,9 +1114,9 @@ export class AgentManager {
           break;
         case 'codex':
           // Codex's app server takes teammates' messages mid-turn; older Codex runs `exec`.
-          live.external = new ((await codexHasAppServer(binary, common.pathEnv))
-            ? CodexAppServerRunner
-            : CodexRunner)({
+          live.external = new (
+            (await codexHasAppServer(binary, common.pathEnv)) ? CodexAppServerRunner : CodexRunner
+          )({
             ...common,
             mcpServer: this.host.mcpServer(s.id, root),
             threadId: s.codexThreadId ?? null,
@@ -1325,14 +1267,11 @@ export class AgentManager {
       s.cost += event.cost;
       const turnStart = s.events.findLastIndex((e) => e.type === 'turn_start');
       const receipt = foldEvents(s.events.slice(turnStart)).findLast((i) => i.kind === 'end');
-      // Claude Code, Codex and custom providers bill the person's own account; only OpenRouter
+      // Claude Code, Codex and custom providers use the person's own account; only OpenRouter
       // calls through Kovan's agent are filed as usage.
-      // Managed usage is filed by the server itself.
-      const ownBilling =
-        (s.harness ?? 'kovan') !== 'kovan' ||
-        parseCustomModelId(s.model) !== null ||
-        live.managed === true;
-      if (receipt?.kind === 'end' && receipt.receipt.length && !ownBilling)
+      const ownModelAccount =
+        (s.harness ?? 'kovan') !== 'kovan' || parseCustomModelId(s.model) !== null;
+      if (receipt?.kind === 'end' && receipt.receipt.length && !ownModelAccount)
         this.host.reportUsage(s.root, s.id, receipt.receipt);
       const what =
         event.reason === 'error'
@@ -1486,13 +1425,7 @@ export class AgentManager {
             why: mt('The provider "{name}" isn\'t set up any more.', { name: custom.provider }),
             fix: 'provider',
           };
-    if ((await this.keys.openRouterKey()) || (await this.host.managed?.())) return null;
-    const managed = await this.host.managedWhyNot?.();
-    if (managed && !/doesn't (offer|sell)/.test(managed))
-      return {
-        why: mt("Kovan's agent needs a model to call. {why}", { why: managed }),
-        fix: 'billing',
-      };
+    if (await this.keys.openRouterKey()) return null;
     return {
       why: mt(
         "Kovan's agent needs a model to call: add your OpenRouter key, or a provider of your own.",
@@ -1532,10 +1465,7 @@ export class AgentManager {
         fix: 'order',
       };
     // The quickest way to a working agent first: a model for Kovan's own, then an account.
-    const best =
-      reasons.find((r) => r.fix === 'billing') ??
-      reasons.find((r) => r.fix === 'provider') ??
-      reasons[0]!;
+    const best = reasons.find((r) => r.fix === 'provider') ?? reasons[0]!;
     return {
       ready: false,
       why: mt('Nothing in your order can start yet. {why}', { why: best.why }),
@@ -1545,7 +1475,7 @@ export class AgentManager {
 
   /**
    * Who pays for a step's turns: a subscription account (Claude Code, Codex), a gateway of your
-   * own, Kovan managed usage or your OpenRouter key. `label` says it to the person.
+   * own or your OpenRouter key. `label` says it to the person.
    */
   private async payerOf(option: AgentOption): Promise<{ id: string; label: string }> {
     if (option.harness !== 'kovan')
@@ -1561,9 +1491,7 @@ export class AgentManager {
         label: `your ${name ?? custom.provider} account`,
       };
     }
-    return (await this.host.managed?.())
-      ? { id: 'managed', label: 'Kovan billing (what the model costs × 1.05)' }
-      : { id: 'openrouter', label: 'your OpenRouter key' };
+    return { id: 'openrouter', label: 'your OpenRouter key' };
   }
 
   /** Whether a step of the order can take a turn now: installed (or keyed), not out of usage. */
@@ -1577,7 +1505,7 @@ export class AgentManager {
     }
     const custom = parseCustomModelId(option.model);
     if (custom) return (await this.custom.list()).some((p) => p.id === custom.provider);
-    return Boolean((await this.keys.openRouterKey()) ?? (await this.host.managed?.()));
+    return Boolean(await this.keys.openRouterKey());
   }
 
   /**

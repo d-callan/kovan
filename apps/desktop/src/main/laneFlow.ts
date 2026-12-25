@@ -167,12 +167,13 @@ export class LaneFlow {
   private async ensureLane(session: Session, ctx: WindowContext, root: string) {
     const s = await this.deps.settings();
     const me = this.me()!;
-    const harness = s.agentHarness;
+    const agent = s.agentOrder[0];
+    if (!agent) throw new Error('Configure a runnable agent before joining a session.');
     if (!session.participants.some((p) => p.userId === me.id && p.mode === 'join'))
       await this.deps.brain.request('POST', `/api/sessions/${session.id}/join`, {
         mode: 'join',
-        harness,
-        model: harness === 'kovan' ? s.agentModel : 'default',
+        harness: agent.harness,
+        model: agent.model,
       });
     const link: SessionLink = {
       id: session.id,
@@ -184,9 +185,11 @@ export class LaneFlow {
       (await ctx.agents!.create(
         root,
         {
-          harness,
-          model: harness === 'kovan' ? s.agentModel : 'default',
-          effort: harness === 'kovan' ? s.agentEffort : null,
+          harness: agent.harness,
+          auto: true,
+          model: agent.model,
+          ...(agent.account ? { account: agent.account } : {}),
+          effort: agent.harness === 'kovan' ? s.agentEffort : null,
           mode: 'request',
         },
         link,

@@ -288,8 +288,9 @@ export class SwarmService {
   }
 
   /**
-   * Puts an AI teammate in a session with its own lane, run by the caller's machine (on their
-   * key). Anyone may steer or prompt it; only that machine streams its lane.
+   * Puts an AI teammate in a session with its own lane, ready for work on the caller's machine
+   * (on their key). Adding it starts no turn; anyone may steer or prompt it, and only that
+   * machine streams its lane.
    */
   async addToSession(sessionId: string, userId: string, agentId: string): Promise<void> {
     const session = await this.sessions.row(sessionId);
@@ -326,7 +327,7 @@ export class SwarmService {
       userId,
       'agent_added',
       `${await this.sessions.nameOf(userId)} added ${agent.name} (AI) to the session`,
-      `runs on ${await this.sessions.nameOf(userId)}'s machine and key`,
+      `ready on ${await this.sessions.nameOf(userId)}'s machine and key; no work started`,
     );
     await this.sessions.announce(sessionId);
   }

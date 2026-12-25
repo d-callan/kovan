@@ -25,35 +25,6 @@ function clipEvent<T>(value: T): T {
   return value;
 }
 
-/** What of the billing state says whether Kovan billing can pay for this person's models. */
-interface BillingReadiness {
-  available: boolean;
-  ready: boolean;
-  reason: string | null;
-  teams?: { ready: boolean; reason: string | null }[];
-}
-
-/**
- * Ready when the person pays for themselves, or a team of theirs pays in its workspaces (the
- * server still decides per call, by the workspace the run is in).
- */
-function managedOf(b: BillingReadiness): ManagedStatus {
-  const team = (b.teams ?? []).find((t) => t.ready);
-  const ready = b.available && (b.ready || Boolean(team));
-  return {
-    available: b.available,
-    ready,
-    reason: ready ? null : (b.teams?.[0]?.reason ?? b.reason),
-  };
-}
-
-/** Managed usage for this person: offered by the server, ready to bill, and if not, why. */
-export interface ManagedStatus {
-  available: boolean;
-  ready: boolean;
-  reason: string | null;
-}
-
 export class BrainError extends Error {
   constructor(
     message: string,
@@ -117,39 +88,6 @@ export class BrainClient {
     this.locale = locale;
   }
 
-  /**
-   * Kovan's managed model endpoint and the token that bills this person, when signed in. Only
-   * this app's own model client uses it; it is never handed to agents or tools.
-   */
-  managedEndpoint(): { baseUrl: string; token: string } | null {
-    if (!this.token) return null;
-    return { baseUrl: `${this.serverUrl.replace(/\/$/, '')}/api/inference/v1`, token: this.token };
-  }
-
-  /** Whether managed usage can bill this person now (the server offers it and it is set up). */
-  private managed: { at: number; status: ManagedStatus } | null = null;
-
-  async managedStatus(): Promise<ManagedStatus> {
-    if (!this.token) return { available: false, ready: false, reason: null };
-    const now = Date.now();
-    if (this.managed && now - this.managed.at < 15_000) return this.managed.status;
-    try {
-      const { billing } = await this.request<{ billing: BillingReadiness }>('GET', '/api/billing');
-      this.managed = { at: now, status: managedOf(billing) };
-    } catch {
-      // Unknown (offline, say): keep the last answer and ask again soon.
-      this.managed = {
-        at: now - 10_000,
-        status: this.managed?.status ?? { available: false, ready: false, reason: null },
-      };
-    }
-    return this.managed.status;
-  }
-
-  async managedReady(): Promise<boolean> {
-    return (await this.managedStatus()).ready;
-  }
-
   private get tokenFile() {
     return join(this.dataDir, 'session.bin');
   }
@@ -207,7 +145,6 @@ export class BrainClient {
 
   private async saveToken(token: string | null): Promise<void> {
     this.token = token;
-    this.managed = null;
     if (!token) {
       await rm(this.tokenFile, { force: true });
       await rm(this.devTokenFile, { force: true });
@@ -263,8 +200,6 @@ export class BrainClient {
         'offline',
       );
     }
-    // A change to billing (allowance, card, consent) changes whether managed usage is ready.
-    if (method !== 'GET' && path.startsWith('/api/billing')) this.managed = null;
     if (response.status === 204) return undefined as T;
     const data = (await response.json().catch(() => ({}))) as {
       error?: { code: string; message: string };
@@ -276,11 +211,6 @@ export class BrainClient {
         response.status,
         data.error?.code ?? 'error',
       );
-    }
-    // Anyone reading the billing state (Settings, say) refreshes what the agent knows of it.
-    if (method === 'GET' && path === '/api/billing') {
-      const billing = (data as { billing?: BillingReadiness }).billing;
-      if (billing) this.managed = { at: Date.now(), status: managedOf(billing) };
     }
     return data as T;
   }

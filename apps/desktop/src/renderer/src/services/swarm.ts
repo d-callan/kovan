@@ -128,7 +128,8 @@ export async function createTeammates(workspaceId: string, roleIds: string[]): P
   ]);
   const names = TEAMMATE_NAMES.filter((n) => !taken.has(n.toLowerCase()));
   const owner = state.teamWorkspaces.find((w) => w.id === workspaceId)?.role === 'owner';
-  const chosen = state.settings.agentModel;
+  const chosen =
+    state.settings.agentOrder.find((step) => step.harness === 'kovan')?.model ?? JEV_MODEL_ID;
   // A model of a provider only this person has would fail for everyone else: JevRouter instead.
   const model = parseCustomModelId(chosen) ? JEV_MODEL_ID : chosen;
   const made: AiAgent[] = [];
@@ -201,7 +202,7 @@ export async function retireAiAgent(agent: AiAgent): Promise<void> {
   }
 }
 
-/** Puts an AI teammate in the session with its own lane, run on this machine. */
+/** Adds an AI participant to a session. Work starts only when someone mentions or delegates to it. */
 export async function addAiToSession(session: Session, agentId: string): Promise<void> {
   try {
     const { session: updated } = await request<{ session: Session }>(

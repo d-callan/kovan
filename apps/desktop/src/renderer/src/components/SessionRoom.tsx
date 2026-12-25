@@ -1,11 +1,4 @@
-import {
-  can,
-  mayActOnLane,
-  swarmBadge,
-  type LaneEvent,
-  type Participant,
-  type Session,
-} from '@kovan/shared';
+import { can, mayActOnLane, type LaneEvent, type Participant, type Session } from '@kovan/shared';
 import { t } from '../i18n';
 import {
   ArrowLeft,
@@ -30,15 +23,16 @@ import {
   Users,
   Workflow,
   Bot,
-  Hexagon,
 } from 'lucide-react';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   foldEvents,
   HARNESS_NAMES,
   JEV_MODEL_ID,
+  type AgentOption,
   type ConversationEvent,
   type Harness,
+  optionLabel,
 } from '../../../shared/agent';
 import { answerApproval } from '../services/agent';
 import {
@@ -60,32 +54,13 @@ import { SessionComments, TranscriptThread } from './Comments';
 import { handOff, lockPath, steer, takeOverLane, unlockPath } from '../services/flow';
 import { discardSubagent, retrySubagent, startSubagent, subagentPath } from '../services/sync';
 import { openWorkspace } from '../services/workspace';
-import { suggestTeam } from '@kovan/jevrouter';
 import { ReplayView } from './ReplayView';
 import { SwarmRoom } from './SwarmRoom';
 import { SessionFiles } from '../fileOpener';
 import { TaskGraph } from './TaskGraph';
 import { loadMachines, workspaceMode } from '../services/team';
-import { machineOptions, machineWorker } from '../machineChoice';
-import {
-  laneRoute,
-  taskCostAt,
-  type AgentSpendStats,
-  type Machine,
-  type Subagent,
-  type Swarm,
-} from '@kovan/shared';
-import {
-  addAiToSession,
-  controlAgent,
-  launchSwarm,
-  createDefaultTeam,
-  loadAgentSpend,
-  loadCatalogPrices,
-  saveSwarm,
-  sendSwarmMessage,
-  setSwarmStatus,
-} from '../services/swarm';
+import { laneRoute, taskCostAt, type Subagent } from '@kovan/shared';
+import { addAiToSession } from '../services/swarm';
 import { PlanPanel } from './PlanPanel';
 import { Avatar } from './ui';
 
@@ -477,6 +452,56 @@ function DiffText({ diff }: { diff: string }) {
   );
 }
 
+const joinKey = (o: AgentOption) => `${o.harness}:${o.model}:${o.account ?? ''}`;
+
+function joinLabel(o: AgentOption, accounts: { id: string; name: string }[]): string {
+  return optionLabel(
+    o,
+    undefined,
+    o.account ? accounts.find((a) => a.id === o.account)?.name : undefined,
+  );
+}
+
+function JoinAgentPicker({
+  choices,
+  value,
+  onChange,
+}: {
+  choices: AgentOption[];
+  value: string;
+  onChange: (key: string) => void;
+}) {
+  const accounts = useStore((s) => s.agentAccounts);
+  return (
+    <select
+      className="select"
+      title="Agent for your lane"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+    >
+      {choices.map((o) => (
+        <option key={joinKey(o)} value={joinKey(o)}>
+          {joinLabel(o, accounts)}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function ConfigureAgentsButton() {
+  return (
+    <button
+      className="btn btn-primary btn-sm"
+      onClick={() => {
+        setState({ settingsSection: 'agents' });
+        showView('settings');
+      }}
+    >
+      Configure an agent first
+    </button>
+  );
+}
+
 function SessionTab({ session }: { session: Session }) {
   const room = useStore((s) => s.room);
   const user = useStore((s) => s.user);
@@ -492,17 +517,19 @@ function SessionTab({ session }: { session: Session }) {
   const live = session.status === 'active';
   const online = new Set(presence.map((p) => p.userId));
   const blocker = room?.blocker ?? null;
+  const joinChoices = useStore((s) => s.settings.agentOrder);
+  const [joinKeyChoice, setJoinKeyChoice] = useState('');
+  const joinChoice =
+    joinChoices.find((o) => joinKey(o) === joinKeyChoice) ?? joinChoices[0] ?? null;
   const fixLabel =
     blocker?.fix === 'branch'
       ? `Switch to ${blocker.branch}`
       : blocker?.fix === 'setup'
         ? 'Set up the workspace'
         : blocker?.fix === 'provider'
-          ? blocker.section === 'billing'
-            ? 'Set up billing'
-            : blocker.section === 'agents'
-              ? 'Open Agents'
-              : 'Add a key'
+          ? blocker.section === 'agents'
+            ? 'Open Agents'
+            : 'Add a key'
           : blocker?.fix === 'watch' && !me
             ? 'Watch instead'
             : null;
@@ -557,7 +584,10 @@ function SessionTab({ session }: { session: Session }) {
           <div>
             <div>{blocker.reason}</div>
             {fixLabel && (
-              <button className="btn btn-sm" onClick={() => void fixBlocker(session)}>
+              <button
+                className="btn btn-sm"
+                onClick={() => joinChoice && void fixBlocker(session, joinChoice)}
+              >
                 {fixLabel}
               </button>
             )}
@@ -567,15 +597,25 @@ function SessionTab({ session }: { session: Session }) {
 
       {live && (
         <div className="rail-actions">
-          {me?.mode !== 'join' && (
-            <button
-              className="btn btn-primary btn-sm"
-              disabled={room?.joining}
-              onClick={() => void joinSession(session)}
-            >
-              <LogIn size={13} /> {room?.joining ? 'Checking…' : 'Join with your agent'}
-            </button>
-          )}
+          {me?.mode !== 'join' &&
+            (joinChoice ? (
+              <>
+                <JoinAgentPicker
+                  choices={joinChoices}
+                  value={joinKey(joinChoice)}
+                  onChange={setJoinKeyChoice}
+                />
+                <button
+                  className="btn btn-primary btn-sm"
+                  disabled={room?.joining}
+                  onClick={() => void joinSession(session, joinChoice)}
+                >
+                  <LogIn size={13} /> {room?.joining ? 'Checking…' : 'Join with your agent'}
+                </button>
+              </>
+            ) : (
+              <ConfigureAgentsButton />
+            ))}
           {!me && (
             <button className="btn btn-sm" onClick={() => void watchSession(session)}>
               <Eye size={13} /> Watch
@@ -1035,517 +1075,7 @@ function SubagentsPanel({ session }: { session: Session }) {
 }
 
 const NO_AGENTS: never[] = [];
-const usd = (n: number) => `$${n.toFixed(n < 1 ? 4 : 2)}`;
-
-/** Setting up a swarm: the goal, who leads, who works, the budget. Saved before anything runs. */
-function SwarmSetup({ session, swarm }: { session: Session; swarm: Swarm | null }) {
-  const agents = useStore((s) => s.aiAgents[session.workspaceId]) ?? NO_AGENTS;
-  const reusable = swarm && (swarm.status === 'draft' || swarm.status === 'paused') ? swarm : null;
-  const [goal, setGoal] = useState(reusable?.goal ?? '');
-  const [picked, setPicked] = useState<string[]>(reusable?.agents.map((a) => a.agentId) ?? []);
-  const [lead, setLead] = useState<string | null>(reusable?.leadAgentId ?? null);
-  const [budget, setBudget] = useState(reusable?.budget?.toString() ?? '1.00');
-  const [unlimited, setUnlimited] = useState(reusable ? reusable.budget === null : false);
-  const [parallel, setParallel] = useState(reusable?.maxParallel ?? 2);
-  const [mode, setMode] = useState<Swarm['mode']>(reusable?.mode ?? 'allow');
-  const [busy, setBusy] = useState(false);
-  const [creating, setCreating] = useState(false);
-  const [why, setWhy] = useState<string | null>(null);
-  const [taskBudget, setTaskBudget] = useState(reusable?.taskBudget?.toString() ?? '');
-  const [review, setReview] = useState(reusable?.review ?? true);
-  const [spend, setSpend] = useState<AgentSpendStats | null>(null);
-  useEffect(() => {
-    void loadAgentSpend(session.workspaceId).then(setSpend);
-  }, [session.workspaceId]);
-  const models = useStore((st) => st.models);
-  const [catalog, setCatalog] = useState<Record<string, { input: number; output: number }>>({});
-  useEffect(() => {
-    void loadCatalogPrices().then(setCatalog);
-  }, []);
-  const workspace = useStore((st) => st.teamWorkspaces.find((w) => w.id === session.workspaceId));
-  const solo = workspaceMode(workspace) === 'solo';
-  // Where it runs: here, or on one of the workspace's machines (agentd).
-  const [machines, setMachines] = useState<Machine[]>([]);
-  const [on, setOn] = useState<string>(session.machine?.id ?? 'here');
-  // A machine runs on a Claude Code or Codex subscription: nothing is billed per use, so no spending limit.
-  useEffect(() => {
-    if (!reusable && on !== 'here') setUnlimited(true);
-  }, [on, reusable]);
-  useEffect(() => {
-    void loadMachines(`/api/workspaces/${session.workspaceId}`)
-      .then(setMachines)
-      .catch(() => setMachines([]));
-  }, [session.workspaceId]);
-  const places = machineOptions(machines, workspace?.repoUrl ?? null);
-  const place = places.find((p) => p.value === on);
-  const elsewhere = on !== 'here';
-  if (agents.length === 0)
-    return (
-      <div className="swarm-no-team">
-        <p className="muted small">
-          {t(
-            'A swarm puts several AI teammates on one goal: a lead splits it, the others work in parallel. Kovan can set up a lead and two builders for you, or you can add your own on the People page.',
-          )}
-        </p>
-        <div className="swarm-no-team-actions">
-          <button
-            className="btn btn-primary btn-sm"
-            disabled={creating}
-            onClick={() => {
-              setCreating(true);
-              void createDefaultTeam(session.workspaceId).then((made) => {
-                setCreating(false);
-                if (made[0]) {
-                  setPicked(made.map((a) => a.id));
-                  setLead(made[0].id);
-                }
-              });
-            }}
-          >
-            {creating ? t('Setting up…') : t('Set up a team for me')}
-          </button>
-          <button className="link-btn" onClick={() => showView('people')}>
-            {t('Open People')}
-          </button>
-        </div>
-      </div>
-    );
-  const chosen = picked.length ? picked : [];
-  const leadId = lead && chosen.includes(lead) ? lead : (chosen[0] ?? null);
-  const amount = Number(budget);
-  const perTask = taskBudget.trim() ? Number(taskBudget) : null;
-  // Without history here, the workers' models' prices say what a task should cost.
-  const workers = chosen.filter((id) => id !== leadId);
-  const priced = (workers.length ? workers : chosen).map((id) => {
-    const model = agents.find((a) => a.id === id)?.model ?? '';
-    const prices = models.find((m) => m.id === model)?.pricing ?? catalog[model];
-    return { model, cost: prices ? taskCostAt(prices) : null };
-  });
-  const unpriced = [...new Set(priced.filter((p) => !p.cost).map((p) => p.model))];
-  const costs = priced.flatMap((p) => (p.cost ? [p.cost] : []));
-  const byPrice = costs.length
-    ? {
-        typical: costs.reduce((n, c) => n + c.typical, 0) / costs.length,
-        large: Math.max(...costs.map((c) => c.large)),
-      }
-    : null;
-  const valid =
-    goal.trim() &&
-    chosen.length > 0 &&
-    (unlimited || amount >= 0.01) &&
-    (perTask === null || perTask >= 0.01) &&
-    // A session on a machine stays there; the machine chosen must be able to take it.
-    (Boolean(session.machine) || !place?.unavailable);
-  // JevRouter's free rules size the goal; the teammates whose instructions fit it are picked.
-  const suggest = () => {
-    const s = suggestTeam(goal, agents, solo ? { maxWorkers: 2 } : {});
-    if (!s) return;
-    setPicked([s.leadId, ...s.workerIds]);
-    setLead(s.leadId);
-    setParallel(Math.min(4, s.maxParallel));
-    // A small goal doesn't need a team: saying so beats spending on one.
-    setWhy(
-      s.small
-        ? `${s.reason}. One agent is enough here: you can also just prompt your own agent in your lane.`
-        : `${s.reason}${solo ? ' · Solo workspace: at most two workers' : ''}`,
-    );
-  };
-  const save = async (andLaunch: boolean) => {
-    if (!valid) return;
-    setBusy(true);
-    const saved = await saveSwarm(session.id, {
-      goal: goal.trim(),
-      leadAgentId: leadId,
-      agentIds: chosen,
-      budget: unlimited ? null : amount,
-      taskBudget: perTask,
-      review,
-      maxParallel: parallel,
-      mode,
-    });
-    if (saved && andLaunch) await launchSwarm(session, saved, on);
-    setBusy(false);
-  };
-  return (
-    <div className="swarm-setup">
-      <textarea
-        className="input"
-        rows={3}
-        placeholder="The shared goal, e.g. Add total, product and mean helpers with tests"
-        value={goal}
-        onChange={(e) => setGoal(e.target.value)}
-      />
-      <div className="swarm-suggest">
-        <button
-          type="button"
-          className="btn btn-sm"
-          disabled={!goal.trim()}
-          title="Pick the lead, the teammates and how many work at once from the goal's size"
-          onClick={suggest}
-        >
-          Suggest a team
-        </button>
-        {why && <span className="muted small">{why}</span>}
-      </div>
-      <div className="swarm-agents">
-        {agents.map((a) => (
-          <label key={a.id} className="swarm-agent-pick">
-            <input
-              type="checkbox"
-              checked={chosen.includes(a.id)}
-              onChange={(e) =>
-                setPicked(e.target.checked ? [...chosen, a.id] : chosen.filter((x) => x !== a.id))
-              }
-            />
-            <span>
-              {a.name}
-              {a.role && <span className="role-chip">{t(a.role)}</span>}
-            </span>
-            {chosen.includes(a.id) && (
-              <button
-                type="button"
-                className={`lead-pick ${leadId === a.id ? 'on' : ''}`}
-                title="The lead splits the goal and reviews the results"
-                onClick={() => setLead(a.id)}
-              >
-                {leadId === a.id ? 'Lead' : 'Make lead'}
-              </button>
-            )}
-          </label>
-        ))}
-      </div>
-      <div className="swarm-row">
-        <label className="swarm-field">
-          Budget
-          <input
-            className="input mono"
-            type="number"
-            min={0.01}
-            step="any"
-            disabled={unlimited}
-            value={budget}
-            onChange={(e) => setBudget(e.target.value)}
-          />
-        </label>
-        <label className="swarm-check">
-          <input
-            type="checkbox"
-            checked={unlimited}
-            onChange={(e) => setUnlimited(e.target.checked)}
-          />
-          Unlimited
-        </label>
-        <label className="swarm-field" title="Most one task may spend; past it, the task stops">
-          Per task
-          <input
-            className="input mono"
-            type="number"
-            min={0.01}
-            step="any"
-            placeholder="none"
-            value={taskBudget}
-            onChange={(e) => setTaskBudget(e.target.value)}
-          />
-        </label>
-        <label className="swarm-field">
-          At once
-          <select
-            className="select"
-            value={parallel}
-            onChange={(e) => setParallel(Number(e.target.value))}
-          >
-            {[1, 2, 3, 4].map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="swarm-field">
-          Permissions
-          <select
-            className="select"
-            value={mode}
-            onChange={(e) => setMode(e.target.value as Swarm['mode'])}
-          >
-            <option value="allow">Allow edits</option>
-            <option value="full">Full</option>
-          </select>
-        </label>
-        {(machines.length > 0 || session.machine) && (
-          <label
-            className="swarm-field"
-            title="This computer, or a machine that runs agents for the workspace (agentd)"
-          >
-            Run on
-            {session.machine ? (
-              <select className="select" value="session" disabled>
-                <option value="session">{session.machine.name}</option>
-              </select>
-            ) : (
-              <select className="select" value={on} onChange={(e) => setOn(e.target.value)}>
-                {places.map((p) => (
-                  <option key={p.value} value={p.value} disabled={p.unavailable !== null}>
-                    {p.unavailable ? `${p.label} (${p.unavailable})` : p.label}
-                  </option>
-                ))}
-              </select>
-            )}
-          </label>
-        )}
-      </div>
-      <label
-        className="swarm-check"
-        title="Before a task's change joins, the lead (or another agent, if the lead wrote it) reads the diff against the task and its 'done means'. One more model call per task."
-      >
-        <input type="checkbox" checked={review} onChange={(e) => setReview(e.target.checked)} />
-        Review each task before it joins
-      </label>
-      {spend && (
-        <p className="muted small swarm-spend">
-          {spend.perTask
-            ? `A finished task here cost ~${usd(spend.perTask.average)} (up to ~${usd(spend.perTask.p90)}, ${spend.tasks} task${spend.tasks === 1 ? '' : 's'}).`
-            : byPrice
-              ? `No cost history here yet. At these models' prices a task costs ~${usd(byPrice.typical)}, a larger one ~${usd(byPrice.large)} (from tasks Kovan measured); the lead's planning and reviews add a few calls.${unpriced.length ? ` No price for ${unpriced.join(', ')}.` : ''}`
-              : chosen.length
-                ? `No cost history here yet, and no known price for ${unpriced.join(', ') || 'these models'}.`
-                : 'No cost history here yet: pick the team to see what a task should cost.'}{' '}
-          {spend.monthLimit !== null
-            ? `This month: ${usd(spend.monthSpent)} of the workspace's ${usd(spend.monthLimit)} limit.`
-            : `This month: ${usd(spend.monthSpent)}, no workspace limit.`}
-        </p>
-      )}
-      <div className="swarm-actions">
-        <span className="muted small">
-          {session.machine
-            ? `Runs on ${session.machine.name}, where this session runs, with ${machineWorker(machines.find((m) => m.id === session.machine!.id))}.`
-            : elsewhere
-              ? `${
-                  on === 'auto'
-                    ? 'Kovan picks the least busy machine that holds the repository.'
-                    : `Runs on ${machines.find((m) => m.id === on)?.name ?? 'that machine'} with ${machineWorker(machines.find((m) => m.id === on))}.`
-                } It starts from the session branch as pushed: push your local commits first.${
-                  mode === 'full' ? ' Nobody watches there, so Full runs as Allow edits.' : ''
-                }`
-              : 'Runs on this machine; its agents bill your provider key.'}
-        </span>
-        <span className="spacer" />
-        <button className="btn btn-sm" disabled={!valid || busy} onClick={() => void save(false)}>
-          Save
-        </button>
-        <button
-          className="btn btn-sm btn-primary"
-          disabled={!valid || busy || session.status !== 'active'}
-          onClick={() => void save(true)}
-        >
-          <Hexagon size={12} /> Launch
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/** The swarm's live chat: agents to each other, and people to agents. */
-function SwarmChat({ swarm }: { swarm: Swarm }) {
-  const messages = useStore((s) => s.swarms[swarm.sessionId]?.messages) ?? NO_AGENTS;
-  const [to, setTo] = useState<string>('');
-  const [text, setText] = useState('');
-  const { ref, onScroll } = useStick(messages.length);
-  return (
-    <div className="swarm-chat">
-      <button
-        className="swarm-chat-head"
-        title="Open the swarm's chat"
-        onClick={() => setState({ roomTab: 'swarm' })}
-      >
-        <Hexagon size={11} /> SWARM ·{' '}
-        {swarm.status === 'running' ? 'LIVE' : swarm.status.toUpperCase()}
-        <span className="spacer" />
-        <span className="swarm-chat-open">Open chat</span>
-      </button>
-      <div className="swarm-chat-body" ref={ref} onScroll={onScroll}>
-        {messages.length === 0 && (
-          <div className="muted small">Agents talk to each other here.</div>
-        )}
-        {messages.map((m) => (
-          <div key={m.id} className="swarm-msg">
-            <b>{m.fromName}</b>
-            <span className="muted"> → {m.toName ?? 'everyone'}</span> {m.text}
-          </div>
-        ))}
-      </div>
-      {swarm.status !== 'done' && swarm.status !== 'stopped' && (
-        <form
-          className="swarm-chat-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!text.trim()) return;
-            void sendSwarmMessage(swarm, to || null, text.trim()).then((ok) => ok && setText(''));
-          }}
-        >
-          <select className="select" value={to} onChange={(e) => setTo(e.target.value)}>
-            <option value="">Everyone</option>
-            {swarm.agents.map((a) => (
-              <option key={a.agentId} value={a.agentId}>
-                {a.name}
-              </option>
-            ))}
-          </select>
-          <input
-            className="input"
-            placeholder="Message the swarm…"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-          />
-        </form>
-      )}
-    </div>
-  );
-}
-
-function SwarmPanel({ session }: { session: Session }) {
-  const swarm = useStore((s) => s.swarms[session.id]?.swarm ?? null);
-  const me = useStore((s) => s.user?.id);
-  const role = useStore((s) => s.teamWorkspaces.find((w) => w.id === session.workspaceId)?.role);
-  const [fresh, setFresh] = useState(false);
-  // A new swarm exists now: show it, not the setup.
-  const swarmId = swarm?.id;
-  useEffect(() => setFresh(false), [swarmId]);
-  const canRun = Boolean(role && can(role, 'session.start'));
-  // "New swarm" shows the setup until a new one exists (then that one shows).
-  const setup = fresh && (swarm?.status === 'done' || swarm?.status === 'stopped');
-  if (!swarm || swarm.status === 'draft' || setup)
-    return canRun ? (
-      <SwarmSetup
-        key={setup ? 'new' : (swarm?.id ?? 'new')}
-        session={session}
-        swarm={setup ? null : swarm}
-      />
-    ) : (
-      <p className="muted small">No swarm in this session.</p>
-    );
-  const over = swarm.budget !== null ? Math.min(100, (swarm.spent / swarm.budget) * 100) : 0;
-  const running = swarm.status === 'running';
-  return (
-    <div className="swarm">
-      <div className="swarm-head">
-        <span className={`swarm-status ${swarmBadge(swarm).tone}`}>
-          {swarmBadge(swarm).label.toUpperCase()}
-        </span>
-        <span className="muted small">
-          {session.machine
-            ? `on ${session.machine.name}`
-            : swarm.launchedByName
-              ? `on ${swarm.launchedByName}'s machine`
-              : ''}
-        </span>
-      </div>
-      <div className="swarm-goal">{swarm.goal}</div>
-      <div
-        className="swarm-budget"
-        title="Spent of the budget; the swarm pauses itself when it is reached"
-      >
-        <span className="mono">
-          {usd(swarm.spent)} / {swarm.budget === null ? 'unlimited' : usd(swarm.budget)}
-        </span>
-        {swarm.budget !== null && (
-          <span className={`swarm-bar ${over >= 100 ? 'full' : ''}`}>
-            <span style={{ width: `${over}%` }} />
-          </span>
-        )}
-      </div>
-      {swarm.pausedReason && <div className="swarm-reason">{swarm.pausedReason}</div>}
-      <div className="swarm-agent-list">
-        {swarm.agents.map((a) => (
-          <div key={a.agentId} className="swarm-agent">
-            <span className="ai-avatar sm">
-              <Bot size={12} />
-            </span>
-            <div className="swarm-agent-text">
-              <div>
-                {a.name}
-                {a.role === 'lead' && <span className="ai-badge">LEAD</span>}
-                <span className={`swarm-agent-state ${a.status}`}> {a.status}</span>
-              </div>
-              {a.task && <div className="muted small swarm-task">{a.task}</div>}
-            </div>
-            <span className="mono small muted">{usd(a.spent)}</span>
-            {running && a.status === 'working' && (
-              <span className="swarm-agent-actions">
-                <select
-                  className="select"
-                  value=""
-                  title="Move its work to another agent"
-                  onChange={(e) =>
-                    e.target.value &&
-                    void controlAgent(swarm, 'reassign', a.agentId, e.target.value)
-                  }
-                >
-                  <option value="">Move…</option>
-                  {swarm.agents
-                    .filter((x) => x.agentId !== a.agentId)
-                    .map((x) => (
-                      <option key={x.agentId} value={x.agentId}>
-                        to {x.name}
-                      </option>
-                    ))}
-                </select>
-                <button
-                  className="icon-btn"
-                  title={`Stop ${a.name}`}
-                  onClick={() => void controlAgent(swarm, 'stop', a.agentId)}
-                >
-                  <Square size={11} />
-                </button>
-              </span>
-            )}
-          </div>
-        ))}
-      </div>
-      <div className="swarm-actions">
-        {running && (
-          <>
-            <button className="btn btn-sm" onClick={() => void setSwarmStatus(swarm, 'paused')}>
-              Pause
-            </button>
-            <button className="btn btn-sm" onClick={() => void setSwarmStatus(swarm, 'stopped')}>
-              Stop
-            </button>
-          </>
-        )}
-        {swarm.status === 'paused' && canRun && (
-          <>
-            {(!swarm.launchedBy || swarm.launchedBy === me || session.machine) && (
-              <button
-                className="btn btn-sm btn-primary"
-                onClick={() => void launchSwarm(session, swarm)}
-              >
-                Resume
-              </button>
-            )}
-            <button className="btn btn-sm" onClick={() => setFresh(false)}>
-              Settings below
-            </button>
-            <button className="btn btn-sm" onClick={() => void setSwarmStatus(swarm, 'stopped')}>
-              Stop
-            </button>
-          </>
-        )}
-        {(swarm.status === 'done' || swarm.status === 'stopped') &&
-          canRun &&
-          session.status === 'active' && (
-            <button className="btn btn-sm" onClick={() => setFresh(true)}>
-              New swarm
-            </button>
-          )}
-      </div>
-      {swarm.status === 'paused' && canRun && <SwarmSetup session={session} swarm={swarm} />}
-      <SwarmChat swarm={swarm} />
-    </div>
-  );
-}
-
-/** Puts one of the workspace's AI teammates in the session, run on this machine. */
+/** Adds an AI participant to the session roster; it does not start work until asked. */
 function AddAiTeammate({ session }: { session: Session }) {
   const agents = useStore((s) => s.aiAgents[session.workspaceId]) ?? NO_AGENTS;
   const free = agents.filter(
@@ -1560,13 +1090,14 @@ function AddAiTeammate({ session }: { session: Session }) {
         value=""
         onChange={(e) => e.target.value && void addAiToSession(session, e.target.value)}
       >
-        <option value="">Add an AI teammate…</option>
+        <option value="">Add an AI participant…</option>
         {free.map((a) => (
           <option key={a.id} value={a.id}>
             {a.name} · {a.model}
           </option>
         ))}
       </select>
+      <span className="small muted">Adding does not start work; mention or delegate a task.</span>
     </label>
   );
 }
@@ -1593,7 +1124,6 @@ function Rail({ session, width }: { session: Session; width: number }) {
   const comments = useStore((s) => s.comments[session.workspaceId]);
   const feed = useStore((s) => s.activity[session.id]);
   const subs = useStore((s) => s.subagents[session.id]);
-  const swarmInfo = useStore((s) => s.swarms[session.id]?.swarm ?? null);
   const me = useStore((s) => s.user?.id);
   const joined = session.participants.some((p) => p.userId === me && p.mode === 'join');
   const openComments = (comments ?? []).filter(
@@ -1642,13 +1172,6 @@ function Rail({ session, width }: { session: Session; width: number }) {
         <SessionComments session={session} />,
       )}
       {section(
-        'swarm',
-        <Hexagon size={13} />,
-        'Swarm',
-        swarmInfo ? swarmInfo.status : null,
-        <SwarmPanel session={session} />,
-      )}
-      {section(
         'plan',
         <ListChecks size={13} />,
         'Plan',
@@ -1679,6 +1202,25 @@ function Rail({ session, width }: { session: Session; width: number }) {
       )}
       {section('usage', <Gauge size={13} />, 'Usage', null, <UsagePanel session={session} />)}
     </aside>
+  );
+}
+
+function LaneJoinControl({ session, joining }: { session: Session; joining: boolean }) {
+  const choices = useStore((s) => s.settings.agentOrder);
+  const [key, setKey] = useState('');
+  const choice = choices.find((o) => joinKey(o) === key) ?? choices[0] ?? null;
+  if (!choice) return <ConfigureAgentsButton />;
+  return (
+    <>
+      <JoinAgentPicker choices={choices} value={joinKey(choice)} onChange={setKey} />
+      <button
+        className="btn btn-primary"
+        disabled={joining}
+        onClick={() => void joinSession(session, choice)}
+      >
+        <LogIn size={14} /> {joining ? 'Checking…' : 'Join with your agent'}
+      </button>
+    </>
   );
 }
 
@@ -1856,15 +1398,7 @@ export function SessionRoom() {
                   {session.status === 'active' &&
                     !session.participants.some(
                       (p) => p.userId === user?.id && p.mode === 'join',
-                    ) && (
-                      <button
-                        className="btn btn-primary"
-                        disabled={room.joining}
-                        onClick={() => void joinSession(session)}
-                      >
-                        <LogIn size={14} /> {room.joining ? 'Checking…' : 'Join with your agent'}
-                      </button>
-                    )}
+                    ) && <LaneJoinControl session={session} joining={room.joining} />}
                 </div>
               )}
             </div>

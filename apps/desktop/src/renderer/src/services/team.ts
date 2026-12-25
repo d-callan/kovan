@@ -55,7 +55,7 @@ export async function initTeam(): Promise<void> {
     serverUrl: status.serverUrl,
     connection: status.connection,
   });
-  // Signing in or out changes whether Kovan billing can pay for models: read it again.
+  // Signing in or out can change which provider account is available: read it again.
   const reloadProviders = () =>
     void api
       .invoke('providers:status')

@@ -127,9 +127,9 @@ export function ModelsPage() {
         </div>
       </div>
       {!loading && models.length === 0 && (
-        <div className="billing-alert">
+        <div className="notice-alert">
           No models to list yet: the catalog comes from your model provider. Add an OpenRouter key
-          (or your own provider) in Model keys, or set up Kovan billing, then refresh.{' '}
+          or configure a provider of your own in Model keys, then refresh.{' '}
           <button
             className="link-btn"
             onClick={() => setState({ settingsSection: 'providers', settingsQuery: '' })}

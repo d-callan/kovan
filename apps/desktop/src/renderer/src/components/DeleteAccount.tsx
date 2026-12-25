@@ -83,10 +83,6 @@ export function DeleteAccountDialog({ onClose }: { onClose: () => void }) {
                       machines: <strong>{plan.orgsDeleted.map((o) => o.name).join(', ')}</strong>.
                     </li>
                   )}
-                  <li>
-                    Your saved card, billing details and invoice history (download receipts you need
-                    first, from Billing &amp; usage).
-                  </li>
                 </ul>
               </div>
               {handedOver.length > 0 && (
@@ -101,9 +97,6 @@ export function DeleteAccountDialog({ onClose }: { onClose: () => void }) {
               )}
               <p className="setting-desc">
                 Repositories on GitHub and code on this computer aren&apos;t touched.
-                {plan.unbilled > 0
-                  ? ` Kovan billing usage not charged yet (${usd(plan.unbilled)}) is charged to your card as the account is deleted (under $0.50, it's waived).`
-                  : ''}
               </p>
               {plan.blocker ? (
                 <p className="setting-desc danger-text">{plan.blocker}</p>

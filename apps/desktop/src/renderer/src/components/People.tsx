@@ -22,6 +22,7 @@ import {
   type AiAgentInput,
 } from '../services/swarm';
 import { notify, setState, useStore } from '../store';
+import { loadModels } from '../services/agent';
 import { PageHeader } from './PageHeader';
 import { Avatar, EmptyState } from './ui';
 
@@ -30,8 +31,7 @@ const ROLE_HELP: Record<Role, string> = {
   commenter: 'Watches and comments, and can hold a file or task. Runs no agents.',
   editor:
     'Runs their own agents, changes code and pushes branches; spends the team’s AI budget if the team pays. Answers teammates’ agents only if the workspace allows it.',
-  owner:
-    'Everything an editor does, plus people, roles, settings and billing; answers for any agent.',
+  owner: 'Everything an editor does, plus people, roles and settings; answers for any agent.',
 };
 
 function InviteDialog({ defaultWorkspace }: { defaultWorkspace: string | null }) {
@@ -221,7 +221,12 @@ function AiTeammateDialog({
     [all],
   );
   const models = useStore((s) => s.models);
-  const defaultModel = useStore((s) => s.settings.agentModel);
+  const defaultModel = useStore(
+    (s) => s.settings.agentOrder.find((step) => step.harness === 'kovan')?.model ?? JEV_MODEL_ID,
+  );
+  useEffect(() => {
+    if (models.length === 0) void loadModels();
+  }, [models.length]);
   const [ws, setWs] = useState(editing?.workspaceId ?? workspaceId ?? workspaces[0]?.id ?? '');
   const [form, setForm] = useState<AiAgentInput>({
     name: editing?.name ?? '',
@@ -240,10 +245,12 @@ function AiTeammateDialog({
   const owner = all.find((w) => w.id === (editing?.workspaceId ?? ws))?.role === 'owner';
   const limit = limitText.trim() ? Number(limitText) : null;
   const limitOk = limit === null || limit >= 0.01;
+  const modelId = form.model.trim();
+  const modelKnown = modelId === JEV_MODEL_ID || models.some((m) => m.id === modelId);
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<AiAgentInput>) => setForm((f) => ({ ...f, ...patch }));
   const submit = async () => {
-    if (!form.name.trim() || !form.model.trim() || !ws || !limitOk) return;
+    if (!form.name.trim() || !modelId || !modelKnown || !ws || !limitOk) return;
     setBusy(true);
     // The limit is the owner's: others don't send it (the Brain would refuse the whole change).
     const rest = {
@@ -274,7 +281,7 @@ function AiTeammateDialog({
           <h2 className="modal-title">{editing ? `Edit ${editing.name}` : 'Add an AI teammate'}</h2>
           <p className="modal-desc">
             An AI teammate is a member of the workspace with its own name and lane. Give it work in
-            a session or put it in a swarm; it runs on the machine of whoever does, on their
+            a session; when someone delegates work to it, it runs on that person's machine and
             provider key.
           </p>
           <button type="button" className="icon-btn modal-close" title="Close" onClick={onClose}>
@@ -309,6 +316,7 @@ function AiTeammateDialog({
             <input
               className="input mono"
               list="ai-models"
+              placeholder="Pick a catalog model"
               value={form.model}
               onChange={(e) => set({ model: e.target.value })}
             />
@@ -319,6 +327,14 @@ function AiTeammateDialog({
                 </option>
               ))}
             </datalist>
+            {modelId && !modelKnown && (
+              <span className="small danger-text">
+                Pick a model from the catalog; arbitrary model names cannot run.
+              </span>
+            )}
+            {!modelId && (
+              <span className="small muted">JevRouter can choose, or pick a catalog model.</span>
+            )}
           </label>
           <label className="field-label">
             Permissions
@@ -347,8 +363,8 @@ function AiTeammateDialog({
               onChange={(e) => setLimitText(e.target.value)}
             />
             <span className="small muted">
-              USD a month for all its work: swarm tasks and tasks given to it directly. At the limit
-              it stops, and the workspace's limit applies too.
+              USD a month for work delegated to it. At the limit it stops, and the workspace's limit
+              applies too.
               {editing ? ` $${editing.monthSpent.toFixed(4)} this month.` : ''}
               {owner ? '' : ' Only owners change it.'}
             </span>
@@ -371,7 +387,7 @@ function AiTeammateDialog({
           <button
             type="submit"
             className="btn btn-primary"
-            disabled={busy || !form.name.trim() || !ws || !limitOk}
+            disabled={busy || !form.name.trim() || !modelKnown || !ws || !limitOk}
           >
             {busy ? 'Saving…' : editing ? 'Save' : 'Add AI teammate'}
           </button>
@@ -600,7 +616,8 @@ export function PeoplePage() {
               <div className="group-label">AI teammates</div>
               {ai.length === 0 && (
                 <div className="muted">
-                  No AI teammates yet. Add one to give it tasks in sessions or to run a swarm.
+                  No AI teammates yet. Add one so people can mention it or delegate session tasks to
+                  it.
                   {teamTarget && (
                     <>
                       {' '}

@@ -61,8 +61,8 @@ function NewMenu() {
           >
             <Hexagon size={14} />
             <span>
-              <b>A task for a lead</b>
-              <small>{hasFolder ? 'Write the goal; a team opens' : 'Open a folder first'}</small>
+              <b>A new task</b>
+              <small>{hasFolder ? 'Write the goal for your agent' : 'Open a folder first'}</small>
             </span>
           </button>
           <button

@@ -21,15 +21,11 @@ export const SettingsSchema = z.object({
   /** The person chose to use the app without an account for now. */
   signInSkipped: z.boolean().default(false),
   /** Defaults for new agent conversations. */
-  agentModel: z.string().default('anthropic/claude-sonnet-5'),
   agentEffort: z
     .enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
     .nullable()
     .default(null),
   agentMode: z.enum(['plan', 'request', 'allow', 'full']).default('request'),
-  agentHarness: z.enum(['kovan', 'claude-code', 'codex', 'antigravity', 'devin']).default('kovan'),
-  /** New conversations let JevRouter pick the agent (Claude Code, Codex or Kovan). */
-  agentAuto: z.boolean().default(true),
   /** When an agent's account runs out, continue the conversation with the next one. */
   agentFailover: z.boolean().default(true),
   /**
@@ -46,11 +42,7 @@ export const SettingsSchema = z.object({
       }),
     )
     .max(24)
-    .default([
-      { harness: 'claude-code', model: 'default' },
-      { harness: 'codex', model: 'default' },
-      { harness: 'kovan', model: 'kovan/jevrouter' },
-    ]),
+    .default([]),
   /** Ask before a switch moves the conversation from a subscription to pay-per-use models. */
   agentFailoverAskPaid: z.boolean().default(true),
   /** When an agent runs out, ask which ready agent the conversation goes on with (else the next one just does). */
@@ -59,11 +51,6 @@ export const SettingsSchema = z.object({
   swarmMachinesOff: z.array(z.string().max(80)).max(50).default([]),
   /** Repositories ("owner/name") where agents create GitHub issues without asking first. */
   issueNoAsk: z.array(z.string().max(200)).max(200).default([]),
-  /**
-   * Who Kovan's agent bills: "own" your OpenRouter key, "managed" Kovan's managed usage
-   * (provider cost × 1.05), "auto" your key when you have one, else managed usage.
-   */
-  modelBilling: z.enum(['auto', 'own', 'managed']).default('auto'),
   /** Skills turned off, by name: listed in Settings, not given to Kovan's agents. */
   skillsOff: z.array(z.string().max(64)).max(500).default([]),
   /** Kovan's agents also use the person's Claude Code skills (~/.claude/skills, read only). */

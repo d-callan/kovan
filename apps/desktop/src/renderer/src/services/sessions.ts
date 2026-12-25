@@ -9,7 +9,7 @@ import {
   type Workspace,
 } from '@kovan/shared';
 import type { HttpMethod } from '../../../shared/api';
-import { HARNESS_NAMES, type Harness } from '../../../shared/agent';
+import { HARNESS_NAMES, type AgentOption, type Harness } from '../../../shared/agent';
 import {
   activeTeamWorkspace,
   getState,
@@ -358,17 +358,30 @@ export async function openSessionCheckout(session: Session): Promise<boolean> {
 }
 
 /** When this person has a lane here and its checkout is open, show their own conversation. */
-async function attachLane(session: Session): Promise<void> {
+async function attachLane(session: Session, agent?: AgentOption): Promise<void> {
   const self = me();
   const mine = session.participants.find((p) => p.userId === self && p.mode === 'join');
   if (!mine) return;
   const root = await sessionCheckout(session);
   if (!root || getState().workspace?.root !== root) return;
-  const conversation = await api.invoke('session:lane', {
-    id: session.id,
-    workspaceId: session.workspaceId,
-    title: session.title,
-  });
+  const laneAgent =
+    agent ??
+    (mine.harness
+      ? {
+          harness: mine.harness as Harness,
+          model: mine.model ?? 'default',
+        }
+      : null);
+  if (!laneAgent) return;
+  const conversation = await api.invoke(
+    'session:lane',
+    {
+      id: session.id,
+      workspaceId: session.workspaceId,
+      title: session.title,
+    },
+    laneAgent,
+  );
   setState({ conversation });
   await attachSync(session);
 }
@@ -389,7 +402,7 @@ function localBlocker(session: Session): string | null {
 }
 
 /** Takes a lane: background checks first, then one clear reason if something is in the way. */
-export async function joinSession(session: Session): Promise<boolean> {
+export async function joinSession(session: Session, agent: AgentOption): Promise<boolean> {
   const local = localBlocker(session);
   if (local) {
     patchRoom({ blocker: { ok: false, reason: local, fix: null } });
@@ -404,29 +417,27 @@ export async function joinSession(session: Session): Promise<boolean> {
       showView('session');
       if (!opened) return false;
     }
-    const harness: Harness = getState().settings.agentHarness;
     const check = await api.invoke('session:precheck', {
       sessionId: session.id,
       workspaceId: session.workspaceId,
       branch: session.branch,
-      harness,
+      agent,
     });
     if (!check.ok) {
       patchRoom({ blocker: check });
       return false;
     }
-    const s = getState().settings;
     const { session: joined } = await request<{ session: Session }>(
       'POST',
       `/api/sessions/${session.id}/join`,
       {
         mode: 'join',
-        harness,
-        model: harness === 'kovan' ? s.agentModel : 'default',
+        harness: agent.harness,
+        model: agent.model,
       },
     );
     patchRoom({ session: joined });
-    await attachLane(joined);
+    await attachLane(joined, agent);
     return true;
   } catch (error) {
     reportError(error);
@@ -437,7 +448,7 @@ export async function joinSession(session: Session): Promise<boolean> {
 }
 
 /** Runs the fix a join blocker offers, then tries again. */
-export async function fixBlocker(session: Session): Promise<void> {
+export async function fixBlocker(session: Session, agent: AgentOption): Promise<void> {
   const blocker = getState().room?.blocker;
   if (!blocker) return;
   try {
@@ -463,7 +474,7 @@ export async function fixBlocker(session: Session): Promise<void> {
     reportError(error);
     return;
   }
-  await joinSession(session);
+  await joinSession(session, agent);
 }
 
 export async function watchSession(session: Session): Promise<void> {
@@ -535,6 +546,8 @@ export interface NewSessionInput {
   newBranch: string | null;
   /** Take the first lane with your own agent (the default). Off: you watch, others do the work. */
   join?: boolean;
+  /** The explicit host-scoped agent configuration the first lane uses. */
+  agent?: AgentOption;
 }
 
 /** Starts a session in a shared workspace and takes the first lane in it. */
@@ -561,7 +574,7 @@ export async function startSession(input: NewSessionInput): Promise<boolean> {
     );
     completeStep('first-session');
     await openSession(session.id);
-    if (input.join !== false) await joinSession(session);
+    if (input.join !== false && input.agent) await joinSession(session, input.agent);
     return true;
   } catch (error) {
     reportError(error);

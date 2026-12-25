@@ -37,7 +37,6 @@ export const TR: Readonly<Record<string, string>> = {
   'API keys': 'API anahtarları',
   'API routes': 'API yolları',
   Accept: 'Kabul et',
-  'Accept and set allowance': 'Kabul et ve aylık limiti belirle',
   'Access token': "Erişim token'ı",
   Account: 'Hesap',
   'Account connected': 'Hesap bağlandı',
@@ -169,9 +168,6 @@ export const TR: Readonly<Record<string, string>> = {
   'Be a machine that runs agents (agentd)': 'Ajan çalıştıran bir makine ol (agentd)',
   "Before a task's change joins, the lead (or another agent, if the lead wrote it) reads the diff against the task and its 'done means'. One more model call per task.":
     "Bir görevin değişikliği katılmadan önce lider (değişikliği lider yazdıysa başka bir ajan) diff'i göreve ve 'bitti sayılır' tanımına göre okur. Görev başına bir model çağrısı daha.",
-  Billing: 'Ödeme',
-  'Billing & usage': 'Ödeme ve kullanım',
-  'Billing email (receipts go here)': 'Fatura e-postası (makbuzlar buraya gelir)',
   Blocked: 'Engellendi',
   Body: 'Açıklama',
   'Both hold': 'İkisi de geçerli',
@@ -180,8 +176,6 @@ export const TR: Readonly<Record<string, string>> = {
   'Branch or tag (optional)': 'Dal veya etiket (isteğe bağlı)',
   Budget: 'Bütçe',
   'Budget per run': 'Çalıştırma başına bütçe',
-  'Built in · models through your OpenRouter key, a provider of your own, or Kovan billing':
-    'Yerleşik · modeller OpenRouter anahtarınızla, kendi sağlayıcınızla ya da Kovan ile ödemeyle',
   'By kind of work': 'İş türüne göre',
   'By member': 'Üyeye göre',
   'By model': 'Modele göre',
@@ -328,8 +322,6 @@ export const TR: Readonly<Record<string, string>> = {
   Error: 'Hata',
   'Every editor too': 'Tüm düzenleyiciler de',
   Everyone: 'Herkes',
-  'Everything an editor does, plus people, roles, settings and billing; answers for any agent.':
-    'Düzenleyicinin yaptığı her şey, ayrıca kişiler, roller, ayarlar ve ödeme; herhangi bir ajanın sorularını yanıtlayabilir.',
   'Explain how this repository is organized': 'Bu deponun nasıl düzenlendiğini açıkla',
   'Explain what is in this folder': 'Bu klasörde ne olduğunu açıkla',
   Explorer: 'Gezgin',
@@ -355,8 +347,6 @@ export const TR: Readonly<Record<string, string>> = {
   'Font size': 'Yazı boyutu',
   'For good, on every device. It can&apos;t be undone.':
     'Kalıcı olarak, her cihazda. Geri alınamaz.',
-  'For other systems that start and follow work here. A key acts as its own member, so it keeps working when people leave; it can never change members, settings or billing.':
-    'Burada iş başlatan ve izleyen diğer sistemler için. Anahtar kendi başına bir üye gibi davranır, bu yüzden kişiler ayrılsa da çalışmaya devam eder; üyeleri, ayarları ya da ödemeyi asla değiştiremez.',
   Forget: 'Unut',
   'Former participant': 'Eski katılımcı',
   'Forward one event': 'Bir olay ileri',
@@ -433,7 +423,6 @@ export const TR: Readonly<Record<string, string>> = {
   'Invite people by GitHub username or email and pick their role: viewer, commenter, editor or owner.':
     'Kişileri GitHub kullanıcı adı veya e-postayla davet edin ve rollerini seçin: izleyici, yorumcu, düzenleyici veya sahip.',
   'Inviting teammates': 'Ekip arkadaşlarını davet etme',
-  Invoices: 'Faturalar',
   'Issues and background work': "Issue'lar ve arka plan işleri",
   'It failed': 'Başarısız oldu',
   'It is shared with your team, so it needs an account.':
@@ -465,11 +454,6 @@ export const TR: Readonly<Record<string, string>> = {
     'OpenRouter gibi model sağlayıcıların ya da kendi sunucunuzun anahtarları ve harcamalarınız.',
   'Kill terminal': 'Terminali sonlandır',
   Knowledge: 'Bilgi',
-  'Kovan billing': 'Kovan ile ödeme',
-  'Kovan billing has no monthly limit now.': 'Kovan ile ödemenin artık aylık limiti yok.',
-  'Kovan billing is ready.': 'Kovan ile ödeme hazır.',
-  'Kovan billing: what the model costs × 1.05, charged to you daily.':
-    'Kovan ile ödeme: modelin maliyeti × 1.05, size günlük olarak yansıtılır.',
   "Kovan has an agent of its own, and can also run Claude Code and Codex if they're installed here. Below: which are ready, the accounts they use, and the order Auto tries them in. When an agent wants to do something you asked to approve, it asks in the chat.":
     "Kovan'ın kendi ajanı vardır; burada kuruluysa Claude Code ve Codex'i de çalıştırabilir. Aşağıda: hangilerinin hazır olduğu, kullandıkları hesaplar ve Auto'nun bunları deneme sırası. Bir ajan, onaylamak istediğiniz bir şeyi yapmak istediğinde sohbette sorar.",
   "Kovan keeps working while it downloads; you restart when it's ready.":
@@ -538,12 +522,10 @@ export const TR: Readonly<Record<string, string>> = {
   Modules: 'Modüller',
   'Monthly agent limit removed': 'Aylık ajan limiti kaldırıldı',
   'Monthly agent limit saved': 'Aylık ajan limiti kaydedildi',
-  'Monthly allowance': 'Aylık limit',
   'Monthly limit': 'Aylık limit',
   'Monthly limit for agent swarms': "Ajan Swarm'ları için aylık limit",
   'Monthly limit for the organization': 'Kuruluşun aylık limiti',
   'Monthly limit per member': 'Üye başına aylık limit',
-  'Monthly limit, card, invoices and usage.': 'Aylık limit, kart, faturalar ve kullanım.',
   More: 'Daha fazla',
   'Most one task may spend; past it, the task stops':
     'Bir görevin harcayabileceği en fazla tutar; aşılınca görev durur',
@@ -606,8 +588,6 @@ export const TR: Readonly<Record<string, string>> = {
     'Bir oturum çalışırken herkesin kaydedilmiş işi (kaydedilmemiş düzenlemeler dahil) birkaç saniyede bir ekibin Git uzak deposuna gizli referanslarla gider ve ekip arkadaşlarının işi gelir; her ajanın turu orada da bir kontrol noktası bırakır. Kapalıyken: biri push edene kadar hiçbir şey dışarı çıkmaz. Çalışma alanındaki herkes için tek anahtar.',
   "Who may approve a teammate's agent's commands and give it work (which runs, and is paid for, on that teammate's account). Its own person always may.":
     'Bir ekip arkadaşının ajanının komutlarını kimlerin onaylayıp ona iş verebileceği (iş, o ekip arkadaşının hesabında çalışır ve onun hesabından ödenir). Ajanın kendi sahibi her zaman yapabilir.',
-  "What the swarms in this workspace may spend each month, all sessions together; at it, swarms pause. It is separate from each person's own monthly allowance (Billing & usage).":
-    "Bu çalışma alanındaki Swarm'ların her ay harcayabileceği tutar, tüm oturumlar birlikte; buna ulaşınca Swarm'lar durur. Herkesin kendi aylık payından (Ödeme ve kullanım) ayrıdır.",
   'Keys and webhooks that reach only {name}. For all your workspaces at once, use':
     'Yalnızca {name} çalışma alanına ulaşan anahtarlar ve webhook’lar. Tüm çalışma alanlarınız için birden:',
   'Computers that run agents without anyone at them ({agentd}), each with a key that has the {scope} scope. Work sent here goes to one that holds the repository.':
@@ -619,8 +599,6 @@ export const TR: Readonly<Record<string, string>> = {
   'The lead is splitting your goal on your subscription. Its agents show up as lanes here as they start.':
     'Lider hedefinizi aboneliğinizle bölüyor. Ajanları başladıkça burada şerit olarak görünür.',
   'The team is ready, and nothing has started': 'Takım hazır, henüz hiçbir şey başlamadı',
-  "No free machine of this workspace can run it on your Claude Code account, so it would use a paid model (your model key or Kovan's billing) from this computer, up to ${budget}. Nothing is spent until you start it.":
-    'Bu çalışma alanının, Claude Code hesabınızla çalıştırabilecek boş bir makinesi yok. Bu yüzden bu bilgisayardan ücretli bir model (model anahtarınız ya da Kovan faturalaması) kullanır, en çok ${budget}. Siz başlatana kadar hiçbir şey harcanmaz.',
   'Start on a paid model (up to ${budget})': 'Ücretli modelle başlat (en çok ${budget})',
   'Claude Code · your subscription': 'Claude Code · aboneliğiniz',
   'Codex · your subscription': 'Codex · aboneliğiniz',
@@ -629,8 +607,6 @@ export const TR: Readonly<Record<string, string>> = {
   'OpenRouter · {model}': 'OpenRouter · {model}',
   'Runs on your own subscription: nothing is billed per use.':
     'Kendi aboneliğinizde çalışır: kullanım başına ücret yok.',
-  "Billed per use: by OpenRouter to the key on the machine that runs it, or by Kovan if you use Kovan's billing.":
-    'Kullandıkça ödenir: onu çalıştıran makinedeki anahtara OpenRouter tarafından, ya da Kovan faturalamasını kullanıyorsanız Kovan tarafından faturalanır.',
   'A task for a lead': 'Lider için görev',
   'Write the goal; a team opens': 'Hedefi yazın, bir takım açılır',
   'New session, by hand': 'Yeni oturum, elle',
@@ -837,8 +813,6 @@ export const TR: Readonly<Record<string, string>> = {
     'Ajanlarınızın kullanabileceği her model, fiyatı ve test görevlerimizdeki başarısıyla.',
   'models that can use tools (edit files, run commands)':
     'araç kullanabilen modeller (dosya düzenleme, komut çalıştırma)',
-  'No models to list yet: the catalog comes from your model provider. Add an OpenRouter key (or your own provider) in Model keys, or set up Kovan billing, then refresh.':
-    'Henüz listelenecek model yok: katalog model sağlayıcınızdan gelir. Model anahtarları bölümünde bir OpenRouter anahtarı (ya da kendi sağlayıcınızı) ekleyin veya Kovan faturalamasını kurun, sonra yenileyin.',
   'self-checking coding tasks (easy to hard), run':
     'kendini denetleyen kodlama görevi (kolaydan zora), çalıştırma',
   '. Score: tasks solved. Cost: one full task, as billed by OpenRouter. Results vary by workload.':
@@ -849,23 +823,15 @@ export const TR: Readonly<Record<string, string>> = {
     'Bu küçük sette her model her görevi çözdü, bu yüzden sabit ucuz bir model en az maliyetliydi; JevRouter, ucuz bir modelin tek başına takıldığı karışık işlerde karşılığını verir. Görevleriniz basitse Ajanlar bölümünden ucuz bir model seçin.',
   '· USD per 1M tokens, as listed by OpenRouter. Long prompts can cost more on some models (for example GPT-5.6 above 272K input tokens: 2× input, 1.5× output).':
     "· 1 milyon token başına USD, OpenRouter'da listelendiği gibi. Uzun istemler bazı modellerde daha pahalı olabilir (örneğin 272 bin girdi tokenının üstünde GPT-5.6: girdi 2×, çıktı 1,5×).",
-  "This Kovan server doesn't sell model usage. Use your own model key instead: in the app, Settings → Model keys & spend; in the terminal, kovan setup. Or add your own OpenRouter key in Settings → Model keys & spend.":
-    'Bu Kovan sunucusu model kullanımı satmaz. Bunun yerine kendi model anahtarınızı kullanın: uygulamada Ayarlar → Model anahtarları ve harcama; terminalde kovan setup. Ya da Ayarlar → Model anahtarları ve harcama bölümüne kendi OpenRouter anahtarınızı ekleyin.',
   "Runs the same task for each configuration of Kovan's agent, one after another, each in its own throwaway copy of":
     "Kovan'ın ajanının her yapılandırması için aynı görevi sırayla çalıştırır, her biri kendi geçici kopyasında",
-  "at its current commit (your checkout and uncommitted changes are left out). Each run is checked with the project's own checks and measured. Model calls are paid the way your agent's are (your model key, or Kovan billing), up to the budget per run.":
-    "şu anki commit'inde (çalışma kopyanız ve kaydedilmemiş değişiklikleriniz dışarıda kalır). Her çalıştırma projenin kendi kontrolleriyle denetlenir ve ölçülür. Model çağrıları ajanınızınkiler gibi ödenir (model anahtarınız ya da Kovan faturalaması), çalıştırma başına bütçeye kadar.",
   'The task, e.g. Add median() to src/stats.js with a test':
     'Görev, örn. src/stats.js dosyasına testiyle birlikte median() ekle',
   'Development builds do not update themselves.': 'Geliştirme sürümleri kendini güncellemez.',
   'Click a shortcut, then press the new key combination. Escape cancels.':
     'Bir kısayola tıklayın, sonra yeni tuş birleşimine basın. Escape iptal eder.',
-  "This Kovan server doesn't sell model usage, so there's nothing to pay here. Your agents run on your own model key or your Claude Code and Codex accounts.":
-    'Bu Kovan sunucusu model kullanımı satmaz, burada ödenecek bir şey yok. Ajanlarınız kendi model anahtarınızla ya da Claude Code ve Codex hesaplarınızla çalışır.',
   'Session transcripts and the final changes of ended sessions hold code. They are redacted for secrets, encrypted, and deleted for good after this many days. A shorter time deletes older ones right away.':
     'Oturum dökümleri ve biten oturumların son değişiklikleri kod içerir. Gizli bilgilerden arındırılır, şifrelenir ve bu kadar gün sonra kalıcı olarak silinir. Daha kısa bir süre, eski olanları hemen siler.',
-  'For another team or company: its own workspaces, members, billing and settings. You own it; workspaces you add while it is the current one go there.':
-    'Başka bir ekip ya da şirket için: kendi çalışma alanları, üyeleri, faturalaması ve ayarları. Sahibi sizsiniz; o geçerliyken eklediğiniz çalışma alanları oraya gider.',
   'One API key, one webhook and one event stream for all of': 'Tüm',
   "'s workspaces, those made later too; machines registered here serve every workspace whose repository they hold. Usually what you want; Settings → Workspaces has the same for one workspace only.":
     'çalışma alanları için tek API anahtarı, tek webhook ve tek olay akışı; sonradan yapılanlar da dahil; burada kayıtlı makineler deposuna sahip olduğu her çalışma alanına hizmet verir. Genelde istediğiniz budur; Ayarlar → Çalışma alanları aynısını yalnız tek çalışma alanı için sunar.',
@@ -906,7 +872,6 @@ export const TR: Readonly<Record<string, string>> = {
   'An OpenRouter key': 'Bir OpenRouter anahtarı',
   '180+ models, paid by the use. The key stays in {store}.':
     '180’den fazla model, kullandıkça ödenir. Anahtar {store} içinde kalır.',
-  'Pay through Kovan': 'Kovan üzerinden öde',
   'No key to manage. Kovan bills the model cost plus a small fee.':
     'Yönetecek anahtar yok. Kovan model maliyetini ve küçük bir ücreti faturalar.',
 
@@ -921,8 +886,6 @@ export const TR: Readonly<Record<string, string>> = {
   Newest: 'En yeni',
   'No AI teammates yet. Add one to give it tasks in sessions or to run a swarm.':
     'Henüz YZ ekip arkadaşı yok. Oturumlarda görev vermek ya da Swarm çalıştırmak için bir tane ekleyin.',
-  'No OpenRouter key or Kovan billing: skipped':
-    'OpenRouter anahtarı ya da Kovan ile ödeme yok: atlandı',
   'No account added: skipped': 'Hesap eklenmemiş: atlandı',
   'No agents at work': 'Çalışan ajan yok',
   'No agents here yet': 'Burada henüz ajan yok',
@@ -1024,13 +987,10 @@ export const TR: Readonly<Record<string, string>> = {
   'Opening the session…': 'Oturum yükleniyor…',
   'Opens a terminal to sign this account in': 'Bu hesapla giriş yapmak için bir terminal açar',
   'Opens the sign-in page in your browser': 'Giriş sayfasını tarayıcınızda açar',
-  "Optional: use models without your own provider key. You pay the provider's token cost × 1.05, applied once ($1.00 of provider usage costs $1.05, before any separately shown tax). Whoever starts a run pays for it, including its subagents, swarm agents and routing. No subscription or seat fee. In the workspaces of a team that pays for its members, the team pays instead.":
-    "İsteğe bağlı: kendi sağlayıcı anahtarınız olmadan modelleri kullanın. Sağlayıcının token maliyetinin × 1.05'ini ödersiniz, tek sefer uygulanır ($1.00'lık sağlayıcı kullanımı, ayrıca gösterilen vergiler hariç $1.05 tutar). Bir çalıştırmayı kim başlatırsa, alt ajanları, Swarm ajanları ve yönlendirme dahil, ücretini o öder. Abonelik ya da koltuk ücreti yok. Üyelerinin ödemesini yapan bir ekibin çalışma alanlarında ekip öder.",
   'Or, instead of a key:': 'Ya da anahtar yerine:',
   Organization: 'Kuruluş',
   'Organization renamed': 'Kuruluşun adı değiştirildi',
   'Organization → Integrations': 'Kuruluş → Entegrasyonlar',
-  "Organization's card": 'Kuruluşun kartı',
   'Organizations only you are in, with their organization-wide keys, webhooks and machines:':
     "Yalnızca sizin bulunduğunuz kuruluşlar, kuruluş genelindeki anahtarları, webhook'ları ve makineleriyle birlikte:",
   Other: 'Diğer',
@@ -1040,16 +1000,11 @@ export const TR: Readonly<Record<string, string>> = {
   Overlapping: 'Çakışıyor',
   'Owners switch it in Settings → Workspaces':
     "Sahipler bunu Ayarlar → Çalışma alanları'ndan değiştirir",
-  'Paid by your team': 'Ekibiniz ödüyor',
-  'Paid through Kovan, last 30 days': 'Kovan üzerinden ödenen, son 30 gün',
-  'Paid. Kovan billing is back on.': 'Ödendi. Kovan ile ödeme yeniden açık.',
   Partial: 'Kısmi',
   Passed: 'Geçti',
   Pause: 'Duraklat',
   Paused: 'Duraklatıldı',
-  'Pay for models through Kovan': 'Modeller için Kovan üzerinden ödeyin',
   'Pay-per-use · JevRouter picks the model': 'Kullandıkça öde · modeli JevRouter seçer',
-  'Payment method': 'Ödeme yöntemi',
   'Pending invites': 'Bekleyen davetler',
   People: 'Kişiler',
   'People and AI teammates': 'Kişiler ve YZ ekip arkadaşları',
@@ -1197,8 +1152,6 @@ export const TR: Readonly<Record<string, string>> = {
   'Sessions: shared tasks': 'Oturumlar: paylaşılan görevler',
   'Set it up': 'Kur',
   'Set up': 'Kur',
-  'Set up Kovan billing': 'Kovan ile ödemeyi kur',
-  'Set up billing': 'Ödemeyi kur',
   'Set up the workspace': 'Çalışma alanını kur',
   Settings: 'Ayarlar',
   'Settings below': 'Aşağıdaki ayarlar',
@@ -1290,9 +1243,6 @@ export const TR: Readonly<Record<string, string>> = {
   Tasks: 'Görevler',
   'Tax ID': 'Vergi numarası',
   Team: 'Ekip',
-  'Team billing': 'Ekip ödemesi',
-  'Team billing is off: members pay for themselves from now on.':
-    'Ekip ödemesi kapalı: üyeler bundan sonra kendi ödemelerini yapar.',
   'Teammates join shared workspaces, which need an account. Sign in from Settings → Account.':
     "Ekip arkadaşları paylaşılan çalışma alanlarına katılır; bunun için hesap gerekir. Ayarlar → Hesap'tan giriş yapın.",
   'Terminal only': 'Yalnızca terminal',
@@ -1341,7 +1291,6 @@ export const TR: Readonly<Record<string, string>> = {
   "They don't contradict each other": 'Birbirleriyle çelişmiyorlar',
   "This Kovan server doesn't offer paying for models through it.":
     'Bu Kovan sunucusu üzerinden modeller için ödeme yapılamıyor.',
-  "This Kovan server doesn't sell model usage.": 'Bu Kovan sunucusu model kullanımı satmıyor.',
   'This build does not update itself.': 'Bu sürüm kendini güncellemez.',
   'This checkout has no GitHub remote, so there is nowhere to open the issue.':
     "Bu yerel kopyanın GitHub remote'u yok, bu yüzden issue açılacak bir yer yok.",
@@ -1403,7 +1352,6 @@ export const TR: Readonly<Record<string, string>> = {
   'Unstage all': 'Tümünü hazırlıktan çıkar',
   'Up to date.': 'Güncel.',
   Update: 'Güncelle',
-  'Update allowance': 'Aylık limiti güncelle',
   'Update automatically': 'Otomatik güncelle',
   'Update ready': 'Güncelleme hazır',
   Updates: 'Güncellemeler',
@@ -1446,8 +1394,6 @@ export const TR: Readonly<Record<string, string>> = {
   'What it does and how it works': 'Ne yaptığı ve nasıl çalıştığı',
   'What should the team know?': 'Ekip neyi bilmeli?',
   'What should we work on?': 'Ne üzerinde çalışalım?',
-  'What the agent conversations in the open workspace cost, as their providers reported it (with Kovan billing, what you pay: the × 1.05 is in it).':
-    'Açık çalışma alanındaki ajan konuşmalarının, sağlayıcılarının bildirdiği maliyeti (Kovan ile ödemede ödediğiniz tutar: × 1.05 dahil).',
   'What your runs may spend each calendar month, across all your workspaces, markup included. It starts again on the 1st; raising it keeps what you spent this month.':
     "Çalıştırmalarınızın tüm çalışma alanlarınızda her takvim ayı harcayabileceği tutar, ek ücret dahil. Her ayın 1'inde yeniden başlar; artırmak bu ay harcadığınızı korur.",
   'When an account hits its usage limit mid-task, the same conversation goes on with the next step of your order. It is told what you asked, what was done and what must not be repeated.':
@@ -1507,8 +1453,6 @@ export const TR: Readonly<Record<string, string>> = {
   'Your Kovan account': 'Kovan hesabınız',
   'Your OpenAI account': 'OpenAI hesabınız',
   'Your OpenRouter key only.': 'Yalnızca OpenRouter anahtarınız.',
-  'Your OpenRouter key when you have one; otherwise Kovan billing.':
-    'Varsa OpenRouter anahtarınız; yoksa Kovan ile ödeme.',
   'Your account': 'Hesabınız',
   'Your account has no email address yet. Sign in with email or Google to add one.':
     'Hesabınızda henüz e-posta adresi yok. Eklemek için e-posta veya Google ile giriş yapın.',
@@ -1518,8 +1462,6 @@ export const TR: Readonly<Record<string, string>> = {
   'Your agent': 'Ajanınız',
   'Your agent is still working. Pick "Queue next" to run this after it, or stop it (Esc).':
     'Ajanınız hâlâ çalışıyor. Bunu ondan sonra çalıştırmak için "Queue next"i seçin ya da ajanı durdurun (Esc).',
-  'Your agent needs a model to think with. Any one of these works: a key from a model provider such as OpenRouter, Kovan billing (you pay what the model costs, plus 5%), or your own Claude Code or Codex account.':
-    'Ajanınızın düşünmek için bir modele ihtiyacı var. Bunlardan herhangi biri olur: OpenRouter gibi bir model sağlayıcıdan anahtar, Kovan ile ödeme (modelin maliyetini artı %5 ödersiniz) ya da kendi Claude Code veya Codex hesabınız.',
   'Your agent stops at the next safe checkpoint and hands over its work.':
     'Ajanınız bir sonraki güvenli ara kayıtta durur ve işini devreder.',
   'Your guidance came back: the turn ended before the agent got it.':
@@ -1532,8 +1474,6 @@ export const TR: Readonly<Record<string, string>> = {
   'Your order': 'Sıranız',
   "Your repository stays in your local clone; the server never keeps a copy. In a shared session, what agents do and the changes they make reach the server, encrypted, so teammates can follow; they're kept for your organization's retention period (90 days unless changed). What you send an agent goes to the model provider you chose.":
     'Deponuz yerel klonunuzda kalır; sunucu asla kopyasını tutmaz. Paylaşılan bir oturumda ajanların yaptıkları ve yaptıkları değişiklikler, ekip arkadaşlarınız izleyebilsin diye şifrelenmiş olarak sunucuya ulaşır; kuruluşunuzun saklama süresi boyunca tutulur (değiştirilmediyse 90 gün). Bir ajana gönderdikleriniz seçtiğiniz model sağlayıcısına gider.',
-  'Your saved card, billing details and invoice history (download receipts you need first, from Billing &amp; usage).':
-    "Kayıtlı kartınız, fatura bilgileriniz ve fatura geçmişiniz (ihtiyacınız olan makbuzları önce Ödeme ve kullanım'dan indirin).",
   'Your skills folder': 'Beceri klasörünüz',
   "Your team's memory": 'Ekibinizin hafızası',
   'Your workspaces and teammates are synced.':

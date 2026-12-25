@@ -63,7 +63,7 @@ export type ConversationEvent =
     };
 
 /** What would let an agent start: where the person fixes it. */
-export type ReadyFix = 'provider' | 'billing' | 'accounts' | 'install' | 'order' | 'wait';
+export type ReadyFix = 'provider' | 'accounts' | 'install' | 'order' | 'wait';
 
 /** Whether a conversation's agent can take a turn now, said before anything is sent. */
 export type Readiness = { ready: true } | { ready: false; why: string; fix: ReadyFix };
@@ -192,8 +192,6 @@ export interface ProviderStatus {
   openrouter: { configured: boolean; source: 'keychain' | 'environment' | null };
   /** How many custom OpenAI-compatible providers have models to offer. */
   customModels: number;
-  /** Kovan's agent can use managed usage (signed in, and not set to your own key only). */
-  managed: boolean;
 }
 
 /** An OpenAI-compatible endpoint the person added (Ollama, LM Studio, vLLM, a company proxy…). */

@@ -51,6 +51,10 @@ describe('SettingsPatchSchema', () => {
 });
 
 describe('agent order', () => {
+  it('starts empty until the person configures a runnable agent', () => {
+    expect(DEFAULT_SETTINGS.agentOrder).toEqual([]);
+  });
+
   it('turns the old agent chain into steps with default models', () => {
     const parsed = parseSettings(migrateSettings({ agentChain: ['codex', 'kovan'] }));
     expect(parsed.agentOrder).toEqual([

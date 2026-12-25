@@ -78,6 +78,12 @@ const mcpServerInput = z.object({
   headers: mcpPairs,
 });
 
+const AgentOptionSchema = z.object({
+  harness: z.enum(['kovan', 'claude-code', 'codex', 'antigravity', 'devin']),
+  model: z.string().min(1).max(200),
+  account: z.string().min(1).max(64).optional(),
+});
+
 const ARGS: { [C in InvokeChannel]: z.ZodType<Parameters<InvokeContract[C]>> } = {
   'app:info': z.tuple([]),
   'app:notify': z
@@ -117,9 +123,16 @@ const ARGS: { [C in InvokeChannel]: z.ZodType<Parameters<InvokeContract[C]>> } =
     }),
   ]) as unknown as z.ZodType<Parameters<InvokeContract['terminal:create']>>,
   'accounts:list': z.tuple([]),
-  'accounts:add': z.tuple([z.enum(['claude-code', 'codex', 'antigravity', 'devin']), str.max(40), z.boolean().optional()]),
+  'accounts:add': z.tuple([
+    z.enum(['claude-code', 'codex', 'antigravity', 'devin']),
+    str.max(40),
+    z.boolean().optional(),
+  ]),
   'accounts:remove': z.tuple([str.max(64)]),
-  'accounts:status': z.tuple([z.enum(['claude-code', 'codex', 'antigravity', 'devin']), str.max(64).nullable()]),
+  'accounts:status': z.tuple([
+    z.enum(['claude-code', 'codex', 'antigravity', 'devin']),
+    str.max(64).nullable(),
+  ]),
   'terminal:write': z.tuple([int, str]),
   'terminal:resize': z.tuple([int, int.min(1).max(1000), int.min(1).max(1000)]),
   'terminal:kill': z.tuple([int]),
@@ -150,7 +163,7 @@ const ARGS: { [C in InvokeChannel]: z.ZodType<Parameters<InvokeContract[C]>> } =
   'repo:init': z.tuple([]),
   'repo:clone': z.tuple([str.max(500), str.max(200)]),
   'agent:list': z.tuple([]),
-  'agent:create': z.tuple([]),
+  'agent:create': z.tuple([AgentOptionSchema]),
   'agent:open': z.tuple([str]),
   'agent:remove': z.tuple([str]),
   'agent:configure': z.tuple([
@@ -220,13 +233,14 @@ const ARGS: { [C in InvokeChannel]: z.ZodType<Parameters<InvokeContract[C]>> } =
   'agent:mention': z.tuple([str, z.string().uuid(), str.max(80), str.min(1).max(10_000)]),
   'session:lane': z.tuple([
     z.object({ id: z.string().uuid(), workspaceId: z.string().uuid(), title: str.max(200) }),
+    AgentOptionSchema,
   ]),
   'session:precheck': z.tuple([
     z.object({
       sessionId: z.string().uuid().optional(),
       workspaceId: z.string().uuid(),
       branch: str.max(200).nullable(),
-      harness: z.enum(['kovan', 'claude-code', 'codex', 'antigravity', 'devin']),
+      agent: AgentOptionSchema,
     }),
   ]),
   'session:switchBranch': z.tuple([str.min(1).max(200)]),
@@ -346,8 +360,6 @@ export interface IpcDeps {
   team: TeamTools;
   flow: LaneFlow;
   connectRepo: (root: string) => Promise<SetupResult>;
-  /** Kovan's agent would use managed usage now (signed in, billing choice). */
-  managedAvailable: () => Promise<boolean>;
   updater: Updater;
   checkouts: SessionCheckouts;
   sessionSync: SessionSync;
@@ -549,14 +561,14 @@ export function registerIpc(deps: IpcDeps): void {
   };
   handle('git:suggestMessage', (ctx) => agents(ctx).commitMessage(requireGitRoot(ctx)));
   handle('agent:list', (ctx) => (ctx.workspace ? agents(ctx).list(ctx.workspace.root) : []));
-  handle('agent:create', async (ctx) => {
+  handle('agent:create', async (ctx, agent) => {
     const s = await deps.settings.get();
-    const external = s.agentHarness !== 'kovan';
     return agents(ctx).create(ctx.requireRoot(), {
-      harness: s.agentHarness,
-      auto: s.agentAuto,
-      model: external ? 'default' : s.agentModel,
-      effort: external ? null : s.agentEffort,
+      harness: agent.harness,
+      auto: true,
+      model: agent.model,
+      ...(agent.account ? { account: agent.account } : {}),
+      effort: agent.harness === 'kovan' ? s.agentEffort : null,
       mode: s.agentMode,
     });
   });
@@ -564,20 +576,12 @@ export function registerIpc(deps: IpcDeps): void {
   handle('agent:remove', (ctx, id) => agents(ctx).remove(ctx.requireRoot(), id));
   handle('agent:configure', async (ctx, id, patch) => {
     const updated = await agents(ctx).configure(ctx.requireRoot(), id, patch);
-    // The last choice becomes the default for new conversations. Claude Code's and Codex's models
-    // aren't OpenRouter models, so only Kovan conversations set the default model.
+    // Permission and effort stay as app-wide preferences; agent identity does not. New
+    // conversations come from the explicit execution order instead.
     const kovan = (updated.harness ?? 'kovan') === 'kovan';
     await deps.settings.update({
-      ...(patch.model && kovan ? { agentModel: patch.model } : {}),
       ...(patch.effort !== undefined && kovan ? { agentEffort: patch.effort } : {}),
       ...(patch.mode ? { agentMode: patch.mode } : {}),
-      ...(patch.harness ? { agentHarness: patch.harness } : {}),
-      // Picking an agent by hand turns Auto off for new conversations too.
-      ...(patch.auto !== undefined
-        ? { agentAuto: patch.auto }
-        : patch.harness
-          ? { agentAuto: false }
-          : {}),
     });
     return updated;
   });
@@ -630,20 +634,22 @@ export function registerIpc(deps: IpcDeps): void {
     );
     await agents(ctx).recordMention(root, id, { agentId, name, text, requestId });
   });
-  handle('session:lane', async (ctx, session) => {
+  handle('session:lane', async (ctx, session, agent) => {
     const root = ctx.requireRoot();
     const existing = await agents(ctx).laneOf(root, session.id);
     if (existing) return existing;
     const s = await deps.settings.get();
-    const external = s.agentHarness !== 'kovan';
+    const external = agent.harness !== 'kovan';
     // Agents in a shared session start by asking before every action.
     return agents(ctx).create(
       root,
       {
-        harness: s.agentHarness,
-        model: external ? 'default' : s.agentModel,
+        harness: agent.harness,
+        auto: false,
+        model: agent.model,
         effort: external ? null : s.agentEffort,
         mode: 'request',
+        ...(agent.account ? { account: agent.account } : {}),
       },
       session,
     );
@@ -668,19 +674,19 @@ export function registerIpc(deps: IpcDeps): void {
         reason: "Open this session's checkout in this window to join.",
         fix: 'checkout',
       };
-    // The same check the chat makes before sending: a key, Kovan billing, or an added account.
+    // The same check the chat makes before sending: a key or an added account.
     const ready = await agents(ctx).readiness({
       auto: false,
-      harness: input.harness,
-      model: input.harness === 'kovan' ? (await deps.settings.get()).agentModel : 'default',
+      harness: input.agent.harness,
+      model: input.agent.model,
+      ...(input.agent.account ? { account: input.agent.account } : {}),
     });
     if (!ready.ready)
       return {
         ok: false,
         reason: ready.why,
         fix: ready.fix === 'wait' ? null : 'provider',
-        section:
-          ready.fix === 'billing' ? 'billing' : ready.fix === 'provider' ? 'providers' : 'agents',
+        section: ready.fix === 'provider' ? 'providers' : 'agents',
       };
     if (input.branch && ws.isRepo) {
       const current = await currentBranch(ws.root);
@@ -783,13 +789,17 @@ export function registerIpc(deps: IpcDeps): void {
     const config = agents(ctx).configOf(conversationId);
     if (!config?.session) throw new Error('Subagents run beside a session lane.');
     const s = await deps.settings.get();
-    // Subagents run on Kovan's own agent; a lane on Claude Code or Codex lends its defaults.
+    // Subagents run on Kovan's own agent; a lane on another harness needs an explicit Kovan
+    // step in the execution order to lend a model from.
     const native = (config.harness ?? 'kovan') === 'kovan';
+    const kovanStep = s.agentOrder.find((step) => step.harness === 'kovan');
+    if (!native && !kovanStep)
+      throw new Error('Subagents need a Kovan model in the agent execution order.');
     return deps.subagents.start({
       sessionId: config.session.id,
       parentRoot: config.root,
       task,
-      model: native ? config.model : s.agentModel,
+      model: native ? config.model : kovanStep!.model,
       effort: native ? config.effort : s.agentEffort,
       parentMode: config.mode,
     });
@@ -855,7 +865,6 @@ export function registerIpc(deps: IpcDeps): void {
   const providerStatus = async () => ({
     ...(await deps.keys.status()),
     customModels: (await deps.customProviders.models()).length,
-    managed: await deps.managedAvailable(),
   });
   handle('providers:status', providerStatus);
   handle('background:status', () => deps.background.status());

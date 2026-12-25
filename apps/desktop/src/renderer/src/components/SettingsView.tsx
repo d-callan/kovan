@@ -10,7 +10,6 @@ import {
   FolderGit2,
   Bot,
   Boxes,
-  CreditCard,
   KeyRound,
   Keyboard,
   Search,
@@ -31,7 +30,6 @@ import { doneCount, STEPS } from '../services/onboarding';
 import { installUpdate, updateSettings } from '../services/settings';
 import {
   auditLabel,
-  BILLING_CONSENT,
   can,
   MAX_RETENTION_DAYS,
   type AgentSpendStats,
@@ -43,10 +41,6 @@ import {
   type WebhookDelivery,
   type WorkspaceEventType,
   WORKSPACE_EVENTS,
-  type BillingState,
-  type OrgBillingState,
-  TEAM_BILLING_CONSENT,
-  TEAM_BILLING_CONSENT_VERSION,
   type OrgSettings,
   type UsageSummary,
   type Workspace,
@@ -69,7 +63,6 @@ import type {
   SkillListing,
   UpdateState,
 } from '../../../shared/api';
-import { addCard, loadBilling, retryInvoice, saveAllowance } from '../services/billing';
 import { api } from '../services/api';
 import { joinCommand, splitCommand } from '../commandLine';
 import { connectAgents } from '../services/flow';
@@ -196,7 +189,6 @@ const SECTIONS: {
   { id: 'terminal', label: 'Terminal', icon: SquareTerminal, group: 'The app' },
   { id: 'keyboard', label: 'Keyboard', icon: Keyboard, group: 'The app' },
   { id: 'account', label: 'Account', icon: UserRound, group: 'Your Kovan account' },
-  { id: 'billing', label: 'Billing & usage', icon: CreditCard, group: 'Your Kovan account' },
   { id: 'organization', label: 'Organization', icon: Building2, group: 'Your Kovan account' },
   { id: 'workspaces', label: 'Workspaces', icon: FolderGit2, group: 'Your Kovan account' },
   { id: 'privacy', label: 'Privacy', icon: ShieldCheck, group: 'Your Kovan account' },
@@ -381,7 +373,7 @@ function NewOrganization() {
     <Group title="New organization">
       <Row
         title="Create an organization"
-        desc="For another team or company: its own workspaces, members, billing and settings. You own it; workspaces you add while it is the current one go there."
+        desc="For another team or company: its own workspaces, members and settings. You own it; workspaces you add while it is the current one go there."
       >
         <input
           className="input"
@@ -561,7 +553,6 @@ function Organization() {
           <WebhookList key={`org-hooks-${org.id}`} base={integrationsOf({ orgId: org.id })} />
         </Group>
       )}
-      {owner && <TeamBilling orgId={org.id} orgName={org.name} />}
       {owner && (
         <Group title="Audit log">
           <p className="setting-desc">
@@ -586,303 +577,6 @@ function Organization() {
               Show older
             </button>
           )}
-        </Group>
-      )}
-    </>
-  );
-}
-
-/**
- * An organization that pays for its members' models in its workspaces: an owner turns it on,
- * sets a monthly cap and a limit per member, saves the company's card and details, and sees who
- * spent what this month and where the month is headed.
- */
-function TeamBilling({ orgId, orgName }: { orgId: string; orgName: string }) {
-  const [t, setT] = useState<OrgBillingState | null>(null);
-  const [cap, setCap] = useState('100');
-  const [memberLimit, setMemberLimit] = useState('');
-  const [company, setCompany] = useState({ name: '', address: '', taxId: '', email: '' });
-  const [agree, setAgree] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [limits, setLimits] = useState<Record<string, string>>({});
-  const base = `/api/orgs/${orgId}/billing`;
-  const take = (x: OrgBillingState) => {
-    setT(x);
-    if (x.monthlyCap !== null) setCap(String(x.monthlyCap));
-    setMemberLimit(x.memberLimit === null ? '' : String(x.memberLimit));
-    setCompany({
-      name: x.company.name ?? '',
-      address: x.company.address ?? '',
-      taxId: x.company.taxId ?? '',
-      email: x.company.email ?? '',
-    });
-  };
-  const reload = () =>
-    void request<{ billing: OrgBillingState }>('GET', base)
-      .then((r) => take(r.billing))
-      .catch(reportError);
-  useEffect(() => {
-    reload();
-    // Back from Stripe's page in the browser: show the saved card.
-    window.addEventListener('focus', reload);
-    return () => window.removeEventListener('focus', reload);
-  }, [orgId]);
-  if (!t) return null;
-  if (!t.available)
-    return (
-      <Group title="Team billing">
-        <p className="setting-desc">
-          This Kovan server doesn't offer paying for models through it.
-        </p>
-      </Group>
-    );
-  const capValue = Number(cap);
-  const limitValue = memberLimit.trim() === '' ? null : Number(memberLimit);
-  const valid =
-    Number.isFinite(capValue) &&
-    capValue >= 1 &&
-    (limitValue === null || (Number.isFinite(limitValue) && limitValue >= 0.01));
-  const save = () => {
-    setBusy(true);
-    void request<{ billing: OrgBillingState }>('PUT', base, {
-      monthlyCap: capValue,
-      memberLimit: limitValue,
-      consent: true,
-      consentVersion: TEAM_BILLING_CONSENT_VERSION,
-      company: {
-        name: company.name.trim() || null,
-        address: company.address.trim() || null,
-        taxId: company.taxId.trim() || null,
-        email: company.email.trim() || null,
-      },
-    })
-      .then((r) => {
-        take(r.billing);
-        setAgree(false);
-        toast(`${orgName} pays for its members' models now, up to ${usd(capValue)} a month.`);
-      })
-      .catch(reportError)
-      .finally(() => setBusy(false));
-  };
-  return (
-    <>
-      <Group title="Team billing">
-        <p className="setting-desc billing-intro">
-          {orgName} can pay for its members' models in its workspaces, so nobody needs a key or a
-          card of their own. You set a monthly limit for the organization and one per member;
-          everyone sees their own limit. Charged once a month, at provider cost × 1.05, with the
-          company's details.
-        </p>
-        <div className={`billing-alert ${t.ready ? 'ok' : ''}`}>
-          {t.ready ? `${orgName} pays for its members' models.` : t.reason}
-        </div>
-        <Row
-          title="Monthly limit for the organization"
-          desc="All members together, each calendar month."
-        >
-          <div className="billing-allowance">
-            <span className="mono">$</span>
-            <input
-              className="input mono"
-              type="number"
-              min={1}
-              step="any"
-              value={cap}
-              onChange={(e) => setCap(e.target.value)}
-            />
-          </div>
-        </Row>
-        <Row
-          title="Monthly limit per member"
-          desc="Unless you set one for someone below. Leave it empty for no limit of their own (the organization's still applies)."
-        >
-          <div className="billing-allowance">
-            <span className="mono">$</span>
-            <input
-              className="input mono"
-              type="number"
-              min={0.01}
-              step="any"
-              placeholder="none"
-              value={memberLimit}
-              onChange={(e) => setMemberLimit(e.target.value)}
-            />
-          </div>
-        </Row>
-        <Row title="Company" desc="On the receipts and invoices. All optional.">
-          <div className="team-company">
-            <input
-              className="input"
-              placeholder="Company name"
-              value={company.name}
-              onChange={(e) => setCompany({ ...company, name: e.target.value })}
-            />
-            <input
-              className="input"
-              placeholder="Address"
-              value={company.address}
-              onChange={(e) => setCompany({ ...company, address: e.target.value })}
-            />
-            <input
-              className="input"
-              placeholder="Tax ID"
-              value={company.taxId}
-              onChange={(e) => setCompany({ ...company, taxId: e.target.value })}
-            />
-            <input
-              className="input"
-              type="email"
-              placeholder="Billing email (receipts go here)"
-              value={company.email}
-              onChange={(e) => setCompany({ ...company, email: e.target.value })}
-            />
-          </div>
-        </Row>
-        <label className="billing-consent">
-          <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
-          <span>{TEAM_BILLING_CONSENT}</span>
-        </label>
-        <div className="billing-actions">
-          <button className="btn btn-primary" disabled={!agree || !valid || busy} onClick={save}>
-            {t.enabled ? 'Save changes' : `Accept and turn on for ${orgName}`}
-          </button>
-          {t.enabled && (
-            <button
-              className="btn"
-              disabled={busy}
-              onClick={() =>
-                void request<{ billing: OrgBillingState }>('DELETE', base)
-                  .then((r) => {
-                    take(r.billing);
-                    toast('Team billing is off: members pay for themselves from now on.');
-                  })
-                  .catch(reportError)
-              }
-            >
-              Turn off
-            </button>
-          )}
-        </div>
-        {t.enabled && (
-          <Row
-            title="Organization's card"
-            desc="Saved with Stripe; Kovan never sees the card number."
-          >
-            <div className="billing-card">
-              {t.card && (
-                <span className="mono">
-                  {t.card.brand} •••• {t.card.last4}
-                </span>
-              )}
-              <button
-                className="btn"
-                onClick={() =>
-                  void request<{ url: string }>('POST', `${base}/setup`)
-                    .then(({ url }) => {
-                      window.open(url, '_blank');
-                      toast("Add the organization's card on the Stripe page, then come back here.");
-                    })
-                    .catch(reportError)
-                }
-              >
-                <CreditCard size={13} /> {t.card ? 'Change card' : 'Add a card'}
-              </button>
-            </div>
-          </Row>
-        )}
-      </Group>
-      {t.enabled && (
-        <Group title={`This month in ${orgName}`}>
-          <Row
-            title="Spent so far"
-            desc={`At this pace the month ends near ${usd(t.projected)}${t.monthlyCap !== null ? `, of a ${usd(t.monthlyCap)} limit` : ''}.`}
-          >
-            <span className="mono">{usd(t.spent)}</span>
-          </Row>
-          <div className="billing-usage">
-            <h3>By member</h3>
-            {t.byMember.map((m) => (
-              <div key={m.userId} className="billing-line team-member">
-                <span className="billing-label">{m.name}</span>
-                <span className="mono">
-                  {usd(m.spent)}
-                  {m.limit !== null ? ` of ${usd(m.limit)}` : ''}
-                </span>
-                <input
-                  className="input input-narrow mono"
-                  type="number"
-                  min={0}
-                  step="any"
-                  aria-label={`Monthly limit for ${m.name}`}
-                  placeholder={m.own ? 'none' : 'default'}
-                  value={limits[m.userId] ?? (m.own && m.limit !== null ? String(m.limit) : '')}
-                  onChange={(e) => setLimits({ ...limits, [m.userId]: e.target.value })}
-                />
-                <button
-                  className="btn btn-sm"
-                  onClick={() => {
-                    const raw = (limits[m.userId] ?? '').trim();
-                    void request<{ billing: OrgBillingState }>(
-                      raw === '' ? 'DELETE' : 'PUT',
-                      `${base}/members/${m.userId}`,
-                      raw === '' ? undefined : { monthlyLimit: Number(raw) },
-                    )
-                      .then((r) => {
-                        take(r.billing);
-                        setLimits(({ [m.userId]: _gone, ...rest }) => rest);
-                      })
-                      .catch(reportError);
-                  }}
-                >
-                  {(limits[m.userId] ?? '').trim() === '' ? 'Use default' : 'Set'}
-                </button>
-              </div>
-            ))}
-          </div>
-          <div className="billing-usage">
-            <h3>By workspace</h3>
-            {t.byWorkspace.length === 0 && <p className="setting-desc">Nothing yet this month.</p>}
-            {t.byWorkspace.map((u) => (
-              <div key={u.key} className="billing-line">
-                <span className="billing-label">{u.label}</span>
-                <span className="muted small">{u.calls} calls</span>
-                <span className="mono">{usd(u.cost)}</span>
-              </div>
-            ))}
-          </div>
-          <div className="billing-usage">
-            <h3>Invoices</h3>
-            {t.invoices.length === 0 && (
-              <p className="setting-desc">The first one comes at the start of next month.</p>
-            )}
-            {t.invoices.map((inv) => (
-              <div key={inv.id} className={`invoice ${inv.status}`}>
-                <span className="mono">
-                  {inv.period ?? new Date(inv.createdAt).toLocaleDateString()}
-                </span>
-                <span className="mono">{usd(inv.amount)}</span>
-                <span className={`invoice-status ${inv.status}`}>{inv.status}</span>
-                <span className="spacer" />
-                {inv.receiptUrl && (
-                  <a className="link-btn" href={inv.receiptUrl} target="_blank" rel="noreferrer">
-                    Receipt
-                  </a>
-                )}
-                {inv.status === 'failed' && (
-                  <button
-                    className="btn btn-sm btn-primary"
-                    onClick={() =>
-                      void request('POST', `${base}/invoices/${inv.id}/retry`)
-                        .then(reload)
-                        .catch(reportError)
-                    }
-                  >
-                    Retry payment
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
         </Group>
       )}
     </>
@@ -1038,243 +732,6 @@ function KeyboardSection({ s }: { s: Settings }) {
   );
 }
 
-const usd = (n: number) => `$${n.toFixed(n < 1 ? 4 : 2)}`;
-
-/**
- * Kovan managed usage: provider cost × 1.05, billed daily off-session to a saved card, up to an
- * allowance the person chooses (or explicitly unlimited). Nothing is charged before they choose.
- */
-function Billing() {
-  const signedIn = useStore((st) => st.signedIn);
-  const [b, setB] = useState<BillingState | null>(null);
-  const [amount, setAmount] = useState('10');
-  const [uncapped, setUncapped] = useState(false);
-  const [agree, setAgree] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const reload = () =>
-    void loadBilling().then((x) => {
-      setB(x);
-      if (x?.allowance !== null && x?.allowance !== undefined) setAmount(String(x.allowance));
-      if (x) setUncapped(x.uncapped);
-    });
-  useEffect(() => {
-    if (!signedIn) return;
-    reload();
-    // Back from Stripe's page in the browser: show the saved card.
-    window.addEventListener('focus', reload);
-    return () => window.removeEventListener('focus', reload);
-  }, [signedIn]);
-
-  if (!signedIn)
-    return (
-      <Group title="Billing & usage">
-        <Row
-          title="Kovan billing"
-          desc="Sign in to pay for models through Kovan and see your invoices."
-        >
-          <span />
-        </Row>
-      </Group>
-    );
-  if (!b)
-    return (
-      <Group title="Billing & usage">
-        <Row title="Kovan billing" desc="Loading…">
-          <span />
-        </Row>
-      </Group>
-    );
-  const value = Number(amount);
-  const valid = uncapped || (Number.isFinite(value) && value >= 0.01);
-  return (
-    <>
-      {b.teams.length > 0 && (
-        <Group title="Paid by your team">
-          {b.teams.map((t) => (
-            <Row
-              key={t.orgId}
-              title={t.orgName}
-              desc={
-                t.ready
-                  ? `Pays for your models in its workspaces.${t.limit !== null ? ` Your limit there: ${usd(t.limit)} a month.` : ''}`
-                  : (t.reason ?? '')
-              }
-            >
-              <span className="mono">
-                {usd(t.spent)}
-                {t.limit !== null ? ` of ${usd(t.limit)}` : ''} this month
-              </span>
-            </Row>
-          ))}
-        </Group>
-      )}
-      {!b.available && b.invoices.length === 0 ? (
-        <Group title="Pay for models through Kovan">
-          <p className="setting-desc billing-intro">
-            This Kovan server doesn't sell model usage, so there's nothing to pay here. Your agents
-            run on your own model key or an agent CLI account.
-          </p>
-          <div className="billing-actions">
-            <button
-              className="btn"
-              onClick={() => setState({ settingsSection: 'providers', settingsQuery: '' })}
-            >
-              Model keys
-            </button>
-            <button
-              className="btn"
-              onClick={() => setState({ settingsSection: 'agents', settingsQuery: '' })}
-            >
-              Agents
-            </button>
-          </div>
-        </Group>
-      ) : (
-        <>
-          <Group title="Pay for models through Kovan">
-            <p className="setting-desc billing-intro">
-              Optional: use models without your own provider key. You pay the provider's token cost
-              × 1.05, applied once ($1.00 of provider usage costs $1.05, before any separately shown
-              tax). Whoever starts a run pays for it, including its subagents, swarm agents and
-              routing. No subscription or seat fee. In the workspaces of a team that pays for its
-              members, the team pays instead.
-            </p>
-            {!b.available && (
-              <div className="billing-alert">This Kovan server doesn't sell model usage.</div>
-            )}
-            {b.available && (
-              <div className={`billing-alert ${b.ready ? 'ok' : ''}`}>
-                {b.ready ? 'Kovan billing is ready.' : b.reason}
-              </div>
-            )}
-            <Row
-              title="Monthly allowance"
-              desc="What your runs may spend each calendar month, across all your workspaces, markup included. It starts again on the 1st; raising it keeps what you spent this month."
-            >
-              <div className="billing-allowance">
-                <span className="mono">$</span>
-                <input
-                  className="input mono"
-                  type="number"
-                  min={0.01}
-                  step="any"
-                  disabled={uncapped}
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                />
-                <label className="swarm-check">
-                  <input
-                    type="checkbox"
-                    checked={uncapped}
-                    onChange={(e) => setUncapped(e.target.checked)}
-                  />
-                  Unlimited
-                </label>
-              </div>
-            </Row>
-            <label className="billing-consent">
-              <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
-              <span>{BILLING_CONSENT}</span>
-            </label>
-            <div className="billing-actions">
-              <button
-                className="btn btn-primary"
-                disabled={!agree || !valid || busy}
-                onClick={() => {
-                  setBusy(true);
-                  void saveAllowance(uncapped ? null : value).then((x) => {
-                    setBusy(false);
-                    if (x) {
-                      setB(x);
-                      setAgree(false);
-                    }
-                  });
-                }}
-              >
-                {b.consentAt ? 'Update allowance' : 'Accept and set allowance'}
-              </button>
-              {b.consentAt && (
-                <span className="muted small">
-                  Accepted {new Date(b.consentAt).toLocaleDateString()} ·{' '}
-                  {b.uncapped ? 'unlimited' : `${usd(b.spent)} of ${usd(b.allowance ?? 0)} used`}
-                </span>
-              )}
-            </div>
-            <Row
-              title="Payment method"
-              desc={
-                b.card
-                  ? `Charged once a day for the day's usage; balances under ${usd(b.minimum)} carry forward.`
-                  : 'Saved with Stripe; Kovan never sees your card number.'
-              }
-            >
-              <div className="billing-card">
-                {b.card && (
-                  <span className="mono">
-                    {b.card.brand} •••• {b.card.last4}
-                  </span>
-                )}
-                <button className="btn" disabled={!b.available} onClick={() => void addCard()}>
-                  <CreditCard size={13} /> {b.card ? 'Change card' : 'Add a card'}
-                </button>
-              </div>
-            </Row>
-            <Row title="Not charged yet" desc="Usage since the last charge, markup included.">
-              <span className="mono">{usd(b.unbilled)}</span>
-            </Row>
-          </Group>
-          <Group title="Invoices">
-            {b.invoices.length === 0 && <p className="setting-desc">No charges yet.</p>}
-            {b.invoices.map((inv) => (
-              <div key={inv.id} className={`invoice ${inv.status}`}>
-                <span className="mono">
-                  {inv.period ?? new Date(inv.createdAt).toLocaleDateString()}
-                </span>
-                <span className="mono">{usd(inv.amount)}</span>
-                <span className={`invoice-status ${inv.status}`}>{inv.status}</span>
-                <span className="muted small invoice-note">
-                  {inv.status === 'failed' ? inv.failureReason : `usage ${usd(inv.usage)}`}
-                </span>
-                <span className="spacer" />
-                {inv.receiptUrl && (
-                  <a className="link-btn" href={inv.receiptUrl} target="_blank" rel="noreferrer">
-                    Receipt
-                  </a>
-                )}
-                {inv.status === 'failed' && (
-                  <button
-                    className="btn btn-sm btn-primary"
-                    onClick={() => void retryInvoice(inv.id).then((x) => x && setB(x))}
-                  >
-                    Retry payment
-                  </button>
-                )}
-              </div>
-            ))}
-          </Group>
-          <Group title="Paid through Kovan, last 30 days">
-            {(['byRun', 'byModel', 'byWorkspace'] as const).map((k) => (
-              <div key={k} className="billing-usage">
-                <h3>{k === 'byRun' ? 'By run' : k === 'byModel' ? 'By model' : 'By workspace'}</h3>
-                {b.usage[k].length === 0 && <p className="setting-desc">Nothing yet.</p>}
-                {b.usage[k].slice(0, 8).map((u) => (
-                  <div key={u.key} className="billing-line">
-                    <span className="mono billing-label" title={u.label}>
-                      {u.label}
-                    </span>
-                    <span className="muted small">{u.calls} calls</span>
-                    <span className="mono">{usd(u.cost)}</span>
-                  </div>
-                ))}
-              </div>
-            ))}
-          </Group>
-        </>
-      )}
-    </>
-  );
-}
-
 function Providers({ s }: { s: Settings }) {
   const providers = useStore((st) => st.providers);
   const models = useStore((st) => st.models);
@@ -1282,41 +739,11 @@ function Providers({ s }: { s: Settings }) {
   const [key, setKey] = useState('');
   const [busy, setBusy] = useState(false);
   const status = providers?.openrouter;
-  const model = models.find((m) => m.id === s.agentModel);
   const spent = conversations.reduce((sum, c) => sum + c.cost, 0);
   const openFolder = useStore((st) => st.workspace?.name ?? null);
 
   return (
     <>
-      <Group title="Who pays for Kovan's agent">
-        <Row
-          title="Billing"
-          desc={
-            s.modelBilling === 'own'
-              ? 'Your OpenRouter key only.'
-              : s.modelBilling === 'managed'
-                ? 'Kovan billing: what the model costs × 1.05, charged to you daily.'
-                : 'Your OpenRouter key when you have one; otherwise Kovan billing.'
-          }
-        >
-          <Segmented
-            value={s.modelBilling}
-            options={[
-              { value: 'auto', label: 'My key, else Kovan' },
-              { value: 'own', label: 'My key only' },
-              { value: 'managed', label: 'Kovan billing' },
-            ]}
-            onChange={(v) => void updateSettings({ modelBilling: v }).then(() => loadProviders())}
-          />
-        </Row>
-        {s.modelBilling !== 'own' && (
-          <Row title="Kovan billing" desc="Monthly limit, card, invoices and usage.">
-            <button className="btn" onClick={() => setState({ settingsSection: 'billing' })}>
-              Billing & usage
-            </button>
-          </Row>
-        )}
-      </Group>
       <Group title="OpenRouter">
         <Row
           title="API key"
@@ -1373,28 +800,6 @@ function Providers({ s }: { s: Settings }) {
       </Group>
       <CustomProvidersGroup />
       <Group title="Agent defaults">
-        <Row
-          title="Model"
-          desc="What Kovan's own agent starts new conversations with. Picking one in a chat changes it too."
-        >
-          <select
-            className="select"
-            value={s.agentModel}
-            onChange={(e) => void updateSettings({ agentModel: e.target.value })}
-          >
-            <option value={JEV_MODEL_ID}>JevRouter (picks per step)</option>
-            {!model && s.agentModel !== JEV_MODEL_ID && (
-              <option value={s.agentModel}>{s.agentModel}</option>
-            )}
-            {[...models]
-              .sort((a, b) => a.name.localeCompare(b.name))
-              .map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-          </select>
-        </Row>
         <Row title="Permission mode" desc={MODES.find((m) => m.id === s.agentMode)?.hint ?? ''}>
           <Segmented
             value={s.agentMode}
@@ -1407,7 +812,7 @@ function Providers({ s }: { s: Settings }) {
         {openFolder && (
           <Row
             title={t('This workspace ({name})', { name: openFolder })}
-            desc="What the agent conversations in the open workspace cost, as their providers reported it (with Kovan billing, what you pay: the × 1.05 is in it)."
+            desc="What the agent conversations in the open workspace cost, as reported by their providers."
           >
             <span className="mono">{formatCost(spent)}</span>
           </Row>
@@ -2918,8 +2323,8 @@ function OrderGroup() {
     }
     if (parseCustomModelId(o.model))
       return models.length > 0 && !modelOf(o.model) ? 'Provider or model removed: skipped' : null;
-    return providers && !providers.openrouter.configured && !providers.managed
-      ? 'No OpenRouter key or Kovan billing: skipped'
+    return providers && !providers.openrouter.configured && providers.customModels === 0
+      ? 'No OpenRouter key or provider: skipped'
       : null;
   };
   const hint = (o: AgentOption): string => {
@@ -2935,12 +2340,23 @@ function OrderGroup() {
   const draftNoAccount =
     draft.harness !== 'kovan' && !accounts.some((a) => a.harness === draft.harness);
   return (
-    <Group title="Your order">
+    <Group title="Agent execution order">
       <p className="setting-desc" style={{ margin: '0 0 8px' }}>
-        Rank the agents and models you want used, first to last. Auto starts a task with the first
-        one that is ready, and when an account runs out the conversation continues with the next.
-        The same agent can be ranked more than once with different models.
+        Add the runnable agents Kovan may use, first to last. Auto starts a task with the first one
+        that is ready, and when an account runs out the conversation continues with the next. The
+        same agent can be ranked more than once with different models.
       </p>
+      {order.length === 0 && (
+        <div className="setting">
+          <div className="setting-text">
+            <div className="setting-title">No runnable agents configured</div>
+            <div className="setting-desc">
+              Agents cannot run yet. Add an account or model provider first if needed, then add at
+              least one step below.
+            </div>
+          </div>
+        </div>
+      )}
       {order.map((o, i) => {
         const why = skipped(o);
         return (
@@ -2976,7 +2392,6 @@ function OrderGroup() {
               <button
                 className="icon-btn"
                 title="Remove from the order"
-                disabled={order.length === 1}
                 onClick={() => save(order.filter((_, at) => at !== i))}
               >
                 <X size={14} />
@@ -3111,8 +2526,8 @@ function OrderGroup() {
         />
       </Row>
       <Row
-        title="Ask before pay-per-use"
-        desc="Once per conversation, before a switch moves it from an agent CLI subscription to Kovan's pay-per-use models."
+        title="Ask before metered provider usage"
+        desc="Once per conversation, before a switch moves it from an agent CLI subscription to a metered model provider such as OpenRouter."
       >
         <OnOff
           value={s.agentFailoverAskPaid}
@@ -3127,9 +2542,7 @@ function AgentsSection() {
   const agents = useStore((st) => st.externalAgents);
   const providers = useStore((st) => st.providers);
   const kovanReady =
-    (providers?.openrouter.configured ?? false) ||
-    (providers?.customModels ?? 0) > 0 ||
-    (providers?.managed ?? false);
+    (providers?.openrouter.configured ?? false) || (providers?.customModels ?? 0) > 0;
   const [refreshing, setRefreshing] = useState(false);
   const query = useStore((st) => st.settingsQuery);
   // Eight topics in one scroll was too much: three tabs, all shown while searching.
@@ -3161,8 +2574,7 @@ function AgentsSection() {
               <div className="setting-text">
                 <div className="setting-title">Kovan</div>
                 <div className="setting-desc">
-                  Built in · models through your OpenRouter key, a provider of your own, or Kovan
-                  billing
+                  Built in · models through your OpenRouter key or a provider of your own
                 </div>
               </div>
               <div className="setting-control">
@@ -3574,7 +2986,7 @@ function AgentLimitRow({ workspace }: { workspace: Workspace }) {
   return (
     <Row
       title="Monthly limit for agent swarms"
-      desc={`${t("What the swarms in this workspace may spend each month, all sessions together; at it, swarms pause. It is separate from each person's own monthly allowance (Billing & usage).")} ${used}${owner ? '' : ` · ${t('Only owners change it.')}`}`}
+      desc={`${t('What agent work in this workspace may spend each month, all sessions together; at it, agent work pauses. It is separate from per-person provider/account limits.')} ${used}${owner ? '' : ` · ${t('Only owners change it.')}`}`}
     >
       <input
         className="input input-narrow mono"
@@ -3656,7 +3068,7 @@ function IntegrationsGroup({ owned }: { owned: Workspace[] }) {
       <h3 className="settings-subhead">API keys</h3>
       <p className="setting-desc">
         For other systems that start and follow work here. A key acts as its own member, so it keeps
-        working when people leave; it can never change members, settings or billing.
+        working when people leave; it can never change members or workspace settings.
       </p>
       <ApiKeyList key={`keys-${workspace.id}`} base={base} />
       <h3 className="settings-subhead">Machines</h3>
@@ -4366,7 +3778,6 @@ export function SettingsView() {
               {id === 'arena' && <ArenaView />}
               {id === 'agents' && <AgentsSection />}
               {id === 'account' && <Account />}
-              {id === 'billing' && <Billing />}
               {id === 'organization' && <Organization />}
               {id === 'workspaces' && <Workspaces />}
               {id === 'privacy' && <Privacy />}

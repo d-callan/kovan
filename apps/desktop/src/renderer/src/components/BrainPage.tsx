@@ -489,7 +489,7 @@ export function BrainPage() {
           {learnings.length === 0 && (
             <EmptyState icon={<Brain size={40} strokeWidth={1.2} />} title="Nothing learned yet">
               <p className="empty-text">
-                Run a swarm; what passes its checks becomes knowledge here.
+                Run agents; what passes their checks becomes knowledge here.
               </p>
             </EmptyState>
           )}

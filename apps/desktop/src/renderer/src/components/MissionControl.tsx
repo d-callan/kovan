@@ -27,7 +27,8 @@ import {
   sessionState,
   startSession,
 } from '../services/sessions';
-import { setState, useStore } from '../store';
+import { setState, showView, useStore } from '../store';
+import { optionLabel, type AgentOption } from '../../../shared/agent';
 
 /**
  * Why no session can be started from here, and the way to one: an account, a shared
@@ -441,6 +442,8 @@ function WhatGoesOut({ workspace, branch }: { workspace: Workspace; branch: stri
   );
 }
 
+const agentKey = (o: AgentOption) => `${o.harness}:${o.model}:${o.account ?? ''}`;
+
 function NewSessionDialog() {
   const open = useStore((s) => s.newSessionOpen);
   const workspaces = useOrgWorkspaces();
@@ -461,18 +464,24 @@ function NewSessionDialog() {
     .replace(/^-|-$/g, '')
     .slice(0, 40);
   const [branch, setBranch] = useState('');
+  const agentChoices = useStore((s) => s.settings.agentOrder);
+  const accounts = useStore((s) => s.agentAccounts);
+  const [agentChoiceKey, setAgentChoiceKey] = useState('');
   useEffect(() => {
     if (open) {
       setWorkspaceId(preferred?.id ?? '');
       setTitle('');
       setBranch('');
       setBranchMode('new');
+      setAgentChoiceKey('');
     }
     // Only when the dialog opens.
   }, [open]);
   if (!open) return null;
   const ws = workspaces.find((w) => w.id === workspaceId);
   const branchName = branch || (slug ? `kovan/${slug}` : '');
+  const agentChoice =
+    agentChoices.find((o) => agentKey(o) === agentChoiceKey) ?? agentChoices[0] ?? null;
   const close = () => setState({ newSessionOpen: false });
 
   return (
@@ -482,12 +491,13 @@ function NewSessionDialog() {
         onMouseDown={(e) => e.stopPropagation()}
         onSubmit={(e) => {
           e.preventDefault();
-          if (!ws || !title.trim()) return;
+          if (!ws || !title.trim() || !agentChoice) return;
           setBusy(true);
           void startSession({
             workspace: ws,
             title: title.trim(),
             newBranch: branchMode === 'new' ? branchName : null,
+            agent: agentChoice,
           }).then((ok) => {
             setBusy(false);
             if (ok) close();
@@ -554,6 +564,38 @@ function NewSessionDialog() {
                   />
                 )}
               </div>
+              <label className="field-label">
+                Agent for your lane
+                {agentChoice ? (
+                  <select
+                    className="select"
+                    value={agentKey(agentChoice)}
+                    onChange={(e) => setAgentChoiceKey(e.target.value)}
+                  >
+                    {agentChoices.map((o) => (
+                      <option key={agentKey(o)} value={agentKey(o)}>
+                        {optionLabel(
+                          o,
+                          undefined,
+                          o.account ? accounts.find((a) => a.id === o.account)?.name : undefined,
+                        )}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      close();
+                      setState({ settingsSection: 'agents' });
+                      showView('settings');
+                    }}
+                  >
+                    Configure an agent first
+                  </button>
+                )}
+              </label>
               {ws && (
                 <WhatGoesOut workspace={ws} branch={branchMode === 'new' ? branchName : null} />
               )}
@@ -569,7 +611,11 @@ function NewSessionDialog() {
               type="submit"
               className="btn btn-primary"
               disabled={
-                busy || !ws || !title.trim() || (branchMode === 'new' && !branchName.trim())
+                busy ||
+                !ws ||
+                !title.trim() ||
+                !agentChoice ||
+                (branchMode === 'new' && !branchName.trim())
               }
             >
               {busy ? 'Starting…' : 'Start session'}

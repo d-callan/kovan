@@ -1,0 +1,1056 @@
+# Agent, Model, and Work Organization UX Improvement Plan
+
+## Executive summary
+
+The plan has two deliberately separate tracks:
+
+1. **Immediate correctness track:** remove payment UX from normal use, stop pretending unconfigured agents are ready, make agent setup explicit, and fix the mismatch between “add AI teammate” and actually delegated execution.
+2. **Architecture track:** refactor directly toward an authenticated organization/lab product with multi-repo workspaces, durable collaborative projects, and task-centric work. Sessions/runs become internal execution substrate rather than primary user-facing objects.
+
+Important product decisions now fixed:
+
+- Kovan is expected to require sign-in. The first real deployment may be a hosted academic-lab instance where only lab members and explicitly invited collaborators should have access.
+- Full organization/lab members can access every project in the organization.
+- External collaborators can access only projects they were explicitly invited to.
+- There is no valuable existing workspace/session data to preserve. We can rename and refactor directly without backward-compatible APIs, id preservation, dual writes, or migration adapters for current local data.
+- Kovan-managed swarm orchestration is dropped for now. Multiple agents can still work independently on separate tasks/lanes, but Kovan should not ship a lead/worker swarm feature.
+- The built-in Kovan agent remains a first-class optional harness for people who want OpenRouter/custom-provider usage, including JevRouter-style model choice. Users are not forced into it if they prefer Devin, Claude Code, Codex, Antigravity, or another harness.
+- Write scope is initially guidance, not a hard sandbox guarantee. The more important requirement is observability: Kovan should know what each agent did, where it ran, what changed, and whether it touched repositories outside the intended target.
+
+## Non-goals for the first implementation
+
+- No hosted paid model usage, cards, invoices, markup, team billing, or payment onboarding.
+- No Kovan-managed swarm orchestration.
+- No backward compatibility with the current empty/throwaway local workspaces and sessions.
+- No signed-out local-only product mode requirement. Development conveniences are fine, but the product can assume sign-in.
+- No hard guarantee that an external harness cannot write outside its intended repository.
+- No direct multi-repository write execution as a supported workflow; start with read-many/write-one guidance and linked child tasks.
+- No independent AI teammate identities with their own portable credentials. Teammates execute through host/machine-scoped configurations.
+- No cosmetic rename without changing the underlying object model.
+
+## Product principles
+
+1. **No payment UX in this distribution.** Kovan should not offer hosted paid model usage, cards, invoices, markup, monthly payment caps, or team billing.
+2. **Cost visibility is still useful.** Provider-reported token usage and estimated API-equivalent costs can remain as observability, but must not be framed as Kovan billing. Subscription/seat usage should be shown as usage, not pretend dollar spend.
+3. **Authentication is part of the product.** People sign in to Kovan so project access, invitations, audit history, and hosted deployment access control can work.
+4. **Organization members are trusted by default; collaborators are explicit.** Full lab/org members can access every project. External collaborators have no default project visibility.
+5. **Nothing is “ready to execute” until it is executable.** A harness without an authenticated account, a model without a provider, and an AI teammate without a runnable backend are configuration drafts, not ready execution agents.
+6. **No hidden defaults that cannot work.** Do not pre-populate Claude Code, Codex, Kovan, or any other agent in the user’s execution order before the user has configured it.
+7. **Planning is first-class work.** People and agents need a place to discuss, shape, critique, and decompose a project before implementation tasks exist.
+8. **Context scope and write scope are different.** An agent may need to read many repositories while normally writing one.
+9. **Observability beats false enforcement.** If Kovan cannot reliably sandbox a harness, it must not pretend to. It should instead make intended scope clear and record what actually happened.
+10. **Every failure must become a visible next step.** If starting work fails, the UI must say which layer failed: repository binding, checkout/worktree, authentication, model availability, process launch, or server join.
+
+## Object model to make explicit
+
+The UI and docs should consistently use these target definitions. Some require refactoring; do not pretend the current implementation already matches them.
+
+| Concept              | Meaning                                                                                                                                                      | Examples                                                              |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| Organization / lab   | The hosted tenancy and membership boundary. In the initial deployment this is the academic lab                                                               | `walker-lab`                                                          |
+| Organization member  | A full member of the lab/org who can access every project                                                                                                    | a lab student, postdoc, or staff member                               |
+| Collaborator / guest | An external person with access only to explicitly invited projects                                                                                           | a collaborator at another university                                  |
+| Workspace            | A multi-repository working environment: related repos plus machines, integrations, credential references, tools, and shared context                          | “vertebrate evolution workspace”                                      |
+| Repository           | One Git repository. A repository may belong to many workspaces and can be context and/or a write target                                                      | `acme/web`, `acme/api`                                                |
+| Project              | A durable collaborative workstream inside a workspace: discussion, spec/plan, people, agent contributors, and tasks                                          | “mobile checkout redesign”                                            |
+| Project participant  | A person or collaborator with an explicit relationship to a project. Full org members have implicit visibility; guests need this or an accepted invitation   | Dana as owner, Maya as collaborator                                   |
+| Task                 | A durable unit of work in a project. This replaces “session” as the primary user-facing work object                                                          | “implement OAuth login”                                               |
+| Run / agent session  | Internal execution/resume state for an agent working on a task. External CLI/ACP sessions belong here, not in the primary product vocabulary                 | Devin ACP session, Claude transcript                                  |
+| Host machine         | A computer registered by a person or lab that can execute agent configurations through Kovan desktop or an agent connector                                   | Dana’s laptop, shared lab workstation                                 |
+| Agent harness        | The executable program that can perform work                                                                                                                 | Kovan built-in agent, Claude Code, Codex, Devin, Antigravity          |
+| Agent account        | The authenticated identity/configuration a harness runs under                                                                                                | “This computer’s Devin”, “Work Claude”                                |
+| Model                | The model or model choice used by a harness/provider                                                                                                         | Devin default, a pinned Devin model, Claude Sonnet through OpenRouter |
+| Agent configuration  | A host-scoped runnable combination of machine + harness install + account/key reference + model + permission defaults. It is not portable to another machine | “Devin / This computer / default”                                     |
+| AI teammate          | A reusable persona/contributor with instructions and permissions. It may advise during planning and/or execute tasks when bound to a runnable configuration  | “Maya, full-stack developer”                                          |
+| Lane                 | One participant’s live execution stream inside a task                                                                                                        | Dana’s lane, Maya’s lane                                              |
+| Plan step / subtask  | One owned, ordered unit of work inside a task or project plan                                                                                                | “Implement the API endpoint”                                          |
+| Harness subagent     | An implementation detail inside a particular harness/run. Kovan does not currently orchestrate its own swarm                                                 | a Devin-internal subtask                                              |
+
+A useful diagram or compact explanatory card should appear in Getting Started, the Agents settings empty state, project creation, and the first task creation flow.
+
+## Hosted organization and project access model
+
+### Authentication
+
+Kovan can require sign-in. This is appropriate for the initial hosted academic-lab deployment because access control, invitations, audit history, and collaboration identity all depend on authenticated users.
+
+Kovan sign-in is distinct from harness authentication:
+
+- signing into Kovan identifies the person to the hosted application;
+- signing into Devin/Claude/Codex/etc. authorizes a particular machine/harness to run that agent;
+- configuring OpenRouter or another provider authorizes the built-in Kovan agent on a particular host.
+
+The UI should not conflate these three sign-ins.
+
+### Membership classes
+
+Use a simple organization membership model:
+
+| Class                          | Meaning                                                                                                                                      |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Owner/admin                    | Can administer organization settings, people, shared infrastructure, and all projects; can invite collaborators to any project               |
+| Full member / lab member       | Can access every project, create workspaces/projects, manage their own machines/agents, and invite collaborators to projects they own/create |
+| Collaborator / guest           | Can access only projects they were explicitly invited to; may still use/manage their own machine and agent configuration for that work       |
+| Service/API identity if needed | Machine- or integration-scoped access, separate from human membership                                                                        |
+
+A collaborator may need a guest membership row for authentication/tenancy, but that must not imply full organization membership or default visibility.
+
+Hosted access must not be open registration followed by implicit membership. Signing in with an email address should create at most an unaffiliated identity until the person is invited/approved. The deployment needs an explicit bootstrap path for the first owner/admin, then invitation/approval flows for everyone else. Collaborator invitations should identify the inviter/project, expire, be revocable, and record acceptance.
+
+### Project visibility rule
+
+Initial rule:
+
+- every full organization member can view and join every project in the organization;
+- every collaborator/guest can access only projects where they have an accepted explicit invitation/participation;
+- project participation can still affect editing/delegation rights, but lack of participation does not hide a project from a full organization member;
+- collaborators should see people/participants relevant to their projects, not the entire organization directory unless explicitly granted broader access.
+
+This is deliberately simpler than a general private-project system. If private lab-member projects are needed later, add a project visibility mode deliberately rather than weakening the collaborator rule.
+
+### Visibility matrix
+
+| Artifact/capability                                  | Full org member                               | Collaborator/guest                                                         |
+| ---------------------------------------------------- | --------------------------------------------- | -------------------------------------------------------------------------- |
+| Project list/metadata                                | All projects                                  | Invited projects only                                                      |
+| Project discussion/spec/tasks/proposals              | All projects                                  | Invited projects only                                                      |
+| Task transcripts/runs/comments                       | All projects                                  | Invited projects only                                                      |
+| Organization people directory                        | Yes                                           | No; only relevant project participants                                     |
+| Workspace metadata needed for project context        | All workspaces                                | Only workspaces containing invited projects, limited to necessary metadata |
+| Repository metadata needed for project context       | All project-associated repos                  | Only repositories used by invited projects                                 |
+| Create workspaces/projects                           | Yes                                           | No by default                                                              |
+| Invite collaborators                                 | Project owner/creator; admins for any project | Only if explicitly given project-owner-like permission                     |
+| Personal machine/agent configuration management      | Own machines/configs                          | Own machines/configs, limited to invited-project work                      |
+| Shared machine/credential administration             | Admin/operator roles only                     | No by default                                                              |
+| Agent execution using own configured machine/account | Subject to task/project role                  | Subject to invited project role                                            |
+
+### Creation and resource ownership rules
+
+Organization administration should not bottleneck ordinary lab work:
+
+- any full organization member can create a workspace or project for work they are involved in;
+- full members can connect repositories to workspaces they create using repository credentials/integrations they are personally authorized to use; shared organization credentials remain operator/admin-controlled;
+- the project creator is initially the project owner;
+- a project owner/creator can invite collaborators to that project;
+- organization admins can invite collaborators to any project;
+- collaborators do not get workspace/project creation rights by default;
+- every person, including a collaborator, can manage their own host machines and agent configurations;
+- organization admins manage shared lab machines, shared credentials, organization settings, and membership—not every individual’s personal laptop or Devin/Claude account.
+
+Machine administration is therefore not synonymous with organization administration. Personal execution resources belong to the person; shared execution resources need separate operator/admin permissions.
+
+### Workspace membership should stop being the primary user-facing authorization boundary
+
+The current workspace viewer/commenter/editor/owner model does not match the desired lab model. In the target model:
+
+- organization membership class determines default project visibility;
+- project participation/invitation determines collaborator access and contribution rights;
+- workspace administration/infrastructure permissions determine who can manage repos, machines, credentials, and integrations;
+- a person does not become a full organization member merely because they were invited to collaborate on one project.
+
+This means the existing workspace membership authorization model should be replaced rather than layered with exceptions.
+
+### Repository access caveat
+
+Kovan cannot revoke access someone already has through GitHub/GitLab or a local clone. Kovan can control:
+
+- which projects/server-held artifacts they can read;
+- which repositories Kovan provisions through its relay;
+- which credentials/machines it makes available;
+- what agents include in prompts/transcripts;
+- what project activity it records and displays.
+
+Credentials should be scoped per repository or narrowly defined credential reference. Do not use one broad token merely because a repository is attached to multiple workspaces.
+
+## Current implementation facts that caused confusion
+
+These are not just visual issues; they are reflected in the implementation.
+
+### Billing and payment assumptions
+
+- Settings includes `Billing & usage`, team billing, monthly caps, Stripe/card flows, invoices, and “provider cost × 1.05” language in `apps/desktop/src/renderer/src/components/SettingsView.tsx`.
+- Server payment code exists under `apps/server/src/billing/`, with billing migrations and tests.
+- `modelBilling` is part of desktop settings and influences readiness/failover behavior.
+- The Models page and provider settings mix useful catalog/cost information with payment concepts.
+
+### Agents and models are conflated
+
+- `Agents` contains harness detection, account setup, execution ordering, skills/tools/plugins, and background work.
+- `Model keys & spend` contains OpenRouter/custom provider keys, built-in agent defaults, billing selection, and spend.
+- `Models` is primarily a model catalog and benchmark/pricing browser, but its relationship to configured agent harnesses is unclear.
+- The built-in Kovan agent is the harness that directly uses the OpenRouter-style catalog; external harnesses such as Devin have their own account/model catalogs.
+
+### The default order is misleading
+
+`apps/desktop/src/shared/settings.ts` currently defaults `agentOrder` to Claude Code, Codex, and Kovan/JevRouter even if none are configured. The UI then has to explain why steps are skipped. This is backwards: setup should start empty and require an explicit valid choice.
+
+### Session joining uses indirect global state
+
+`joinSession` in `apps/desktop/src/renderer/src/services/sessions.ts` uses `settings.agentHarness` rather than asking the user which configured agent should join the session. External harnesses are joined with model `"default"`, and `session:lane` in `apps/desktop/src/main/ipc.ts` similarly derives harness/model from global settings. This makes the result depend on whatever the composer last happened to select.
+
+### AI teammates are not clearly bound to execution backends
+
+- The People page can create role-based AI teammates before any valid agent configuration exists.
+- The teammate model field is a freeform input with a datalist, not a validated select.
+- Catalog roles create teammates using the user’s current built-in-agent model, not an explicit harness/account/model choice.
+- Server-side `addToSession` chooses only `claude-code` or `kovan` based on machine metadata; it does not represent Devin/Antigravity/Codex as first-class execution options.
+- The visible “Add an AI teammate…” control inserts a participant but does not itself start a lane or turn. Current execution starts only through paths such as mentions/swarm launch/host pickup, so adding can appear successful while nothing runs and no startup error exists to surface.
+- Creating an AI teammate currently creates a user of kind `agent` with editor membership in the entire workspace, which is incompatible with least-privilege project access.
+
+### Session lifecycle is unclear
+
+- Active sessions can be ended from inside the session room.
+- Delete is only visible inside the session room and only once the session is no longer active.
+- Session cards in Mission Control do not expose lifecycle actions.
+- “Leave”, “End session”, and “Delete session” are adjacent but not explained in terms of who/what is affected.
+
+### Current organization/workspace authorization does not match the lab model
+
+- Organization is mostly an administrative tenant.
+- Real access control is workspace membership.
+- People invited to a workspace are currently made ordinary organization members, which conflicts with the desired collaborator/guest distinction.
+- Workspace viewers can read broad workspace artifacts such as sessions/transcripts/memories.
+- AI teammates are created as workspace editors rather than project-scoped participants.
+- Existing machine records are workspace/organization-scoped rather than clearly personal versus shared execution resources, so the hosted-server-to-personal-laptop flow needs explicit ownership and dispatch authorization.
+
+### Current swarm support should not be preserved as a product commitment
+
+The current session machinery includes swarm/subagent concepts, but the detached runner is centered on Kovan’s built-in agent/model stack. External harnesses are not first-class swarm executors. Since Kovan-managed swarms are being dropped for now, the plan should not spend effort making that runner harness-neutral. Harness-internal subagents can still exist inside a run, but Kovan does not need to present or orchestrate them as a product feature initially.
+
+## Hosted deployment topology
+
+The server does need a reachable network address/URL, but that does not mean everyone must use a browser as the primary interface.
+
+There are three separate concerns:
+
+1. **Control-plane server** — the hosted Kovan server reachable by every participant’s client/connector, for example `https://kovan.lab.example.edu` or a private VPN/LAN address. It owns authentication, organizations/projects/tasks, invitations, coordination, artifact metadata, events, and run assignments.
+2. **Primary user client** — Kovan desktop can be the main interface for lab members: editor, projects/tasks, agent setup, machine connector, and execution host in one app.
+3. **Browser surface** — useful for invite acceptance, account setup, lightweight review/commenting, and download instructions. It does not need to be the primary daily interface initially.
+
+A workable desktop-first deployment is therefore:
+
+- run the server at a reachable URL with TLS and no open registration;
+- lab members install Kovan desktop and sign it into that server;
+- their desktop acts both as the user interface and as their personal machine connector;
+- ordinary collaboration happens inside desktop without requiring everyone to use the web app;
+- browser pages remain available for email invite acceptance, authentication handoff, and installation/download instructions.
+
+External collaborator flow:
+
+1. A project owner or admin invites them by email to a specific project.
+2. The email links to the hosted invite page.
+3. They authenticate/accept the invitation.
+4. The invite completion page instructs them to install Kovan desktop/connector if they need to run agents or work with local code.
+5. After installation and sign-in, the invited project appears in their desktop app.
+6. If they only need lightweight discussion/review, a browser interface can eventually suffice, but agent execution always requires a local connector on the machine that should run the agent.
+
+Network exposure requirement:
+
+- The server must be reachable from every participant’s desktop/connector.
+- It may be public internet-facing with TLS/authentication, or private to a lab VPN/LAN if all participants—including external collaborators—can use that private network.
+- If external collaborators are not on the VPN/LAN, the server needs an internet-reachable endpoint even if sign-up is closed.
+- Participant laptops do **not** need public exposure; their connectors make outbound connections to the server.
+
+## Personal machines and server-hosted execution
+
+A hosted Kovan server cannot directly execute Devin or another CLI on someone’s laptop. The laptop needs a Kovan-controlled execution connector: initially Kovan desktop and/or an agentd-style daemon signed into the hosted server.
+
+Target flow:
+
+1. The person signs into Kovan on the web/desktop.
+2. Their laptop runs the Kovan desktop app or lightweight agent connector.
+3. The connector signs in and makes an outbound authenticated connection to the hosted server; the server does not need inbound network access or SSH to the laptop.
+4. The connector advertises machine identity, owner, online status, available repositories/checkouts, installed harnesses, and host-scoped agent configuration capabilities.
+5. The server stores machine/capability metadata and secret references, not the raw Devin/Claude/provider credentials.
+6. When the person chooses `Devin — this laptop — default` and delegates work, the server creates/queues a run assignment for that machine.
+7. The connector claims the assignment, materializes the checkout/worktree/context, starts the harness locally, and streams status/events/diff/activity back to the server.
+8. If the laptop is offline or the connector is not running, the run is visibly queued/unavailable rather than silently failing.
+
+Personal machines should default to owner-only dispatch. A collaborator may use their own laptop for invited project work, but project authorization still limits what tasks/repositories may be assigned to that machine. Shared lab machines are a separate resource class with explicit operator/admin control. Machine access is remote-code-execution capability and must never be granted merely because someone can view a project.
+
+This model means the browser-hosted UI can coordinate work while execution remains on personally controlled machines. It also explains why a user may need both the hosted web sign-in and a running connector on the machine that should execute agents.
+
+Credential handling needs to distinguish two cases:
+
+- **Harness/provider credentials** such as Devin, Claude, OpenAI, or OpenRouter keys stay on the host whenever possible; the server stores only configuration references/metadata.
+- **Git repository credentials** may need broader availability if the server relay or another machine must clone/fetch/push. Kovan must not silently upload local git credentials. The user explicitly chooses whether a machine may use local-only git credentials or whether a narrowly scoped credential is stored/provisioned for server/relay use, and the UI shows which mode is active.
+
+A repository already present and readable on the selected machine can be used locally without server-side credentials. Missing credentials or missing checkouts should produce explicit choices rather than silent failure.
+
+## Agent and model settings redesign
+
+### Replace the current AI settings sections with three clearer sections
+
+#### 1. Agents
+
+Purpose: configure things that can execute work.
+
+Contents:
+
+- installed harness detection: Kovan built-in agent, Claude Code, Codex, Devin, Antigravity;
+- harness account setup;
+- runnable host-scoped agent configurations;
+- default/fallback ordering, but only after at least one valid configuration exists;
+- permissions and failover behavior.
+
+Recommended empty state:
+
+> No runnable agents yet. Choose an installed agent, connect its account or model provider, then add it here. Kovan will not use an agent you have not configured.
+
+#### 2. Model providers
+
+Purpose: configure credentials/endpoints used by the built-in Kovan agent or compatible providers.
+
+Contents:
+
+- OpenRouter key;
+- custom OpenAI-compatible providers;
+- provider health and available models;
+- informational provider-reported usage/cost;
+- built-in Kovan agent default model selection.
+
+Remove payment selection from this page. The built-in Kovan agent remains supported: it can use OpenRouter/custom providers and JevRouter-style model routing for people who prefer that workflow or do not have a dedicated external harness.
+
+#### 3. Model catalog
+
+Purpose: browse/select models available through configured providers.
+
+This can remain a separate section, but its description must say it is a catalog for the built-in Kovan agent and custom/OpenRouter providers, not a hosted Kovan billing surface. External harness model catalogs belong in the harness configuration because they are account/host-specific.
+
+### Remove billing surfaces
+
+Remove or hide:
+
+- Settings navigation item `Billing & usage`;
+- `Pay for models through Kovan`;
+- `Team billing`;
+- monthly payment allowance/cap controls;
+- Stripe/card setup and invoices;
+- “provider cost × 1.05” / markup language;
+- `modelBilling` choices such as “My key, else Kovan” and “Kovan billing”;
+- paid/failover warnings that distinguish subscriptions from Kovan paid usage.
+
+Keep, but relabel as informational and precise:
+
+- provider-reported metered usage;
+- estimated API-equivalent token costs where useful for comparing models;
+- subscription/seat usage as usage, not pretend dollar spend;
+- workspace/project/task usage summaries.
+
+Server-side plan:
+
+1. Remove all desktop/web payment entry points and make payment APIs unreachable by default.
+2. Stop using billing state in readiness, failover, team, swarm remnants, or model-selection decisions.
+3. Remove Stripe configuration requirements from local/self-hosted setup.
+4. Delete billing routes/tests or place them behind an explicit unsupported commercial-service feature flag. Since there is no valuable billing data in this deployment, there is no need for a careful historical-payment migration.
+
+## Agent setup flow redesign
+
+### A. Start with an empty execution order
+
+- Change the default `agentOrder` to empty.
+- Allow the order list to be empty; remove the “cannot remove last item” constraint.
+- Disable “Auto” until at least one runnable configuration exists.
+- If no runnable agent exists, the composer should show a clear setup state rather than a model/agent picker full of unusable choices.
+
+Because existing local data is disposable, migration behavior can be simple: drop invalid/unconfigured entries rather than building elaborate migration UI.
+
+### B. Separate detection, authentication, and use
+
+The Agents page should be organized as a checklist:
+
+1. **Detected on this machine** — binary/path/version.
+2. **Connected account** — which identity/account Kovan may use.
+3. **Model choice** — harness default or explicit model.
+4. **Ready to use** — passes a real lightweight readiness check.
+5. **Used by default** — optional ordering/failover.
+
+Status labels should be precise:
+
+- `Not installed`
+- `Installed, account not connected`
+- `Connected, not added to default agents`
+- `Ready`
+- `Unavailable: <reason>`
+
+Avoid “Terminal only” unless the user is told exactly what capability is missing.
+
+### C. Add a guided first agent setup
+
+A single modal or wizard should complete the minimum path:
+
+1. Choose an installed harness.
+2. Use this computer’s existing sign-in or add a separate account.
+3. Choose default or a validated model.
+4. Run a test prompt/session health check.
+5. Save as a runnable configuration.
+6. Optionally make it the default.
+
+The Getting Started step should link directly to this wizard, not drop the user into the broad Agents settings page.
+
+### D. Treat agent configurations as host-scoped capabilities
+
+An agent configuration is valid only in context:
+
+- machine/host;
+- harness binary/installation;
+- account/key reference;
+- model choice/catalog availability;
+- permission defaults;
+- harness capabilities.
+
+A configuration valid on a desktop is not automatically valid on agentd or another machine. Delegation must choose both the host and the configuration available there. Kovan should reference configured accounts/keys without copying personal provider keys or CLI credentials to the server or unrelated machines. Server-side validation can enforce schema and consistency, but only the selected host can truly verify sign-in, binary availability, model catalog access, and process startup.
+
+## AI teammate redesign
+
+### Proposed model
+
+An AI teammate should have:
+
+- name;
+- role/persona instructions;
+- permission mode;
+- optional default execution binding;
+- optional usage guardrails;
+- project participation/delegation rules.
+
+Separate two capabilities that are currently conflated:
+
+1. **Planning contributor** — can be invoked to critique a spec, summarize discussion, generate a plan, or propose tasks. This can use the invoking user’s selected runnable agent configuration, so the persona does not need a standing autonomous backend merely to give feedback.
+2. **Delegated executor** — can be assigned runnable work and start its own lane. This requires an explicit valid host-scoped execution binding.
+
+Recommended default execution binding: inherit the host’s current runnable agent configuration. This avoids pretending a teammate has its own independent runtime when it actually executes on the host machine/account.
+
+AI teammates must not be unconditional workspace editors. Their effective access should be constrained by the project/task they are participating in and by the delegating user/host permissions. They are automation personas, not full organization members.
+
+### Creation flow
+
+Make adding an AI teammate a two-step wizard:
+
+1. **Persona**: name, ready-made role or custom instructions, permission mode.
+2. **Execution**: choose how it runs when delegated work, with only validated runnable options.
+
+If no runnable agent configuration exists, do not mark the teammate as executable. Either:
+
+- allow creation explicitly as a planning/persona draft with a visible “Needs agent setup before delegation” state; or
+- block creation in flows whose purpose is autonomous execution.
+
+The key is honesty: a persona may assist planning through the invoker’s configured agent, but it must not appear ready for delegated execution until it has a valid runtime path.
+
+### Replace freeform model input
+
+- Use a select populated from validated models for the chosen harness/provider.
+- For external CLIs, use their live catalog when available; otherwise allow “default” and clearly say the CLI chooses.
+- For the built-in Kovan agent, use the configured OpenRouter/custom-provider catalog and allow JevRouter-style routing where appropriate.
+- Do not accept arbitrary text unless an advanced custom-provider flow explicitly requires it.
+- Validate server-side schema/consistency and host-side executability.
+
+### Clarify relationship to projects, tasks, and lanes
+
+In the UI:
+
+- AI teammate templates/personas may be reusable across an organization or workspace;
+- adding one to a project makes it a planning participant/contributor, not necessarily an autonomous executor;
+- delegating a task to one creates a lane for that teammate;
+- the lane runs on a specific host machine using a specific host-scoped agent configuration;
+- multiple agents may work independently on separate tasks/lanes, but there is no Kovan-managed swarm.
+
+Suggested copy:
+
+> AI teammates are reusable personas. They can advise during planning, but they do not execute work by themselves. When delegated a task, they run as a lane on the selected machine using a validated agent configuration.
+
+## Workspace/project/task architecture decision
+
+### Target hierarchy
+
+```text
+Organization / lab     authenticated tenancy and membership boundary
+  → Workspace          multi-repo working environment
+    → Project          durable collaborative workstream
+      → Task           durable unit of work
+        → lanes/runs/harness-internal subagents
+```
+
+Do **not** make Session a primary user-facing peer concept. External agents may have their own CLI/ACP sessions, and Kovan may keep internal session/run state for resumption, but users should not have to understand “session” as a separate durable object.
+
+Because there is no valuable existing data, this can be a direct refactor:
+
+- rename/replace session schema and APIs directly rather than maintaining compatibility adapters;
+- do not preserve current session IDs as a product requirement;
+- reset local development databases if helpful;
+- update desktop, server, CLI, agentd, web, realtime events, and tests together in the monorepo;
+- do not build migration shims for external consumers until real users/data exist.
+
+The no-backward-compatibility window ends once the hosted lab pilot creates real data. Before that pilot, establish normal migration discipline so future refactors do not repeat this wipe-and-rebuild assumption.
+
+### Project as a collaborative planning space
+
+A project must be useful before implementation tasks exist. It should provide:
+
+- a project overview/spec that can evolve;
+- discussion/chat involving people and agents;
+- a collaborative planning mode;
+- a Markdown spec/plan artifact;
+- a task list/plan with proposals, dependencies, owners, and states;
+- project activity/history;
+- a fluid set of full-member participants and explicitly invited collaborators.
+
+The planning mode should support at least:
+
+1. writing or importing a natural-language description;
+2. asking an agent to critique the plan;
+3. asking an agent to generate a proposed spec/plan;
+4. asking an agent to propose tasks and dependencies;
+5. humans editing, reordering, accepting, rejecting, or merging proposals;
+6. delegating tasks to people or agents only when the work is ready.
+
+### Project artifact storage decision
+
+Use different storage for different artifact types:
+
+- **Project conversation/chat:** project-scoped conversation records for people and agents, durable by default so the project history remains reviewable. Raw agent run transcripts/logs can be bulkier and may have separate retention rules, but the project conversation, decisions, spec, and accepted tasks must not silently expire. If reusing the existing encrypted transcript/event pipeline is straightforward, reuse it; otherwise do not block the first implementation on new cryptography. The hard requirement is correct project authorization, ordering, attribution, retention behavior, and reviewability. Do not claim end-to-end encryption unless that is actually implemented.
+- **Spec/plan:** durable Markdown document content with authorship and revision history. It should be exportable/visible as `.md`, not buried in chat.
+- **Tasks/proposals/dependencies:** relational records linked back to the conversation/spec revision that motivated them.
+- **Agent-generated proposals:** stored as proposal artifacts and clearly marked as proposals until accepted by a person.
+
+The important implication is that encryption at rest and authorization solve different problems. Encryption/retention management can reduce operational exposure of sensitive agent output, but it does not enforce who may read a project inside the hosted application; server-side project authorization does. Since the first deployment is a trusted hosted lab service, prioritize correct access enforcement and artifact linkage. Reuse existing transcript encryption where practical rather than inventing a second secret-management system.
+
+This satisfies the core requirement: people and agents can chat, produce a Markdown plan, and keep track of the chat, the plan, and agreed tasks. It avoids losing decisions in an unstructured transcript.
+
+Because multiple people may edit/comment concurrently, the first version needs explicit authorship, revision history, and predictable conflict behavior. A full collaborative editor/CRDT is not required initially, but silent last-write-wins loss of a spec is not acceptable. A simple revision/conflict flow is sufficient for the prototype.
+
+### Multi-repo direction
+
+Introduce **Repository** as a first-class backend concept rather than treating the workspace itself as the repo.
+
+Target model:
+
+```text
+Organization
+  → Repository         canonical repo identity within/for the organization
+
+Workspace
+  ↔ workspace_repositories
+    → Repository       many-to-many: one repo may belong to many workspaces
+```
+
+Tasks should distinguish:
+
+- **context repositories**: repositories the agent may read/search/use for context;
+- **write target**: the repository where the task is expected to produce changes.
+
+Initial execution guidance: **read many, write one**.
+
+A task may use several workspace repositories as context but normally has one primary write target, one branch/changeset, and normally one PR. If a logical piece of work needs writes in multiple repos, represent it initially as linked/coordinated child tasks under the same project or parent task. Dependencies between those child tasks can express ordering, but Kovan should not imply transactional multi-repository merging.
+
+Do not box the implementation into a permanent single-write corner:
+
+- use repository arrays/join tables rather than singular repo fields in new APIs;
+- model branch/PR/diff state as per-target change sets, even if only one target is initially recommended;
+- keep context repositories separate from write targets;
+- repo-qualify file paths in project/task/comment/memory/lock/live-work APIs so overlap detection only treats the same repository+path as a direct write conflict.
+
+### Write scope is guidance; observability is required
+
+Kovan should tell the agent which repository is the intended write target, but initially this is a policy/instruction rather than a guaranteed sandbox boundary. External harnesses have different sandboxing models, and the user does not need Kovan to promise hard isolation.
+
+The required product capability is observability:
+
+- which host/machine and agent configuration ran;
+- which external CLI/ACP session/run id was used;
+- which repositories and revisions were supplied as context;
+- which repository was the intended write target;
+- which files changed, where, and in which repository;
+- commands/tool activity where available;
+- branches, commits, diffs, checks, and PRs produced;
+- whether the agent appears to have touched a repository outside the intended target.
+
+If a write outside the intended target is detected, Kovan should show it as a deviation, not hide it. If the harness does not provide enough information to know, the UI must say the write scope is unverified rather than falsely reporting compliance.
+
+### Multi-repo execution environment
+
+Each task run should have:
+
+- one primary write checkout/worktree for the target repository and branch;
+- zero or more context repository checkouts/materializations;
+- a repo map given to the agent: name, path, role (`context` or `write`), branch/revision, and intended write permission;
+- context revisions recorded for reproducibility, preferably pinned commits or clearly labeled moving branches;
+- machine scheduling that verifies the write repository and needed context repositories are available on the selected host, or reports a precise missing-repository error;
+- graceful behavior when a context repo is unavailable: the user chooses whether the task may proceed with reduced context;
+- post-run change detection and reporting even when write-scope enforcement is only advisory.
+
+Where feasible, context repositories should be read-only worktrees/clones rather than the user’s live checkout. Read-only materialization is still useful even if it is not a complete sandbox guarantee.
+
+### Task lifecycle replaces session lifecycle
+
+The user-facing lifecycle should be task-oriented:
+
+- `Draft` — being shaped;
+- `Ready` — specified and available to pick up;
+- `In progress` — one or more lanes/runs active;
+- `Blocked` — needs a decision, approval, person, or dependency;
+- `In review` — changes produced and awaiting review/merge;
+- `Done` — accepted/merged or otherwise completed;
+- `Cancelled` — intentionally abandoned;
+- plus archival/deletion semantics for cleanup.
+
+“Pause agents”, “stop this run”, “leave this task”, and “delete task history” are separate actions. They should not be conflated into the current ambiguous leave/end/delete session cluster.
+
+Projects also need their own simple lifecycle—active, completed, and archived at minimum. Archiving a project should not delete repositories, task history, or transcripts. Deletion must be a separate explicit action with clear consequences.
+
+## Project and task flow redesign
+
+### Creating a project
+
+Project creation should ask for:
+
+- workspace;
+- name and short goal;
+- relevant repositories in that workspace;
+- optional initial spec/description;
+- whether to start in discussion/planning mode or create an initial task immediately;
+- optional collaborator invitations.
+
+It should not require a complete list of people, agents, or tasks upfront. Full organization members do not need invitations merely to see the project; invitations are primarily for collaborators/guests or for marking explicit ownership/participation.
+
+### Project planning mode
+
+The project view needs a dedicated planning surface, not just a chat transcript. It should show:
+
+- current spec/goal as Markdown;
+- open questions;
+- decisions;
+- proposed plan;
+- proposed tasks with dependencies and suggested owners;
+- discussion/chat attached to the project, plan, or specific proposals;
+- agent-generated proposals clearly marked as proposals until accepted;
+- revision history and authorship.
+
+Useful actions:
+
+- `Ask agent to critique plan`;
+- `Ask agent to propose tasks`;
+- `Turn proposal into task`;
+- `Invite collaborator`;
+- `Add full member as owner/participant`;
+- `Assign/delegate when ready`.
+
+Implementation default: planning invocations are explicit foreground or queued runs using the invoker’s selected runnable configuration, and their output is stored as a proposal/comment artifact. They should not silently become always-on autonomous project members. If asynchronous planning is desired, the user must be told where it runs and which account/model it uses.
+
+### Creating or picking up a task
+
+Task creation/pickup should expose:
+
+- project and workspace;
+- title/spec/acceptance criteria;
+- context repositories;
+- primary write repository;
+- branch/worktree behavior;
+- whether a Git remote is required for collaboration;
+- whether the user is participating directly, watching, or delegating;
+- which configured agent will run, if any.
+
+Recommended actions:
+
+- `Create task`;
+- `Create and start`;
+- `Pick up task`;
+- `Delegate to agent/teammate`.
+
+If there is no runnable agent, delegation should route into agent setup or clearly remain a human task.
+
+### Joining or participating in a task
+
+Replace indirect global-setting behavior with an explicit chooser:
+
+> Join as:
+>
+> - Devin — This computer — default model
+> - Claude Code — Work — default model
+> - Kovan — OpenRouter — claude-sonnet-… or JevRouter
+
+The chooser should list only runnable configurations. The selected configuration should be sent to the server and used when creating the lane, not reconstructed later from global composer settings.
+
+Copy should distinguish:
+
+- `Join task` — participate as a person;
+- `Join with my agent` — start a lane with a chosen configured agent;
+- `Watch` — observe without running an agent.
+
+### Adding an AI teammate to work
+
+The current dropdown should become an explicit flow:
+
+1. Choose teammate/persona.
+2. Choose whether it is advising in planning or executing a task.
+3. For execution, show where it will run (`this machine`, a registered machine, or another host if supported).
+4. Show the agent configuration it will use.
+5. Confirm.
+6. Show progress states: `Joining work → opening checkout → starting agent → lane live`.
+
+Failures must map to actionable messages:
+
+- workspace/repository not bound locally;
+- no checkout/worktree;
+- agent not configured;
+- account signed out;
+- model unavailable;
+- process failed to start;
+- server rejected join;
+- lane stream disconnected.
+
+Do not leave the user with only a participant row and no explanation.
+
+### Coordination without Kovan-managed swarms
+
+Dropping swarm support does not mean dropping isolation or parallel work. The simpler model is:
+
+- project plans decompose work into tasks/subtasks;
+- each delegated task or subtask gets its own lane/run/context;
+- multiple people/agents can work independently on separate tasks;
+- dependencies, handoffs, and ordering are visible in the project plan;
+- file-overlap warnings and locks can still help coordinate concurrent writers, repo-qualified by repository+path;
+- harness-internal subagents are treated as implementation details of a run unless a harness exposes useful structured information.
+
+There is no automatic Kovan lead agent splitting a goal across worker agents and no Kovan-managed swarm panel in the first target implementation.
+
+## Direct refactor shape
+
+Because backward compatibility is not required for current data, prefer a clean target schema over adapters. A sketch:
+
+```text
+organizations
+organization_memberships         owner/admin/member/guest-collaborator
+workspaces
+repositories                     canonical org repository identity
+workspace_repositories           many-to-many workspace/repo association
+workspace_repo_credentials       scoped credential references
+machines                         personal/shared ownership, connector identity, online state
+machine_repositories             host repo availability and checkout metadata
+machine_agent_capabilities       host-scoped harness/config capability metadata
+projects
+project_participants             explicit participants, including collaborators
+project_invitations
+project_documents / spec_revisions
+project_conversations / events
+project_task_proposals
+tasks
+task_participants
+task_repositories                context/write associations
+task_change_sets                 per-repository branch/PR/diff state
+task_runs / agent_sessions       internal execution/resume records
+lanes / run_events               live execution/activity streams
+```
+
+This is a sketch, not final schema. Important implementation rules:
+
+1. Centralize project/repository authorization rather than scattering exceptions through routes.
+2. Represent full-member project access as an organization-level rule; do not create fake participant rows for every member/project combination.
+3. Represent collaborators as guests with explicit project participation/invitation.
+4. Associate repositories canonically at organization level and allow many-to-many workspace associations.
+5. Repo-qualify file paths and artifact references from the start.
+6. Model task repository associations and change sets as collections even when the UX recommends one write target.
+7. Keep external CLI/ACP session identifiers as run metadata, not user-facing objects.
+8. Remove or refactor workspace membership roles that no longer match the access model rather than layering project exceptions on top of them.
+9. Model machine ownership and dispatch authorization explicitly: personal machines are claimed by their owner’s connector credentials and default to owner-only use; shared machines require operator grants.
+10. Make schema migrations correct for fresh installations now; add upgrade migrations before real lab data exists.
+
+## Refactor risk and implementation health assessment
+
+This is still a high-coupling refactor, even without backward compatibility. A source scan of `apps/` and `packages/`, excluding dependencies/build output, currently finds approximately:
+
+- `workspaceId`: **121 files / 1,324 matches**;
+- `sessionId`: **108 files / 1,277 matches**;
+- billing/managed-payment references: **88 files / 869 matches**.
+
+These counts are not all independent logic—many are tests, schema types, events, and repetitive references—but they show the scale of the rename/refactor.
+
+Highest-risk areas:
+
+1. **Authorization replacement:** moving from workspace membership to organization membership class + project participation is a semantic rewrite, not a field rename.
+2. **Path identity:** paths must become repo-qualified or comments/locks/activity/file references will collide once multiple repos share a workspace.
+3. **Machine and checkout binding:** desktop bindings are one workspace→one folder and session checkouts are single-root, while agentd already has multi-repo-shaped data that does not match desktop/server assumptions.
+4. **Session-centric API rename:** desktop, CLI, web, mobile/desk, realtime events, webhooks, transcripts, comments, plans, and runner state all speak session today. Breaking them is acceptable now, but they must move together.
+5. **Billing removal breadth:** payment/managed-usage logic is cross-cutting and embedded in readiness/failover behavior; removing entry points is quick, but removing all semantics is not.
+6. **Observability varies by harness:** some harnesses may expose structured file/activity information, others only terminal output or git diffs. Do not promise uniform detail until verified.
+
+The absence of migration constraints reduces risk, but it does not make the refactor small. The correct posture is direct but staged refactoring with tests and explicit rollout gates.
+
+## Engineering work items
+
+### Phase 0 — correct and instrument the add-agent semantics
+
+The core mismatch is already known: adding an AI teammate upserts a participant row but does not itself start execution. Make the intended paths explicit rather than treating this as an unexplained intermittent failure.
+
+- Add structured client/server logging around participant creation, mention execution, host selection, checkout creation, and lane startup.
+- Surface server errors in the session/task UI rather than only using the generic notification path.
+- Split or label current behavior honestly: `Add participant/planning contributor` versus `Delegate/start work`.
+- Record whether a host runner picks up delegated work and where that handoff fails.
+- Add tests for both semantics: participant-only addition does not pretend to run, while delegated execution produces a visible lane/events or an actionable error.
+- Add a test covering external harness join with Devin selected.
+
+### Phase 1 — remove paid-service UX from normal use
+
+- Remove Billing & usage navigation and settings section.
+- Remove Team billing UI.
+- Remove `modelBilling` from desktop settings/readiness/failover logic.
+- Remove or disable the managed-model endpoint path in normal use.
+- Relabel remaining usage as provider-reported informational usage.
+- Disable or delete server billing routes.
+- Update Getting Started and empty states that mention Kovan billing.
+- Update web account/billing pages, docs, CLI authentication/usage copy, shared billing types, model-gateway assumptions, and tests that describe managed usage as a product feature.
+- Keep provider usage limits/cost observability distinct from payment collection; do not accidentally remove useful spend guardrails.
+
+### Phase 2 — make agent configuration explicit
+
+- Default `agentOrder` to empty.
+- Introduce a first-class host-scoped `AgentConfiguration` concept in shared state rather than passing loose harness/model/account fragments around; it must identify the machine/host as well as harness, account reference, model, and permission defaults.
+- Update the composer, readiness checks, work precheck, work join, and lane creation to use the selected configuration.
+- Add the guided setup wizard.
+- Keep the built-in Kovan agent as a first-class optional harness using configured OpenRouter/custom providers and JevRouter-style routing.
+- Drop invalid legacy local settings entries rather than building complex migration UI for disposable data.
+
+### Phase 3 — repair AI teammate execution semantics and drop swarm
+
+- Add validated execution bindings to AI teammates.
+- Constrain model choices.
+- Remove hardcoded Claude/Kovan-only server assumptions where they affect ordinary lane execution.
+- Remove/disable Kovan-managed swarm creation UI and entry points.
+- Delete or quarantine the built-in-agent swarm runner rather than investing in harness-neutral swarm execution.
+- Preserve independent task/lane execution and harness-internal subagent reporting where available.
+- When delegation is requested, make startup asynchronous but visible, with durable status and error reporting.
+
+### Phase 4 — make personal-machine execution explicit
+
+The hosted server-to-laptop path is core product infrastructure, not a multi-repo refinement. Implement it initially for the current single-repo model:
+
+- Register machines with explicit owner, personal/shared scope, connector version, online state, and heartbeat.
+- Support Kovan desktop and/or an agentd-style connector making outbound authenticated connections to the hosted server.
+- Advertise installed harnesses and host-scoped agent configuration capabilities without uploading raw harness/provider credentials.
+- Let users choose a specific online machine/configuration when joining or delegating work.
+- Queue or clearly fail assignments when the machine/connector is offline; never pretend a server can run a laptop-local CLI directly.
+- Enforce owner-only dispatch for personal machines and explicit operator grants for shared machines.
+- Record assignment, machine, configuration, process/run id, status, activity, and errors so the browser UI can follow work happening on the laptop.
+- Distinguish local-only git credentials from explicitly provisioned relay/shared git credentials.
+
+### Phase 5 — implement organization/project access first
+
+This is required before a hosted lab pilot:
+
+- Require/sign-in enforcement appropriate to the deployment.
+- Disable open membership creation: authentication alone must not make someone a lab member.
+- Add first-owner/admin bootstrap and invitation/approval flows for full members.
+- Introduce organization membership classes: owner/admin, full member, guest/collaborator.
+- Introduce the minimal first-class project entity needed for membership/invitation authorization, even before the full task refactor.
+- Implement expiring, revocable project invitations for collaborators without making them full organization members; record inviter and acceptance.
+- Give full organization members implicit project visibility.
+- Restrict collaborators to explicitly invited projects.
+- Restrict organization directory visibility for collaborators.
+- Centralize authorization checks for projects, tasks, conversations, specs, comments, events, usage, machines, and credentials.
+- Define workspace/repository administration permissions separately from project visibility.
+- Model personal versus shared machines: people manage their own machines/configurations, while shared machines require operator/admin permission.
+- Enforce machine dispatch authorization independently from project visibility; viewing a project must not imply permission to execute on someone else’s machine.
+- Add negative authorization tests for every protected artifact type.
+
+### Phase 6 — direct refactor to Workspace → Project → Task
+
+Because current data is disposable, avoid compatibility adapters:
+
+- Expand the minimal project records into the full project model inside workspaces.
+- Rename/refactor sessions into tasks directly and attach them to projects.
+- Make runs/agent sessions internal execution/resume records.
+- Refactor participants, lanes, transcripts/events, comments, plans, branches, diffs, issues, PRs, and usage to task/project ownership.
+- Update desktop, server, web, CLI, agentd, realtime events, and tests together.
+- Reset local development databases if needed.
+- Evolve Mission Control from sessions into projects/tasks.
+- Use task-oriented lifecycle language throughout.
+- Establish proper migration discipline before real pilot data exists.
+
+### Phase 7 — build collaborative project planning artifacts
+
+- Implement project conversation/chat involving people and agents.
+- Implement Markdown spec/plan documents with authorship and revision history.
+- Implement open questions/decisions/proposals.
+- Implement agent critique/plan-generation/task-proposal actions using explicit configured agents.
+- Implement human accept/reject/edit/reorder flows.
+- Link accepted tasks back to the proposal/spec revision/discussion that created them.
+- Implement predictable conflict behavior for concurrent editing.
+
+### Phase 8 — build the multi-repo foundation and observability
+
+- Introduce first-class organization-level Repository rows, reusing existing remote normalization behavior.
+- Add the many-to-many workspace/repository join table; one repo may belong to many workspaces.
+- Move repo URL/default branch/git credentials/bindings toward per-repository records.
+- Extend agentd/desktop connector machine registration into repository-aware scheduling; advertise per-machine owner, personal/shared scope, harness capabilities, repositories/checkouts, and online state. Require the write repo and needed context repos, or produce precise missing-repo/offline-machine errors.
+- Replace desktop one-workspace/one-path bindings with workspace/repository/path bindings.
+- Repo-qualify file paths in new APIs.
+- Implement context repositories vs write target selection and execution repo maps.
+- Treat read-many/write-one as guidance, while recording actual repository/file/branch/PR activity.
+- Implement post-run diff/change detection and intended-scope deviation reporting.
+- Update git relay routes/credentials to be repository-scoped rather than workspace-scoped.
+- Update desktop multi-root/repository switching, cross-repo search, Git state, task checkout metadata, and activity display.
+
+### Target settings navigation
+
+Possible target navigation:
+
+```text
+AI and agents
+  Agents             — runnable harnesses, accounts, defaults
+  Model providers    — keys/endpoints used by built-in/custom provider flows
+  Model catalog      — available provider models and benchmarks
+  Agent tools        — skills, MCP, plugins
+
+Work
+  Workspaces
+  Projects
+  People & teammates
+
+Application
+  General / Editor / Terminal / Keyboard
+
+Account
+  Account / Organization / Privacy
+```
+
+Billing should not appear in this distribution. Organization is meaningful in the hosted lab deployment and can appear in account/admin settings. This is a target end state; near-term phases should still simplify Agents/Model providers/Model catalog immediately rather than waiting for the project migration.
+
+### Cross-cutting verification requirements
+
+Every architecture phase should include:
+
+- server API and authorization tests, especially full-member versus collaborator access;
+- fresh-install schema creation tests now, and upgrade migration tests before real pilot data exists;
+- desktop tests for bindings, checkout resolution, join/start behavior, and visible failure states;
+- runner tests for context isolation, missing repositories, and activity/diff reporting;
+- external harness tests using the fake ACP harness plus at least one live/manual Devin smoke path;
+- connector/machine tests for registration, heartbeat, owner-only dispatch, offline assignments, and no raw harness credential upload;
+- tests that swarm creation UI/entry points are gone or disabled;
+- typecheck, unit tests, relevant integration tests, production build, and formatting before merge.
+
+### Rollout gates
+
+1. **Gate A — immediate correctness:** billing entry points/readiness, explicit agent setup, honest add-agent semantics, and swarm removal can ship without project/multi-repo claims.
+2. **Gate B — hosted access control and execution:** sign-in, full-member/collaborator distinction, project invitations, centralized authorization, personal-machine registration/dispatch authorization, connector heartbeat/offline behavior, and negative tests are required before any hosted lab pilot.
+3. **Gate C — project/task refactor:** projects/tasks replace session vocabulary in the primary UI; project chat/spec/tasks work; existing disposable local data may be reset.
+4. **Gate D — multi-repo technical preview:** many-to-many workspace repositories, repo-qualified artifacts, repository-aware machine scheduling, and activity/diff observability work. Read-many/write-one remains guidance.
+5. **Gate E — broader availability:** multi-repo UX, collaborator workflows, machine administration, audit/history, and operational migration discipline are reliable enough for real ongoing use.
+
+If a gate is not met, the corresponding UI/deployment claim must not ship.
+
+## Acceptance criteria
+
+### Billing removal
+
+- No normal desktop or web screen offers cards, invoices, payment allowances, team billing, or Kovan markup.
+- A fresh install can configure agents without seeing billing setup as a required or suggested path.
+- Usage/cost displays, if present, are explicitly informational and provider-reported.
+
+### Agent setup
+
+- A fresh install starts with no configured agents and no hidden default order.
+- The user cannot mark an unconfigured agent as ready.
+- The first-run wizard can configure Devin end-to-end.
+- The built-in Kovan agent can be configured through OpenRouter/custom providers as an optional first-class harness.
+- The composer and work join/start flows use the same visible host-scoped agent configuration.
+- Every unavailable choice has a plain-language reason and one-click remediation.
+
+### AI teammates
+
+- A teammate cannot be marked executable with an arbitrary invalid model or missing runtime path.
+- The UI distinguishes planning participation from delegated execution.
+- The UI explains that teammates are reusable personas and tasks/lanes are where delegated work runs.
+- Delegating a teammate either produces a live lane or a visible actionable error.
+- Devin-backed execution is represented consistently, not silently forced to Kovan/Claude.
+- AI teammates are not unconditional whole-workspace editors or organization members.
+
+### Organization and access
+
+- Sign-in is required for hosted product use.
+- Authentication alone does not create organization membership or project access.
+- Full organization members can access every project.
+- Collaborators can access only explicitly invited projects.
+- Collaborators cannot enumerate the whole organization merely by being invited to one project.
+- Project invitation does not create full organization membership.
+- Invitations are expiring/revocable/audited.
+- Any full member can create a workspace/project and connect repositories using credentials/integrations they are authorized to use; project creators can invite collaborators to their projects, and admins can invite collaborators to any project.
+- People can register/manage their own host machines and agent configurations without being organization admins.
+- Personal machines default to owner-only dispatch; shared machines require explicit operator/admin permission.
+- Project visibility never by itself grants remote execution on another person’s machine.
+- Collaborators can see only workspace/repository metadata necessary for invited projects, not unrelated workspace infrastructure.
+- Authorization is enforced server-side and covered by negative tests.
+
+### Workspace, project, and task model
+
+- A user can understand that a workspace is a working environment containing repositories, not necessarily a conceptual project.
+- One repository can belong to multiple workspaces.
+- A project can exist before implementation tasks and supports discussion/spec/planning.
+- Project chat, Markdown plan/spec revisions, decisions, and accepted tasks remain linked, durable, and reviewable; they do not silently expire with raw execution logs.
+- Agents can critique plans and propose tasks without being incorrectly represented as ready autonomous executors.
+- The primary work object is presented as a task, not as a confusing long-lived “session”.
+- Task lifecycle actions do not conflate stopping agents, leaving participation, completing work, deleting history, and removing local checkouts.
+- Context repositories and the intended write repository are visibly distinct.
+- Initial execution recommends read-many/write-one while representing repository collections so future multi-write support is possible.
+- Multiple agents can work independently on separate tasks/lanes without sharing full contexts.
+- No Kovan-managed swarm creation/orchestration UI is exposed.
+
+### Observability and write scope
+
+- The UI states which repositories an agent is intended to read and which one it is intended to write before execution starts.
+- Kovan records host/machine, agent configuration, run/session id, supplied context revisions, and intended write target.
+- After execution, Kovan shows actual file/repository/branch/commit/PR changes where detectable.
+- Writes outside the intended target are shown as deviations when detectable.
+- If the harness cannot provide enough information, the UI says write scope is unverified rather than implying compliance.
+- Missing context repositories produce explicit user choices rather than silent reduced-context execution.
+
+## Open questions
+
+### Decide before implementation details settle
+
+1. What exact organization roles are needed beyond owner/admin, full member, and guest/collaborator?
+2. Can every full member edit/join every project by default, or only view and then explicitly join? The current recommendation is the simpler former behavior for a trusted lab.
+3. Should project participants other than the project owner/creator and organization admins be allowed to invite collaborators? The initial recommendation is no unless they are given an owner-like project role.
+4. What project roles do collaborators need initially: viewer/commenter/editor, or a simpler participant/owner split?
+5. Can project ownership be shared or transferred after the creator leaves a project?
+6. Should project Markdown editing start with simple revision/conflict detection, or is real-time collaborative editing important enough to justify more complexity early?
+
+### Resolve during implementation design
+
+7. Do users need visibility into multiple internal runs/attempts on a task, or is one continuous task room sufficient?
+8. What activity/write information can each harness reliably provide: structured file edits, terminal commands, git diff only, or nothing dependable?
+9. Do we need to import/attach externally started harness sessions, or is observing Kovan-launched runs sufficient initially?
+10. When is a parent task with linked repo-specific child tasks insufficient, justifying direct multi-write task execution?
+11. Beyond owner-only personal machines, how should shared lab machines, machine-sharing grants, and unattended-machine dispatch policies be modeled?
+12. How should repository credentials be represented when one repository belongs to multiple workspaces with different projects, especially when some credentials are local-only and others are relay/shared?
+
+### Deferred product/platform questions
+
+13. Should informational cost tracking remain prominent, or be de-emphasized behind an optional Usage page?
+14. Should billing code be deleted outright after UI removal, or preserved behind an explicit compile-time/server feature flag for a future commercial distribution?
+15. When, if ever, should Kovan-managed swarm orchestration be reconsidered?
+16. Will private projects hidden from full organization members ever be needed, or is the initial trusted-lab visibility rule sufficient?
+
+## Recommended first implementation slice
+
+The best first slice is still not the full architecture refactor. It should fix concrete setup/execution failures and remove the explicitly unwanted pieces:
+
+1. Remove billing entry points and billing-driven readiness decisions, without attempting perfect billing-code deletion in the same commit.
+2. Make the default agent order empty.
+3. Add an explicit runnable-agent empty state and setup call to action.
+4. Fix joining/starting work to use an explicit selected host-scoped agent configuration.
+5. Split or label add-AI-teammate semantics: participant/planning contributor versus delegated execution.
+6. Replace the AI teammate freeform model input with validated choices or disable runnable teammate creation until execution is configured.
+7. Remove/disable Kovan-managed swarm creation entry points so users do not invest in a feature we are dropping.
+
+The second slice should implement the access/execution/object foundation directly:
+
+1. organization membership classes and collaborator project invitations;
+2. personal machine registration, heartbeat, host-scoped capability advertisement, and owner-only dispatch;
+3. first-class projects;
+4. direct session→task rename/refactor;
+5. project overview/spec/discussion;
+6. simple human-created tasks/proposals before agent-generated planning is automated.
+
+The third slice should implement first-class repositories and many-to-many workspace/repository associations, then improve observability and repo-aware execution.
+
+Do **not** spend time on backward-compatible session APIs, dual writes, id preservation, or migration adapters for current disposable data. Do establish normal migration discipline before real hosted lab users create data.

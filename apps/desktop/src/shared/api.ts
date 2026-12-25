@@ -18,6 +18,7 @@ import type {
 
 import type {
   AgentAccount,
+  AgentOption,
   ExternalHarness,
   Attachment,
   Conversation,
@@ -170,8 +171,8 @@ export type JoinCheck =
       reason: string;
       fix: 'setup' | 'provider' | 'branch' | 'checkout' | 'watch' | null;
       branch?: string;
-      /** For 'provider': the settings page that fixes it (a key, billing, an account). */
-      section?: 'providers' | 'billing' | 'agents';
+      /** For 'provider': the settings page that fixes it (a key or an account). */
+      section?: 'providers' | 'agents';
     };
 
 /** A session as the checkout code needs it. */
@@ -477,7 +478,7 @@ export interface InvokeContract {
   'repo:clone': (url: string, name: string) => string | null;
 
   'agent:list': () => ConversationSummary[];
-  'agent:create': () => Conversation;
+  'agent:create': (agent: AgentOption) => Conversation;
   'agent:open': (id: string) => Conversation;
   'agent:remove': (id: string) => void;
   'agent:configure': (id: string, patch: Partial<ConversationConfig>) => Conversation;
@@ -509,13 +510,13 @@ export interface InvokeContract {
   /** Calls an AI teammate into this session conversation with @; it answers here. */
   'agent:mention': (id: string, agentId: string, name: string, text: string) => void;
   /** This person's lane conversation for a session (created on first use) in this window. */
-  'session:lane': (session: SessionLink) => Conversation;
+  'session:lane': (session: SessionLink, agent: AgentOption) => Conversation;
   /** The checks this machine runs before joining: setup, agent, branch, push access. */
   'session:precheck': (input: {
     sessionId?: string | undefined;
     workspaceId: string;
     branch: string | null;
-    harness: Harness;
+    agent: AgentOption;
   }) => JoinCheck;
   'session:switchBranch': (branch: string) => void;
   'session:currentBranch': () => string | null;

@@ -19,7 +19,7 @@ export interface LimitWindow {
 
 /**
  * Whose usage a turn spends: the Claude or OpenAI account behind an agent CLI, "kovan" for
- * OpenRouter and managed usage, or "@<id>" for a custom provider.
+ * OpenRouter usage, or "@<id>" for a custom provider.
  */
 export type LimitAccount = Harness | `@${string}` | `${ExternalHarness}#${string}`;
 

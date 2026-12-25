@@ -410,16 +410,6 @@ const subagents = new SubagentRunner({
   run: (run) => runDetached(run),
   changed: (sessionId, root) => liveDiffs.changed(sessionId, root),
 });
-/** Kovan's managed usage for the agent, by the person's billing choice (see Settings). */
-async function managedEndpoint(): Promise<{ baseUrl: string; token: string } | null> {
-  const mode = (await settings.get()).modelBilling;
-  if (mode === 'own') return null;
-  if (mode === 'auto' && (await keys.openRouterKey())) return null;
-  // Signed in isn't enough: the server must offer managed usage and it must be set up.
-  if (!(await brain.managedReady())) return null;
-  return brain.managedEndpoint();
-}
-
 function runDetached(run: Parameters<AgentManager['runDetached']>[0]) {
   const ctx = [...contexts.values()].find((c) => c.agents);
   if (!ctx) throw new Error('Open a window to run AI agents.');
@@ -609,15 +599,6 @@ async function createWindow(folder: string | null = null): Promise<BrowserWindow
     mcpConfig: (conversationId, root) => writeMcpConfig(conversationId, root),
     mcpServer: (conversationId, root) => mcpServerSpec(conversationId, root),
     paused: (root) => sessionSync.pausedReason(root),
-    managed: () => managedEndpoint(),
-    managedWhyNot: async () => {
-      if (!brain.status().signedIn) return null;
-      const status = await brain.managedStatus();
-      if (status.ready) return null;
-      return status.available
-        ? (status.reason ?? "Kovan billing isn't set up yet.")
-        : "This Kovan server doesn't sell model usage. Use your own model key instead: in the app, Settings → Model keys & spend; in the terminal, kovan setup.";
-    },
     workspaceOf: (root) => bindings.idFor(root),
     limits: agentLimits,
     settings: () => settings.get(),
@@ -801,7 +782,6 @@ void app.whenReady().then(async () => {
     team,
     flow,
     connectRepo: connectAgentsTo,
-    managedAvailable: async () => (await managedEndpoint()) !== null,
     updater,
     checkouts,
     sessionSync,

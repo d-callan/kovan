@@ -137,7 +137,6 @@ export type SettingsSection =
   | 'models'
   | 'arena'
   | 'account'
-  | 'billing'
   | 'organization'
   | 'privacy'
   | 'workspaces';

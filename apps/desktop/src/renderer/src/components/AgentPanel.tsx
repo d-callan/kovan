@@ -10,7 +10,6 @@ import {
   CircleDot,
   CircleHelp,
   CornerDownLeft,
-  CreditCard,
   KeyRound,
   ListChecks,
   ListPlus,
@@ -140,10 +139,9 @@ const time = (at: number) =>
 /** Where each kind of fix lives, and what its button says. */
 const READY_FIX: Record<ReadyFix, { label: string; section: SettingsSection } | null> = {
   provider: { label: 'Add a key', section: 'providers' },
-  billing: { label: 'Set up billing', section: 'billing' },
   accounts: { label: 'Set it up', section: 'agents' },
   install: { label: 'See what to install', section: 'agents' },
-  order: { label: 'Change the order', section: 'agents' },
+  order: { label: 'Configure agents', section: 'agents' },
   wait: null,
 };
 
@@ -205,7 +203,7 @@ function useReadiness(choice: {
   return readiness;
 }
 
-function ProviderSetup({ billing }: { billing: boolean }) {
+function ProviderSetup() {
   const [key, setKey] = useState('');
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -214,7 +212,8 @@ function ProviderSetup({ billing }: { billing: boolean }) {
       <Zap size={22} />
       <div className="empty-title">Choose how your agent runs</div>
       <p className="empty-text">
-        Pick one to start. You can change it any time in Settings, and add the others later.
+        Pick one to start. After adding an account or key, add it to the agent execution order in
+        Settings.
       </p>
       <div className="start-here setup-options">
         <button className="start-card" onClick={() => openFix('accounts')}>
@@ -269,17 +268,6 @@ function ProviderSetup({ billing }: { billing: boolean }) {
               Get a key at openrouter.ai
             </a>
           </form>
-        )}
-        {billing && (
-          <button className="start-card" onClick={() => openFix('billing')}>
-            <CreditCard size={20} />
-            <span className="start-card-text">
-              <span className="start-card-title">Pay through Kovan</span>
-              <span className="start-card-desc">
-                No key to manage. Kovan bills the model cost plus a small fee.
-              </span>
-            </span>
-          </button>
         )}
       </div>
     </div>
@@ -1040,11 +1028,11 @@ const NO_LIMIT: AgentLimit = {
   updatedAt: 0,
 };
 
-function payer(harness: Harness, modelId: string, managed: boolean): string {
+function payer(harness: Harness, modelId: string): string {
   if (harness !== 'kovan') return `your ${ACCOUNT_PROVIDER[harness]} account`;
   const custom = parseCustomModelId(modelId);
   if (custom) return `your @${custom.provider} provider`;
-  return managed ? 'you · Kovan managed (cost + 5%)' : 'your OpenRouter key';
+  return 'your OpenRouter key';
 }
 
 /** A teammate is already on this: join them, split the work, talk to them, or go ahead. */
@@ -1132,14 +1120,15 @@ export function Composer() {
   const mentionTargets = useAiTargets(conversation?.session?.workspaceId);
   const mentionMenu = useMentionMenu(text, setText, mentionTargets, input);
 
-  const modelId = conversation?.model ?? settings.agentModel;
+  const orderedAgent = settings.agentOrder[0];
+  const modelId = conversation?.model ?? orderedAgent?.model ?? JEV_MODEL_ID;
   const mode = conversation?.mode ?? settings.agentMode;
   const effort = conversation?.effort ?? (conversation ? null : settings.agentEffort);
   const info = useMemo(() => models.find((m) => m.id === modelId), [models, modelId]);
   const running = conversation?.running ?? false;
-  const harness = conversation?.harness ?? (conversation ? 'kovan' : settings.agentHarness);
+  const harness: Harness = conversation?.harness ?? orderedAgent?.harness ?? 'kovan';
   const readiness = useReadiness({
-    auto: conversation ? conversation.auto === true : settings.agentAuto,
+    auto: conversation ? conversation.auto === true : true,
     harness,
     model: modelId,
     account,
@@ -1156,7 +1145,7 @@ export function Composer() {
         )?.name;
   const isExternal = harness !== 'kovan';
   // Auto: JevRouter picks the agent from the first prompt, then the conversation keeps it.
-  const autoOn = conversation ? conversation.auto === true : settings.agentAuto;
+  const autoOn = conversation ? conversation.auto === true : true;
   const autoPending = autoOn && !conversation?.events.some((e) => e.type === 'auto');
   // ACP agents know their current catalog; ask the CLI rather than freezing it into Kovan.
   const catalogAccount =
@@ -1203,14 +1192,6 @@ export function Composer() {
     }
     return out;
   }, [isExternal, harness, cliCatalog, catalogKey, modelId]);
-  // Kovan's agent bills managed usage when that's the choice (or there's no own key).
-  const managedNow = useStore(
-    (st) =>
-      st.settings.modelBilling === 'managed' ||
-      (st.settings.modelBilling === 'auto' &&
-        !(st.providers?.openrouter.configured ?? false) &&
-        (st.providers?.managed ?? false)),
-  );
   const isAuto = !isExternal && modelId === JEV_MODEL_ID;
   // With JevRouter, show the model it last picked.
   const routed = useMemo(() => {
@@ -1474,7 +1455,7 @@ export function Composer() {
                 : ''}
         {autoPending
           ? 'Auto picks a ready agent'
-          : `${HARNESS_NAMES[harness]} · ${modelName} · ${payer(harness, modelId, managedNow)}`}
+          : `${HARNESS_NAMES[harness]} · ${modelName} · ${payer(harness, modelId)}`}
       </div>
       <div className="composer-bar">
         <input
@@ -1832,20 +1813,15 @@ export function AgentPanel() {
 
   const settings = useStore((s) => s.settings);
   // Claude Code, Codex and custom providers run on the person's own account; no OpenRouter key needed.
-  const harness = conversation?.harness ?? (conversation ? 'kovan' : settings.agentHarness);
-  // Kovan billing is offered here only when this server has it (the ready check knows).
+  const orderedAgent = settings.agentOrder[0];
+  const harness: Harness = conversation?.harness ?? orderedAgent?.harness ?? 'kovan';
   const readiness = useReadiness({
-    auto: conversation ? conversation.auto === true : settings.agentAuto,
+    auto: conversation ? conversation.auto === true : true,
     harness,
-    model: conversation?.model ?? settings.agentModel,
-    account: conversation?.account,
+    model: conversation?.model ?? orderedAgent?.model ?? JEV_MODEL_ID,
+    account: conversation?.account ?? orderedAgent?.account,
   });
-  const offerBilling = readiness?.ready === false && readiness.fix === 'billing';
-  const configured =
-    (providers?.openrouter.configured ?? false) ||
-    (providers?.customModels ?? 0) > 0 ||
-    (providers?.managed ?? false) ||
-    harness !== 'kovan';
+  const configured = settings.agentOrder.length > 0;
 
   return (
     <aside className="agent-panel">
@@ -1909,7 +1885,7 @@ export function AgentPanel() {
       </div>
       {/* With no model to send to, an empty chat asks for one; a chat that has turns (one from the terminal, say) still shows them. */}
       {!configured && items.length === 0 ? (
-        <ProviderSetup billing={offerBilling} />
+        <ProviderSetup />
       ) : (
         <>
           <div
@@ -1983,7 +1959,7 @@ export function AgentPanel() {
               <Working events={conversation.events.length} />
             )}
           </div>
-          {configured ? <Composer /> : <ProviderSetup billing={offerBilling} />}
+          {configured ? <Composer /> : <ProviderSetup />}
         </>
       )}
     </aside>

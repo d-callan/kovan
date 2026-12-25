@@ -6,7 +6,7 @@ import { newConversation } from '../services/agent';
 import { startFromGoal } from '../services/quickStart';
 import { openNewSession } from '../services/sessions';
 import { Hexagon, Users } from 'lucide-react';
-import { activeTeamWorkspace, isWelcome, setState, showView, useStore } from '../store';
+import { isWelcome, setState, showView, useStore } from '../store';
 import { CodeEditor } from './CodeEditor';
 import { DiffView } from './DiffView';
 import { TabBar } from './TabBar';
@@ -21,7 +21,6 @@ function EmptyEditor() {
     ['Source control', 'view.git'],
   ];
   const welcome = useStore(isWelcome);
-  const team = useStore((st) => st.signedIn && activeTeamWorkspace(st) !== null);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const submit = async () => {
@@ -56,11 +55,7 @@ function EmptyEditor() {
               className="quick-input"
               rows={3}
               autoFocus
-              placeholder={
-                team
-                  ? 'Tell the lead what to build, e.g. Add total, product and mean helpers with tests'
-                  : 'Ask your agent anything about this folder'
-              }
+              placeholder="Ask your agent anything about this folder"
               value={text}
               disabled={busy}
               onChange={(e) => setText(e.target.value)}
@@ -73,12 +68,11 @@ function EmptyEditor() {
             />
             <div className="quick-foot">
               <span className="quick-hint">
-                {team
-                  ? "The lead splits it up and opens its own agents. You'll see their screens here, one after another."
-                  : 'It goes to your agent. Share this folder and sign in to let a lead open a whole team.'}
+                It goes to the agent you configured. Set up a shared session when you want people or
+                AI participants to work beside it.
               </span>
               <button className="btn btn-primary" disabled={busy || !text.trim()}>
-                {busy ? 'Starting…' : team ? 'Start with a lead' : 'Send'}
+                {busy ? 'Starting…' : 'Send'}
               </button>
             </div>
           </form>
@@ -97,9 +91,9 @@ function EmptyEditor() {
           <button className="start-card" onClick={newTask}>
             <Hexagon size={20} />
             <span className="start-card-text">
-              <span className="start-card-title">A new task for a lead</span>
+              <span className="start-card-title">A new task</span>
               <span className="start-card-desc">
-                Write the goal; the lead opens its own agents and you watch their screens.
+                Write the goal; your configured agent starts working on it here.
               </span>
             </span>
           </button>

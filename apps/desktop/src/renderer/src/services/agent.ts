@@ -100,8 +100,15 @@ export async function loadConversations(openNewest: boolean): Promise<void> {
 
 export async function newConversation(): Promise<void> {
   try {
+    const agent = getState().settings.agentOrder[0];
+    if (!agent) {
+      // The empty state in the agent panel explains the required setup; never fall back to an
+      // implicit agent the person did not configure.
+      setState({ conversation: null, startScreenOff: false });
+      return;
+    }
     // A new chat starts on the start screen again, with its one box.
-    setState({ conversation: await api.invoke('agent:create'), startScreenOff: false });
+    setState({ conversation: await api.invoke('agent:create', agent), startScreenOff: false });
   } catch (error) {
     reportError(error);
   }
@@ -334,7 +341,11 @@ export function setAutoAgent(): void {
 
 /** Switches who runs the conversation: Kovan's agent or the user's Claude Code or Codex. */
 export function setHarness(harness: Harness, account?: string): void {
-  const kovanModel = getState().settings.agentModel;
+  const state = getState();
+  const kovanModel =
+    state.conversation?.harness === 'kovan'
+      ? state.conversation.model
+      : (state.settings.agentOrder.find((step) => step.harness === 'kovan')?.model ?? JEV_MODEL_ID);
   void configureConversation(
     harness !== 'kovan'
       ? { harness, model: 'default', effort: null, account }
