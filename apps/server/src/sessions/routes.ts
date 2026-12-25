@@ -27,7 +27,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
   /** Picks the machine new work runs on, once the caller may start work there. */
   const chooseMachine = async (workspaceId: string, userId: string, choice: string) => {
     await authorize(ctx.db, workspaceId, userId, 'session.start');
-    return ctx.machines.choose(workspaceId, choice);
+    return ctx.machines.choose(workspaceId, userId, choice);
   };
 
   app.get('/api/workspaces/:id/sessions', async (req) => {

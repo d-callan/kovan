@@ -14,7 +14,7 @@ export function registerMachineRoutes(app: FastifyInstance, ctx: AppContext): vo
     const user = await requireUser(ctx, req);
     const { id } = Ws.parse(req.params);
     await authorize(db, id, user.id, 'session.view');
-    return { machines: await machines.list(id) };
+    return { machines: await machines.list(id, user.id) };
   });
 
   // A machine connector, with a `machine` API key: register (again on every start) and report in.
@@ -54,8 +54,8 @@ export function registerMachineRoutes(app: FastifyInstance, ctx: AppContext): vo
     const { id, machineId } = z
       .object({ id: z.string().uuid(), machineId: z.string().uuid() })
       .parse(req.params);
-    await authorize(db, id, user.id, 'workspace.manageSettings');
-    const gone = await machines.remove({ workspaceId: id }, machineId);
+    await authorize(db, id, user.id, 'session.view');
+    const gone = await machines.remove({ workspaceId: id }, machineId, user.id);
     await audit.record({
       workspaceId: id,
       actor: user,

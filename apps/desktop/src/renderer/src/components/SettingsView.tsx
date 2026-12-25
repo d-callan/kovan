@@ -540,9 +540,9 @@ function Organization() {
         <Group title="Integrations: every workspace">
           <p className="setting-desc">
             One API key, one webhook and one event stream for all of {org.name}&apos;s workspaces,
-            those made later too; machines registered here serve every workspace whose repository
-            they hold. Usually what you want; Settings → Workspaces has the same for one workspace
-            only.
+            those made later too. Machines registered here can work in every workspace whose
+            repository they hold, but personal machines still run only their owner&apos;s work.
+            Usually what you want; Settings → Workspaces has the same for one workspace only.
           </p>
           <h3 className="settings-subhead">API keys</h3>
           <ApiKeyList key={`org-keys-${org.id}`} base={integrationsOf({ orgId: org.id })} />
@@ -3070,8 +3070,7 @@ function IntegrationsGroup({ owned }: { owned: Workspace[] }) {
       <h3 className="settings-subhead">Machines</h3>
       <p className="setting-desc">
         {t(
-          'Computers registered for future unattended work, each with a key that has the {scope} scope. The machine connector is being rebuilt.',
-          { scope: 'machine' },
+          "Your computers that can run work for you here. A personal machine runs only its owner's work; project access never grants someone else use of it. The machine connector is being rebuilt.",
         )}
       </p>
       <MachineList key={`machines-${workspace.id}`} base={base} />
@@ -3199,7 +3198,7 @@ function MachineList({ base }: { base: string }) {
                   )
                   .join(', ')
               : t('no agents reported')
-          } · ${m.repos.length ? m.repos.map((r) => `${r.remote} → ${r.path}`).join(', ') : t('no checkouts')} · ${m.platform} · ${t('{running} of {slots} running', { running: m.running, slots: m.slots })} · ${m.online ? t('reported just now') : t('last seen {when}', { when: new Date(m.lastSeenAt).toLocaleString() })}${m.keyName ? ` · ${t('key {name}', { name: m.keyName })}` : ''}`}
+          } · ${m.repos.length ? m.repos.map((r) => `${r.remote} → ${r.path}`).join(', ') : t('no checkouts')} · ${m.platform} · ${t('{running} of {slots} running', { running: m.running, slots: m.slots })} · ${m.online ? t('reported just now') : t('last seen {when}', { when: new Date(m.lastSeenAt).toLocaleString() })}${m.keyName ? ` · ${t('key {name}', { name: m.keyName })}` : ''}${m.ownerName ? ` · ${t('owner {name}', { name: m.ownerName })}` : ''}${m.connectorVersion ? ` · ${m.connectorVersion}` : ''} · ${m.access}`}
         >
           {/* Removed where it was registered: an organization's machine from the organization. */}
           {(orgView ? m.scope !== 'organization' : m.scope === 'organization') ? (

@@ -80,7 +80,7 @@ export const SessionSchema = z.object({
     .nullable(),
   /** The issue the session works on; its pull request says it closes it. */
   issue: z.object({ number: z.number(), url: z.string().nullable() }).nullable().default(null),
-  /** The registered machine running it, when one does (agentd), and its checkout there. */
+  /** The registered machine running it, when one does, and its checkout there. */
   machine: z.object({ id: z.string(), name: z.string() }).nullable().default(null),
   worktreePath: z.string().nullable().default(null),
 });

@@ -161,7 +161,7 @@ export function registerOrgIntegrationRoutes(app: FastifyInstance, ctx: AppConte
       .from(orgMembers)
       .where(and(eq(orgMembers.orgId, id), eq(orgMembers.userId, user.id)));
     if (!member) await visible(id, user.id);
-    return { machines: await machines.listOrg(id) };
+    return { machines: await machines.listOrg(id, user.id) };
   });
   // A machine connector with an organization's machine key.
   app.post('/api/orgs/:id/machines', async (req) => {
@@ -180,7 +180,7 @@ export function registerOrgIntegrationRoutes(app: FastifyInstance, ctx: AppConte
     const user = await requireUser(ctx, req);
     const { id, itemId } = OrgItem.parse(req.params);
     await requireOrgOwner(db, id, user.id);
-    const gone = await machines.remove({ orgId: id }, itemId);
+    const gone = await machines.remove({ orgId: id }, itemId, user.id);
     await audit.record({
       orgId: id,
       actor: user,

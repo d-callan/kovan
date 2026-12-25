@@ -144,7 +144,7 @@ export const CreateWorkspaceSchema = z.object({
 /**
  * What a workspace API key may do: `read` the workspace, `dispatch` work (start sessions, set
  * up work), `control` running work (stop, steer), `machine`: be
- * a machine that runs agents (`agentd`): register, report in, take its work.
+ * a machine connector that runs agents: register, report in, take its work.
  */
 export const API_KEY_SCOPES = ['read', 'dispatch', 'control', 'machine'] as const;
 export const ApiKeyScopeSchema = z.enum(API_KEY_SCOPES);
@@ -171,7 +171,7 @@ export const CreateApiKeySchema = z.object({
     .transform((s) => [...new Set(s)]),
 });
 
-// ---------- machines that run agents (agentd) ----------
+// ---------- machine connectors that run agents ----------
 
 /** An agent CLI a machine has, and whether it is signed in and ready. */
 export const MachineAgentSchema = z.object({
@@ -192,6 +192,8 @@ export const MachineRepoSchema = z.object({
 export const RegisterMachineSchema = z.object({
   name: z.string().trim().min(1).max(60),
   platform: z.string().trim().min(1).max(40),
+  /** Connector version reporting for this machine. */
+  connectorVersion: z.string().trim().min(1).max(40).nullable().default(null),
   /** How many runs it takes at once. */
   slots: z.number().int().min(1).max(32).default(2),
   agents: z.array(MachineAgentSchema).max(20).default([]),
@@ -200,6 +202,7 @@ export const RegisterMachineSchema = z.object({
 
 /** A machine's report; what it leaves out stays as it was. */
 export const MachineHeartbeatSchema = z.object({
+  connectorVersion: z.string().trim().min(1).max(40).nullable().optional(),
   slots: z.number().int().min(1).max(32).optional(),
   agents: z.array(MachineAgentSchema).max(20).optional(),
   repos: z.array(MachineRepoSchema).max(50).optional(),
@@ -220,6 +223,12 @@ export const MachineSchema = z.object({
   createdAt: z.string(),
   /** The API key it reports with. */
   keyName: z.string().nullable(),
+  /** The person whose connector owns this machine. Personal machines run only their owner's work. */
+  ownerId: z.string(),
+  ownerName: z.string().nullable(),
+  /** Personal machines are owner-only; shared machines will require explicit operator grants. */
+  access: z.enum(['personal', 'shared']).default('personal'),
+  connectorVersion: z.string().nullable().default(null),
   /** Registered for one workspace, or for the whole organization (it serves them all). */
   scope: z.enum(['workspace', 'organization']).default('workspace'),
 });

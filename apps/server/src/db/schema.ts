@@ -330,7 +330,7 @@ export const sessions = pgTable(
     /** The issue this session works on; its pull request closes it. */
     issueNumber: integer('issue_number'),
     issueUrl: text('issue_url'),
-    /** The registered machine running it (agentd), and its checkout there. */
+    /** The registered machine running it, and its checkout there. */
     machineId: uuid('machine_id').references((): AnyPgColumn => machines.id, {
       onDelete: 'set null',
     }),
@@ -1138,6 +1138,15 @@ export const machines = pgTable(
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
+    /** The person whose connector credential registered it; personal machines run only their work. */
+    ownerId: uuid('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** Personal machines are owner-only. Shared machines will require explicit operator grants. */
+    access: text('access', { enum: ['personal', 'shared'] })
+      .notNull()
+      .default('personal'),
+    connectorVersion: text('connector_version'),
     name: text('name').notNull(),
     platform: text('platform').notNull(),
     slots: integer('slots').notNull().default(2),
@@ -1150,7 +1159,7 @@ export const machines = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
-    uniqueIndex('machines_workspace_name').on(t.workspaceId, t.name),
-    uniqueIndex('machines_org_name').on(t.orgId, t.name),
+    uniqueIndex('machines_workspace_owner_name').on(t.workspaceId, t.ownerId, t.name),
+    uniqueIndex('machines_org_owner_name').on(t.orgId, t.ownerId, t.name),
   ],
 );
