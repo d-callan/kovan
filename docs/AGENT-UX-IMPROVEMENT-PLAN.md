@@ -45,26 +45,27 @@ Important product decisions now fixed:
 
 The UI and docs should consistently use these target definitions. Some require refactoring; do not pretend the current implementation already matches them.
 
-| Concept              | Meaning                                                                                                                                                      | Examples                                                              |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
-| Organization / lab   | The hosted tenancy and membership boundary. In the initial deployment this is the academic lab                                                               | `walker-lab`                                                          |
-| Organization member  | A full member of the lab/org who can access every project                                                                                                    | a lab student, postdoc, or staff member                               |
-| Collaborator / guest | An external person with access only to explicitly invited projects                                                                                           | a collaborator at another university                                  |
-| Workspace            | A multi-repository working environment: related repos plus machines, integrations, credential references, tools, and shared context                          | “vertebrate evolution workspace”                                      |
-| Repository           | One Git repository. A repository may belong to many workspaces and can be context and/or a write target                                                      | `acme/web`, `acme/api`                                                |
-| Project              | A durable collaborative workstream inside a workspace: discussion, spec/plan, people, agent contributors, and tasks                                          | “mobile checkout redesign”                                            |
-| Project participant  | A person or collaborator with an explicit relationship to a project. Full org members have implicit visibility; guests need this or an accepted invitation   | Dana as owner, Maya as collaborator                                   |
-| Task                 | A durable unit of work in a project. This replaces “session” as the primary user-facing work object                                                          | “implement OAuth login”                                               |
-| Run / agent session  | Internal execution/resume state for an agent working on a task. External CLI/ACP sessions belong here, not in the primary product vocabulary                 | Devin ACP session, Claude transcript                                  |
-| Host machine         | A computer registered by a person or lab that can execute agent configurations through Kovan desktop or an agent connector                                   | Dana’s laptop, shared lab workstation                                 |
-| Agent harness        | The executable program that can perform work                                                                                                                 | Kovan built-in agent, Claude Code, Codex, Devin, Antigravity          |
-| Agent account        | The authenticated identity/configuration a harness runs under                                                                                                | “This computer’s Devin”, “Work Claude”                                |
-| Model                | The model or model choice used by a harness/provider                                                                                                         | Devin default, a pinned Devin model, Claude Sonnet through OpenRouter |
-| Agent configuration  | A host-scoped runnable combination of machine + harness install + account/key reference + model + permission defaults. It is not portable to another machine | “Devin / This computer / default”                                     |
-| AI teammate          | A reusable persona/contributor with instructions and permissions. It may advise during planning and/or execute tasks when bound to a runnable configuration  | “Maya, full-stack developer”                                          |
-| Lane                 | One participant’s live execution stream inside a task                                                                                                        | Dana’s lane, Maya’s lane                                              |
-| Plan step / subtask  | One owned, ordered unit of work inside a task or project plan                                                                                                | “Implement the API endpoint”                                          |
-| Harness subagent     | An implementation detail inside a particular harness/run. Kovan does not currently orchestrate its own swarm                                                 | a Devin-internal subtask                                              |
+| Concept              | Meaning                                                                                                                                                       | Examples                                                              |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Organization / lab   | The hosted tenancy and membership boundary. In the initial deployment this is the academic lab                                                                | `walker-lab`                                                          |
+| Organization member  | A full member of the lab/org who can access every project                                                                                                     | a lab student, postdoc, or staff member                               |
+| Collaborator / guest | An external person with access only to explicitly invited projects                                                                                            | a collaborator at another university                                  |
+| Workspace            | A multi-repository working environment: related repos plus machines, integrations, credential references, tools, and shared context                           | “vertebrate evolution workspace”                                      |
+| Discovery            | A lightweight pre-repository exploration workstream: an idea/question, discussion, notes, experiments, and evidence before a real repo/workspace is warranted | “can we detect selection from this alignment?”                        |
+| Repository           | One Git repository. A repository may belong to many workspaces and can be context and/or a write target                                                       | `acme/web`, `acme/api`                                                |
+| Project              | A durable collaborative workstream inside a workspace: discussion, spec/plan, people, agent contributors, and tasks                                           | “mobile checkout redesign”                                            |
+| Project participant  | A person or collaborator with an explicit relationship to a project. Full org members have implicit visibility; guests need this or an accepted invitation    | Dana as owner, Maya as collaborator                                   |
+| Task                 | A durable unit of work in a project. This replaces “session” as the primary user-facing work object                                                           | “implement OAuth login”                                               |
+| Run / agent session  | Internal execution/resume state for an agent working on a task. External CLI/ACP sessions belong here, not in the primary product vocabulary                  | Devin ACP session, Claude transcript                                  |
+| Host machine         | A computer registered by a person or lab that can execute agent configurations through Kovan desktop or an agent connector                                    | Dana’s laptop, shared lab workstation                                 |
+| Agent harness        | The executable program that can perform work                                                                                                                  | Kovan built-in agent, Claude Code, Codex, Devin, Antigravity          |
+| Agent account        | The authenticated identity/configuration a harness runs under                                                                                                 | “This computer’s Devin”, “Work Claude”                                |
+| Model                | The model or model choice used by a harness/provider                                                                                                          | Devin default, a pinned Devin model, Claude Sonnet through OpenRouter |
+| Agent configuration  | A host-scoped runnable combination of machine + harness install + account/key reference + model + permission defaults. It is not portable to another machine  | “Devin / This computer / default”                                     |
+| AI teammate          | A reusable persona/contributor with instructions and permissions. It may advise during planning and/or execute tasks when bound to a runnable configuration   | “Maya, full-stack developer”                                          |
+| Lane                 | One participant’s live execution stream inside a task                                                                                                         | Dana’s lane, Maya’s lane                                              |
+| Plan step / subtask  | One owned, ordered unit of work inside a task or project plan                                                                                                 | “Implement the API endpoint”                                          |
+| Harness subagent     | An implementation detail inside a particular harness/run. Kovan does not currently orchestrate its own swarm                                                  | a Devin-internal subtask                                              |
 
 A useful diagram or compact explanatory card should appear in Getting Started, the Agents settings empty state, project creation, and the first task creation flow.
 
@@ -502,6 +503,23 @@ This satisfies the core requirement: people and agents can chat, produce a Markd
 
 Because multiple people may edit/comment concurrently, the first version needs explicit authorship, revision history, and predictable conflict behavior. A full collaborative editor/CRDT is not required initially, but silent last-write-wins loss of a spec is not acceptable. A simple revision/conflict flow is sufficient for the prototype.
 
+### Early discovery and exploration workstreams
+
+A common lab workflow does **not** begin with a repository. Someone has an idea or research question, needs to discuss it, inspect or collect data, sketch an approach, and perhaps build/run a few scripts before knowing whether a repository is warranted at all. The project/task model should support this as a close follow-up rather than forcing people to create a fake workspace, fake repository, or implementation task merely to start thinking.
+
+The likely target is a lightweight **discovery** or **exploration** workstream, organization-scoped and independent of workspaces initially. It should support:
+
+- an idea/question/title and evolving Markdown notes or spec fragments;
+- discussion involving people and agents;
+- open questions, decisions, experiment proposals, and links to evidence;
+- small experiment tasks that run scripts/notebooks in scratch directories on an explicit machine without requiring a repository checkout;
+- durable capture of inputs, outputs, generated files, logs, and agent/harness provenance where practical;
+- abandonment when the idea does not pan out, without polluting workspace/repository structure.
+
+If the idea pans out, it should be able to **graduate** into a normal project/workspace flow: create or attach the real repository, choose the workspace, carry forward the conversation/spec/decisions/proposed tasks, and preserve links back to the experiments that motivated it. Graduation must be an explicit provenance-preserving operation, not copy/paste into a new empty project.
+
+This is deliberately not fully designed yet. Important choices include whether discovery is a separate object or a project without a workspace, whether external collaborators can be invited directly, how scratch experiment artifacts are stored/expired, and which credentials may be used when no repository credential exists. Do not block the core project/task refactor on it, but keep authorization, artifact linkage, machine execution, and migration shape compatible with adding it soon afterward.
+
 ### Multi-repo direction
 
 Introduce **Repository** as a first-class backend concept rather than treating the workspace itself as the repo.
@@ -711,6 +729,9 @@ workspace_repo_credentials       scoped credential references
 machines                         personal/shared ownership, connector identity, online state
 machine_repositories             host repo availability and checkout metadata
 machine_agent_capabilities       host-scoped harness/config capability metadata
+discoveries                      lightweight pre-repository explorations, if the follow-up design confirms them
+discovery_participants / invitations
+discovery_documents / experiment_runs
 projects
 project_participants             explicit participants, including collaborators
 project_invitations
@@ -850,7 +871,18 @@ Because current data is disposable, avoid compatibility adapters. Start this onl
 - Link accepted tasks back to the proposal/spec revision/discussion that created them.
 - Implement predictable conflict behavior for concurrent editing.
 
-### Phase 9 — build the multi-repo foundation and observability
+### Phase 9 — design early discovery/exploration workstreams
+
+This should be a close follow-up to the project/task planning work, not a distant reinvention.
+
+- Decide whether discovery is a separate organization-scoped object or a project variant that can exist without a workspace/repository.
+- Support discussion, Markdown notes/spec fragments, questions, decisions, agent critique, and experiment proposals before implementation tasks exist.
+- Support scratch experiment execution on an explicit personal machine without requiring a repository checkout; capture provenance and outputs honestly.
+- Define durable artifact retention/expiry for scratch files and logs.
+- Define collaborator invitation/visibility rules rather than assuming workspace membership.
+- Implement explicit graduation into a workspace/project/repository while preserving links to the original discussion, decisions, experiments, and proposed tasks.
+
+### Phase 10 — build the multi-repo foundation and observability
 
 - Introduce first-class organization-level Repository rows, reusing existing remote normalization behavior.
 - Add the many-to-many workspace/repository join table; one repo may belong to many workspaces.
@@ -1011,6 +1043,8 @@ The progress so far is coherent: the highest-risk architectural conflicts were r
 - A user can understand that a workspace is a working environment containing repositories, not necessarily a conceptual project.
 - One repository can belong to multiple workspaces.
 - A project can exist before implementation tasks and supports discussion/spec/planning.
+- A discovery/exploration can exist before any repository or workspace exists and supports discussion, notes, agent critique, and scratch experiments without fake repository metadata.
+- A successful discovery can graduate into a workspace/project/repository while preserving provenance links to its discussion, decisions, experiments, and proposed tasks.
 - Project chat, Markdown plan/spec revisions, decisions, and accepted tasks remain linked, durable, and reviewable; they do not silently expire with raw execution logs.
 - Agents can critique plans and propose tasks without being incorrectly represented as ready autonomous executors.
 - The primary work object is presented as a task, not as a confusing long-lived “session”.
@@ -1049,13 +1083,16 @@ The progress so far is coherent: the highest-risk architectural conflicts were r
 11. Beyond owner-only personal machines, how should shared lab machines, machine-sharing grants, and unattended-machine dispatch policies be modeled?
 12. Should machine/dispatch API keys remain broad owner credentials, or should connectors use narrower machine-scoped credentials minted/revoked separately?
 13. How should repository credentials be represented when one repository belongs to multiple workspaces with different projects, especially when some credentials are local-only and others are relay/shared?
+14. Should early discovery be a separate organization-scoped object, or a project state/type that simply has no workspace or repository yet?
+15. What is the graduation operation exactly: does discovery become the project, spawn one or more projects, or remain a linked prequel artifact?
+16. How long should scratch experiment files/logs live, and what storage/retention cost is acceptable before an idea becomes a repository-backed project?
 
 ### Deferred product/platform questions
 
-14. Should informational cost tracking remain prominent, or be de-emphasized behind an optional Usage page?
-15. Should billing code be deleted outright after UI removal, or preserved behind an explicit compile-time/server feature flag for a future commercial distribution? The current recommendation is eventual deletion unless there is a concrete commercialization requirement.
-16. When, if ever, should Kovan-managed swarm orchestration be reconsidered? There is no current reason to revisit it; independent task lanes and project decomposition are the intended replacement.
-17. Will private projects hidden from full organization members ever be needed, or is the initial trusted-lab visibility rule sufficient?
+17. Should informational cost tracking remain prominent, or be de-emphasized behind an optional Usage page?
+18. Should billing code be deleted outright after UI removal, or preserved behind an explicit compile-time/server feature flag for a future commercial distribution? The current recommendation is eventual deletion unless there is a concrete commercialization requirement.
+19. When, if ever, should Kovan-managed swarm orchestration be reconsidered? There is no current reason to revisit it; independent task lanes and project decomposition are the intended replacement.
+20. Will private projects hidden from full organization members ever be needed, or is the initial trusted-lab visibility rule sufficient?
 
 ## Recommended implementation order from the current state
 
@@ -1088,6 +1125,8 @@ First-class `machine_runs` records, atomic claiming, connector execution, lease 
 1. Run the credentialed harness smoke matrix and record capability differences.
 2. Decide exact approval/permission behavior per harness.
 3. Delete or isolate remaining server billing/payment internals once informational usage requirements are clear.
+4. Remove stale billing translation/copy and replace or remove obsolete swarm-based mobile demo/test/store assets.
+5. Consider centralizing harness descriptor metadata before adding another harness; current descriptor knowledge is scattered across desktop, shared, server, and mobile display code.
 
 ### Slice 4 — project/task refactor and planning artifacts
 
@@ -1096,7 +1135,14 @@ First-class `machine_runs` records, atomic claiming, connector execution, lease 
 3. Implement project chat/spec/proposals/tasks.
 4. Establish migration discipline before real users create data.
 
-### Slice 5 — repositories and observability
+### Slice 5 — early discovery/exploration workstreams
+
+1. Design the discovery object and authorization model without requiring a workspace or repository.
+2. Support discussion, notes/spec fragments, agent critique, questions/decisions, and experiment proposals.
+3. Add scratch experiment execution on explicit personal machines with provenance/output capture.
+4. Implement explicit graduation into a workspace/project/repository without losing discovery history.
+
+### Slice 6 — repositories and observability
 
 1. Introduce canonical organization repositories and many-to-many workspace associations.
 2. Repo-qualify paths, credentials, machine capabilities, and artifacts.
