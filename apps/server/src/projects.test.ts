@@ -428,6 +428,54 @@ describe('project collaborator invitations', () => {
     collabWatcher.close();
   });
 
+  it('versions the project plan document and conflicts stale saves honestly', async () => {
+    // No plan yet: revision 0, empty body.
+    const empty = await api(collaborator.token, 'GET', `/api/projects/${projectId}/plan`);
+    expect(empty.status).toBe(200);
+    expect(empty.body.plan).toMatchObject({ projectId, revision: 0, body: '' });
+
+    // The first save builds on revision 0.
+    const first = await api(collaborator.token, 'PUT', `/api/projects/${projectId}/plan`, {
+      baseRevision: 0,
+      body: '# Cryo-EM analysis\n\n## Goal\nReproduce the benchmark pipeline.',
+    });
+    expect(first.status).toBe(200);
+    expect(first.body.plan.revision).toBe(1);
+
+    // A full member reads it and extends it from the current revision.
+    const read = await api(fullMember.token, 'GET', `/api/projects/${projectId}/plan`);
+    expect(read.body.plan.body).toContain('Reproduce the benchmark pipeline.');
+    const second = await api(fullMember.token, 'PUT', `/api/projects/${projectId}/plan`, {
+      baseRevision: 1,
+      body: '# Cryo-EM analysis\n\n## Goal\nReproduce and improve the benchmark pipeline.',
+    });
+    expect(second.status).toBe(200);
+    expect(second.body.plan.revision).toBe(2);
+
+    // A save based on a stale revision conflicts instead of overwriting.
+    const stale = await api(collaborator.token, 'PUT', `/api/projects/${projectId}/plan`, {
+      baseRevision: 1,
+      body: '# Stale edit',
+    });
+    expect(stale.status).toBe(409);
+    const after = await api(collaborator.token, 'GET', `/api/projects/${projectId}/plan`);
+    expect(after.body.plan.revision).toBe(2);
+    expect(after.body.plan.body).toContain('improve');
+
+    // The home aggregation carries the plan; outsiders can neither read nor write it.
+    const home = await api(collaborator.token, 'GET', `/api/projects/${projectId}/home`);
+    expect(home.body.plan.revision).toBe(2);
+    expect((await api(outsider.token, 'GET', `/api/projects/${projectId}/plan`)).status).toBe(404);
+    expect(
+      (
+        await api(outsider.token, 'PUT', `/api/projects/${projectId}/plan`, {
+          baseRevision: 2,
+          body: 'x',
+        })
+      ).status,
+    ).toBe(404);
+  });
+
   it('centralizes project authorization across session collaboration surfaces', async () => {
     const legacyUser = await login('project-surface-legacy', '7', 'surface-legacy@example.com');
     await api(alice.token, 'POST', `/api/workspaces/${workspaceId}/invites`, {

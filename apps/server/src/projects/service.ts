@@ -6,6 +6,7 @@ import {
   type Project,
   type ProjectAccess,
   type ProjectMessage,
+  type ProjectPlan,
   type ProjectParticipant,
   type UpdateProjectSchema,
 } from '@kovan/shared';
@@ -19,6 +20,7 @@ import {
   projectInvites,
   projectMessages,
   projectParticipants,
+  projectPlanRevisions,
   projects,
   users,
   workspaces,
@@ -114,6 +116,80 @@ export class Projects {
         'Only a project owner or an organization administrator can manage this project.',
       );
     return access;
+  }
+
+  /** The project's living plan document: its current revision, or revision 0 when never written. */
+  async getPlan(projectId: string, userId: string): Promise<ProjectPlan> {
+    await this.require(projectId, userId);
+    const [row] = await this.db
+      .select()
+      .from(projectPlanRevisions)
+      .where(eq(projectPlanRevisions.projectId, projectId))
+      .orderBy(sql`${projectPlanRevisions.revision} desc`)
+      .limit(1);
+    if (!row)
+      return {
+        projectId,
+        revision: 0,
+        body: '',
+        authorUserId: null,
+        authorName: null,
+        updatedAt: null,
+      };
+    const author = row.authorUserId
+      ? await this.db.select({ name: users.name }).from(users).where(eq(users.id, row.authorUserId))
+      : [];
+    return {
+      projectId,
+      revision: row.revision,
+      body: row.body,
+      authorUserId: row.authorUserId,
+      authorName: author[0]?.name ?? null,
+      updatedAt: row.createdAt.toISOString(),
+    };
+  }
+
+  /**
+   * Saves the next plan revision. The save must build on the current revision: a stale base
+   * conflicts rather than silently overwriting someone else's edit.
+   */
+  async savePlan(
+    projectId: string,
+    userId: string,
+    baseRevision: number,
+    body: string,
+  ): Promise<ProjectPlan> {
+    await this.require(projectId, userId);
+    const current = await this.getPlan(projectId, userId);
+    if (baseRevision !== current.revision)
+      throw conflict(
+        `The plan is at revision ${current.revision}, not ${baseRevision}. Load the latest and merge your changes.`,
+      );
+    const revision = current.revision + 1;
+    // The unique constraint is the real race guard: two concurrent saves cannot both land,
+    // and the loser gets the same honest conflict as a stale base.
+    try {
+      await this.db.insert(projectPlanRevisions).values({
+        projectId,
+        revision,
+        body,
+        authorUserId: userId,
+      });
+    } catch (error) {
+      if (error instanceof Error && /duplicate key|unique/i.test(error.message))
+        throw conflict(
+          `The plan is at revision ${revision} now. Load the latest and merge your changes.`,
+        );
+      throw error;
+    }
+    return {
+      projectId,
+      revision,
+      body,
+      authorUserId: userId,
+      authorName: null,
+      updatedAt: new Date().toISOString(),
+    };
   }
 
   /** The project's durable conversation, oldest first. */

@@ -2,6 +2,7 @@ import {
   CreateProjectInviteSchema,
   CreateProjectSchema,
   PostProjectMessageSchema,
+  SaveProjectPlanSchema,
   UpdateProjectSchema,
   type ProjectInvite,
 } from '@kovan/shared';
@@ -58,14 +59,36 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext): vo
   app.get('/api/projects/:id/home', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = ProjectParams.parse(req.params);
-    const [project, participants, sessionList, activity, messages] = await Promise.all([
+    const [project, participants, sessionList, activity, messages, plan] = await Promise.all([
       ctx.projects.get(id, user.id),
       ctx.projects.participants(id, user.id),
       ctx.sessions.listProject(id, user.id),
       ctx.sessions.listProjectActivity(id, user.id),
       ctx.projects.listMessages(id, user.id, 100),
+      ctx.projects.getPlan(id, user.id),
     ]);
-    return { project, participants, sessions: sessionList, activity, messages };
+    return { project, participants, sessions: sessionList, activity, messages, plan };
+  });
+
+  // The project's living plan document: read by everyone with access, written revision by revision.
+  app.get('/api/projects/:id/plan', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = ProjectParams.parse(req.params);
+    return { plan: await ctx.projects.getPlan(id, user.id) };
+  });
+
+  app.put('/api/projects/:id/plan', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = ProjectParams.parse(req.params);
+    const body = SaveProjectPlanSchema.parse(req.body);
+    const plan = await ctx.projects.savePlan(id, user.id, body.baseRevision, body.body);
+    const access = await ctx.projects.require(id, user.id);
+    ctx.hub.sendProject(access.project.workspaceId, id, {
+      type: 'project.plan',
+      projectId: id,
+      revision: plan.revision,
+    });
+    return { plan };
   });
 
   // The project's durable conversation: everyone with project access reads and speaks.

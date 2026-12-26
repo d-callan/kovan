@@ -1,12 +1,14 @@
 import { t } from '../i18n';
 import { ArrowLeft, Plus, Users } from 'lucide-react';
 import { openNewSession, openSession, sessionState } from '../services/sessions';
-import { postProjectMessage } from '../services/projects';
+import { postProjectMessage, saveProjectPlan } from '../services/projects';
 import { reloadProjectHome } from '../services/projects';
 import { useState } from 'react';
 import { reportError } from '../store';
 import { showView, useStore } from '../store';
 import { Avatar } from './ui';
+import { Markdown } from './Markdown';
+import { FileText, Pencil } from 'lucide-react';
 
 /**
  * A project's home: what it is, who is explicitly in it, its sessions and what has happened.
@@ -46,6 +48,13 @@ export function ProjectView() {
       </div>
       {home.error && <p className="setting-desc danger-text">{home.error}</p>}
       {project?.summary && <p className="setting-desc project-summary">{project.summary}</p>}
+
+      <section className="project-section">
+        <h2 className="settings-subhead">
+          <FileText size={13} /> {t('Plan')}
+        </h2>
+        <ProjectPlanSection projectId={home.projectId} />
+      </section>
 
       <div className="project-columns">
         <section className="project-section">
@@ -179,6 +188,82 @@ function ProjectConversation({ projectId }: { projectId: string }) {
         >
           {t('Post')}
         </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The living plan document: rendered markdown normally, a plain editor when editing. Saves build
+ * on the loaded revision; a conflict means someone else saved first and their text is not lost.
+ */
+function ProjectPlanSection({ projectId }: { projectId: string }) {
+  const plan = useStore((s) => s.projectHome?.plan ?? null);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (!plan) return null;
+  const start = () => {
+    setDraft(plan.body);
+    setError(null);
+    setEditing(true);
+  };
+  const save = () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    saveProjectPlan(projectId, plan.revision, draft)
+      .then(() => setEditing(false))
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)))
+      .finally(() => setBusy(false));
+  };
+  if (editing)
+    return (
+      <div className="project-plan-editor">
+        <textarea
+          className="input project-plan-textarea"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          rows={14}
+          maxLength={200000}
+          autoFocus
+        />
+        {error && <p className="setting-desc danger-text">{error}</p>}
+        <div className="project-plan-actions">
+          <button className="btn btn-sm btn-primary" disabled={busy} onClick={save}>
+            {busy ? t('Saving…') : t('Save revision')}
+          </button>
+          <button className="btn btn-sm" disabled={busy} onClick={() => setEditing(false)}>
+            {t('Cancel')}
+          </button>
+          <span className="muted small">
+            {t('Based on revision {n}; saving creates the next one.', { n: plan.revision })}
+          </span>
+        </div>
+      </div>
+    );
+  return (
+    <div className="project-plan">
+      {plan.body ? (
+        <div className="project-plan-body">
+          <Markdown text={plan.body} />
+        </div>
+      ) : (
+        <p className="setting-desc">
+          {t('No plan yet. What is this project trying to do, and how will it know it worked?')}
+        </p>
+      )}
+      <div className="project-plan-actions">
+        <button className="btn btn-sm" onClick={start}>
+          <Pencil size={12} /> {plan.body ? t('Edit plan') : t('Write the plan')}
+        </button>
+        {plan.revision > 0 && (
+          <span className="muted small">
+            {t('Revision {n}', { n: plan.revision })}
+            {plan.authorName ? ` · ${plan.authorName}` : ''}
+          </span>
+        )}
       </div>
     </div>
   );

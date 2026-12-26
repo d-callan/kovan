@@ -26,6 +26,7 @@ import type {
   Project,
   ProjectParticipant,
   ProjectMessage,
+  ProjectPlan,
   PresenceEntry,
   Session,
   SessionApproval,
@@ -120,6 +121,8 @@ export interface ProjectHome {
   activity: Activity[];
   /** The project's durable conversation, oldest first. */
   messages: ProjectMessage[];
+  /** The living plan document: its body and the revision the view is based on. */
+  plan: ProjectPlan | null;
   error: string | null;
 }
 

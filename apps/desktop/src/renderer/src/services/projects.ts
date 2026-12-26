@@ -3,6 +3,7 @@ import type {
   Project,
   ProjectMessage,
   ProjectParticipant,
+  ProjectPlan,
   ServerMessage,
   Session,
 } from '@kovan/shared';
@@ -24,6 +25,7 @@ interface HomeResponse {
   sessions: Session[];
   activity: Activity[];
   messages: ProjectMessage[];
+  plan: ProjectPlan;
 }
 
 /** Projects of every visible workspace, for grouping the sidebar. Same trigger as the board. */
@@ -57,6 +59,7 @@ export async function openProject(projectId: string): Promise<void> {
       sessions: [],
       activity: [],
       messages: [],
+      plan: null,
       error: null,
     },
   });
@@ -84,6 +87,21 @@ export async function reloadProjectHome(projectId: string): Promise<void> {
   }
 }
 
+/** Saves the next plan revision; conflicts surface to the editor honestly. */
+export async function saveProjectPlan(
+  projectId: string,
+  baseRevision: number,
+  body: string,
+): Promise<ProjectPlan> {
+  const res = await request<{ plan: ProjectPlan }>('PUT', `/api/projects/${projectId}/plan`, {
+    baseRevision,
+    body,
+  });
+  const home = getState().projectHome;
+  if (home?.projectId === projectId) setState({ projectHome: { ...home, plan: res.plan } });
+  return res.plan;
+}
+
 /** Speaks in the open project's conversation; the stream itself arrives over realtime. */
 export async function postProjectMessage(projectId: string, body: string): Promise<void> {
   await request('POST', `/api/projects/${projectId}/messages`, { body });
@@ -91,6 +109,13 @@ export async function postProjectMessage(projectId: string, body: string): Promi
 
 /** Live conversation: a message for the open project appends; anything else refreshes nothing. */
 function handleProjectRealtime(message: ServerMessage): void {
+  if (message.type === 'project.plan') {
+    const open = getState().projectHome;
+    // A newer revision landed elsewhere: reload so the view never edits a silently stale base.
+    if (open?.projectId === message.projectId && (open.plan?.revision ?? 0) < message.revision)
+      void reloadProjectHome(open.projectId);
+    return;
+  }
   if (message.type !== 'project.message') return;
   const home = getState().projectHome;
   if (!home || home.projectId !== message.message.projectId) return;

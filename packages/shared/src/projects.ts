@@ -71,6 +71,23 @@ export const PostProjectMessageSchema = z.object({
   body: z.string().trim().min(1).max(10_000),
 });
 
+export const ProjectPlanSchema = z.object({
+  projectId: z.string(),
+  /** The current revision number; 0 means no plan has ever been saved. */
+  revision: z.number().int().min(0),
+  body: z.string(),
+  authorUserId: z.string().nullable(),
+  authorName: z.string().nullable(),
+  updatedAt: z.string().nullable(),
+});
+export type ProjectPlan = z.infer<typeof ProjectPlanSchema>;
+
+export const SaveProjectPlanSchema = z.object({
+  /** The revision this save is based on; saving against a stale base conflicts honestly. */
+  baseRevision: z.number().int().min(0),
+  body: z.string().max(200_000),
+});
+
 export const ProjectInviteSchema = z.object({
   id: z.string(),
   projectId: z.string(),

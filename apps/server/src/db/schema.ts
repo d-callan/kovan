@@ -13,6 +13,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
@@ -332,6 +333,26 @@ export const projectMessages = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index('project_messages_project').on(t.projectId, t.createdAt)],
+);
+
+/**
+ * The project's living plan/spec document, as append-only revisions. The current plan is the
+ * highest revision; saving requires the base revision so concurrent edits conflict honestly
+ * instead of silently overwriting each other. Authors may be agents (user kind 'agent').
+ */
+export const projectPlanRevisions = pgTable(
+  'project_plan_revisions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    revision: integer('revision').notNull(),
+    body: text('body').notNull(),
+    authorUserId: uuid('author_user_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+  },
+  (t) => [unique('project_plan_revisions_project_revision_unique').on(t.projectId, t.revision)],
 );
 
 /** Expiring, revocable links that make someone an explicit participant in one project only. */
