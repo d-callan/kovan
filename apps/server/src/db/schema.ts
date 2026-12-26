@@ -428,6 +428,10 @@ export const sessions = pgTable(
     /** The issue this session works on; its pull request closes it. */
     issueNumber: integer('issue_number'),
     issueUrl: text('issue_url'),
+    /** The project this work belongs to; null is legacy workspace-scoped work during migration. */
+    projectId: uuid('project_id').references((): AnyPgColumn => projects.id, {
+      onDelete: 'set null',
+    }),
     /** The registered machine running it, and its checkout there. */
     machineId: uuid('machine_id').references((): AnyPgColumn => machines.id, {
       onDelete: 'set null',

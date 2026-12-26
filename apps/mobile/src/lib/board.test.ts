@@ -33,6 +33,7 @@ const person = (userId: string, name: string, extra: Partial<Participant> = {}):
 const session = (id: string, extra: Partial<Session> = {}): Session => ({
   id,
   workspaceId: 'w1',
+  projectId: null,
   title: `Session ${id}`,
   branch: null,
   status: 'active',

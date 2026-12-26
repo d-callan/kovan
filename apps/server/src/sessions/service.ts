@@ -4,6 +4,7 @@ import {
   type ReplayEvent,
   MAX_SESSION_AGENTS,
   can,
+  isFullOrgRole,
   type Role,
   type Activity,
   type ActivityKind,
@@ -31,6 +32,10 @@ import type { Encryptor } from '../crypto.js';
 import type { Db } from '../db/client.js';
 import {
   activities,
+  apiKeys,
+  orgMembers,
+  projectParticipants,
+  projects,
   outcomes,
   pathLocks,
   planSteps,
@@ -193,8 +198,55 @@ export class SessionService {
   /** The session, if the person may see it (404 otherwise, so ids don't leak). */
   async visible(sessionId: string, userId: string): Promise<SessionRow> {
     const row = await this.row(sessionId);
+    if (row.projectId) {
+      if (!(await this.projectAccess(row.projectId, userId))) throw notFound('Session not found');
+      return row;
+    }
     await authorize(this.db, row.workspaceId, userId, 'session.view');
     return row;
+  }
+
+  /** Organization-full or explicitly invited project access, resolving service keys to their creator. */
+  private async projectAccess(projectId: string, userId: string): Promise<boolean> {
+    const [user] = await this.db
+      .select({ kind: users.kind })
+      .from(users)
+      .where(eq(users.id, userId));
+    let principal = user?.kind === 'human' ? userId : null;
+    if (!principal && user?.kind === 'service') {
+      const [key] = await this.db
+        .select({ createdBy: apiKeys.createdBy })
+        .from(apiKeys)
+        .where(eq(apiKeys.userId, userId));
+      principal = key?.createdBy ?? null;
+    }
+    if (!principal) return false;
+    const [project] = await this.db.select().from(projects).where(eq(projects.id, projectId));
+    if (!project) return false;
+    const [membership] = await this.db
+      .select({ role: orgMembers.role })
+      .from(orgMembers)
+      .where(and(eq(orgMembers.orgId, project.orgId), eq(orgMembers.userId, principal)));
+    if (membership && isFullOrgRole(membership.role)) return true;
+    const [participant] = await this.db
+      .select()
+      .from(projectParticipants)
+      .where(
+        and(
+          eq(projectParticipants.projectId, projectId),
+          eq(projectParticipants.userId, principal),
+        ),
+      );
+    return Boolean(participant);
+  }
+
+  private async anyProjectAccess(workspaceId: string, userId: string): Promise<boolean> {
+    const rows = await this.db
+      .select({ id: projects.id })
+      .from(projects)
+      .where(eq(projects.workspaceId, workspaceId));
+    for (const row of rows) if (await this.projectAccess(row.id, userId)) return true;
+    return false;
   }
 
   private async views(rows: SessionRow[]): Promise<Session[]> {
@@ -329,6 +381,7 @@ export class SessionService {
       return {
         id: r.id,
         workspaceId: r.workspaceId,
+        projectId: r.projectId,
         title: r.title,
         branch: r.branch,
         status: r.status,
@@ -396,14 +449,30 @@ export class SessionService {
   }
 
   async list(workspaceId: string, userId: string, status: 'active' | 'ended'): Promise<Session[]> {
-    await authorize(this.db, workspaceId, userId, 'session.view');
     const rows = await this.db
       .select()
       .from(sessions)
       .where(and(eq(sessions.workspaceId, workspaceId), eq(sessions.status, status)))
       .orderBy(desc(sessions.updatedAt))
       .limit(status === 'active' ? 200 : 100);
-    return this.views(rows);
+    const role = await getRole(this.db, workspaceId, userId);
+    const legacy = Boolean(role && can(role, 'session.view'));
+    const visibleRows = (
+      await Promise.all(
+        rows.map(async (row) =>
+          row.projectId
+            ? (await this.projectAccess(row.projectId, userId))
+              ? row
+              : null
+            : legacy
+              ? row
+              : null,
+        ),
+      )
+    ).filter((row): row is SessionRow => row !== null);
+    if (!legacy && visibleRows.length === 0 && !(await this.anyProjectAccess(workspaceId, userId)))
+      throw notFound('Workspace not found');
+    return this.views(visibleRows);
   }
 
   private toApproval(row: typeof sessionApprovals.$inferSelect): SessionApproval {
@@ -610,7 +679,16 @@ export class SessionService {
     input: StartInput,
     machineId: string | null = null,
   ): Promise<Session> {
-    await authorize(this.db, workspaceId, userId, 'session.start');
+    if (input.projectId) {
+      const [project] = await this.db
+        .select()
+        .from(projects)
+        .where(and(eq(projects.id, input.projectId), eq(projects.workspaceId, workspaceId)));
+      if (!project || !(await this.projectAccess(project.id, userId)))
+        throw notFound('Project not found');
+    } else {
+      await authorize(this.db, workspaceId, userId, 'session.start');
+    }
     let issueUrl = input.issue?.url ?? null;
     if (input.issue && !issueUrl) {
       const [ws] = await this.db
@@ -630,6 +708,7 @@ export class SessionService {
         issueNumber: input.issue?.number ?? null,
         issueUrl,
         machineId,
+        projectId: input.projectId,
       })
       .returning();
     if (machineId)
@@ -647,12 +726,16 @@ export class SessionService {
 
   async join(sessionId: string, userId: string, input: JoinInput): Promise<Session> {
     const row = await this.row(sessionId);
-    await authorize(
-      this.db,
-      row.workspaceId,
-      userId,
-      input.mode === 'join' ? 'session.join' : 'session.view',
-    );
+    if (row.projectId) {
+      if (!(await this.projectAccess(row.projectId, userId))) throw notFound('Session not found');
+    } else {
+      await authorize(
+        this.db,
+        row.workspaceId,
+        userId,
+        input.mode === 'join' ? 'session.join' : 'session.view',
+      );
+    }
     if (row.status !== 'active') throw conflict('This session has ended');
     if (input.mode === 'join') {
       const [taken] = await this.db

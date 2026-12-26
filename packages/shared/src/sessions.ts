@@ -76,6 +76,7 @@ export type MachineRun = z.infer<typeof MachineRunSchema>;
 export const SessionSchema = z.object({
   id: z.string(),
   workspaceId: z.string(),
+  projectId: z.string().nullable().default(null),
   title: z.string(),
   branch: z.string().nullable(),
   status: SessionStatusSchema,
@@ -128,6 +129,8 @@ export const SessionSchema = z.object({
 export type Session = z.infer<typeof SessionSchema>;
 
 export const StartSessionSchema = z.object({
+  /** The project this work belongs to; omit only for legacy workspace-scoped sessions. */
+  projectId: z.string().uuid().nullable().default(null),
   title: z.string().trim().min(1).max(120),
   branch: z.string().trim().min(1).max(200).nullable(),
   /**

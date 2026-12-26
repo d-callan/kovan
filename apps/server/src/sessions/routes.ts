@@ -25,8 +25,13 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
   const { sessions } = ctx;
 
   /** Picks the machine new work runs on, once the caller may start work there. */
-  const chooseMachine = async (workspaceId: string, userId: string, choice: string) => {
-    await authorize(ctx.db, workspaceId, userId, 'session.start');
+  const chooseMachine = async (
+    workspaceId: string,
+    userId: string,
+    choice: string,
+    projectScoped: boolean,
+  ) => {
+    if (!projectScoped) await authorize(ctx.db, workspaceId, userId, 'session.start');
     return ctx.machines.choose(workspaceId, userId, choice);
   };
 
@@ -48,7 +53,9 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
         workspaceId,
         user.id,
         input,
-        input.machine ? await chooseMachine(workspaceId, user.id, input.machine) : null,
+        input.machine
+          ? await chooseMachine(workspaceId, user.id, input.machine, Boolean(input.projectId))
+          : null,
       ),
     }));
   });

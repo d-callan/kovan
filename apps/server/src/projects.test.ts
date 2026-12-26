@@ -173,6 +173,54 @@ describe('project collaborator invitations', () => {
     expect(again.status).toBe(200);
   });
 
+  it('lets project collaborators create, list, see, and watch only project-linked sessions', async () => {
+    const created = await api(
+      collaborator.token,
+      'POST',
+      `/api/workspaces/${workspaceId}/sessions`,
+      {
+        projectId,
+        title: 'Project session',
+        branch: 'kovan/project-session',
+      },
+    );
+    expect(created.status).toBe(200);
+    expect(created.body.session.projectId).toBe(projectId);
+
+    const listed = await api(collaborator.token, 'GET', `/api/workspaces/${workspaceId}/sessions`);
+    expect(listed.status).toBe(200);
+    expect(listed.body.sessions.map((s: { id: string }) => s.id)).toEqual([
+      created.body.session.id,
+    ]);
+    expect(
+      (await api(collaborator.token, 'GET', `/api/sessions/${created.body.session.id}`)).status,
+    ).toBe(200);
+    expect(
+      (
+        await api(collaborator.token, 'POST', `/api/sessions/${created.body.session.id}/join`, {
+          mode: 'watch',
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (await api(outsider.token, 'GET', `/api/sessions/${created.body.session.id}`)).status,
+    ).toBe(404);
+
+    const legacy = await api(alice.token, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+      title: 'Legacy workspace session',
+      branch: 'kovan/legacy-workspace-session',
+    });
+    expect(legacy.status).toBe(200);
+    const afterLegacy = await api(
+      collaborator.token,
+      'GET',
+      `/api/workspaces/${workspaceId}/sessions`,
+    );
+    expect(afterLegacy.body.sessions.map((s: { id: string }) => s.id)).toEqual([
+      created.body.session.id,
+    ]);
+  });
+
   it('does not let a different verified account accept an email invitation', async () => {
     const invited = await api(fullMember.token, 'POST', `/api/projects/${projectId}/invites`, {
       email: 'project-recipient@example.com',
