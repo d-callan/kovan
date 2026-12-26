@@ -189,4 +189,95 @@ describe('git through Kovan', () => {
     // Without a Kovan key, nothing.
     await expect(git(dir, 'clone', '-q', base, join(dir, 'nobody'))).rejects.toThrow();
   });
+
+  it('refuses every cross-organization reach at the relay, the token and the metadata', async () => {
+    // Mallory is a legitimate user — of a different organization, with her own workspace,
+    // machine key and repository. Nothing of hers may reach this workspace's git.
+    const mallory = (
+      await oauthLogin(h, 'github', 'mallory', { providerUserId: '7', login: 'mallory' })
+    ).token;
+    const herOrg = (await api(mallory, 'GET', '/api/me')).body.orgs[0].id;
+    const herWorkspace = (
+      await api(mallory, 'POST', '/api/workspaces', {
+        orgId: herOrg,
+        name: 'hers',
+        repoUrl: 'github.com/acme/other',
+      })
+    ).body.workspace.id;
+    const herMachineKey = (
+      await api(mallory, 'POST', `/api/workspaces/${herWorkspace}/api-keys`, {
+        name: 'her-machine',
+        scopes: ['machine'],
+      })
+    ).body.token as string;
+
+    // The workspace itself and its repository metadata don't exist for her.
+    expect((await api(mallory, 'GET', `/api/workspaces/${workspaceId}`)).status).toBe(404);
+    const hers = (await api(mallory, 'GET', '/api/workspaces')).body.workspaces as {
+      id: string;
+    }[];
+    expect(hers.map((w) => w.id)).not.toContain(workspaceId);
+    // Looking workspaces up by repository remote — how integrations find them — leaks nothing either.
+    const probe = (
+      await api(
+        mallory,
+        'GET',
+        `/api/workspaces?repo=${encodeURIComponent('git@github.com:acme/shop.git')}`,
+      )
+    ).body.workspaces as { id: string }[];
+    expect(probe).toEqual([]);
+
+    // The access token: neither read nor set.
+    expect((await api(mallory, 'GET', `/api/workspaces/${workspaceId}/git-access`)).status).toBe(
+      404,
+    );
+    expect(
+      (await api(mallory, 'PUT', `/api/workspaces/${workspaceId}/git-access`, { token: TOKEN }))
+        .status,
+    ).toBe(404);
+
+    // The relay itself, as her person: reading and pushing both 404 before any upstream reach.
+    expect(
+      (
+        await api(
+          mallory,
+          'GET',
+          `/api/workspaces/${workspaceId}/git/info/refs?service=git-upload-pack`,
+        )
+      ).status,
+    ).toBe(404);
+    expect(
+      (await api(mallory, 'POST', `/api/workspaces/${workspaceId}/git/git-upload-pack`)).status,
+    ).toBe(404);
+
+    // Her machine key is a valid Kovan credential — in her organization. Here it is nothing:
+    // it can neither clone nor push, and real git clients fail the same way.
+    expect(
+      (
+        await api(
+          herMachineKey,
+          'GET',
+          `/api/workspaces/${workspaceId}/git/info/refs?service=git-upload-pack`,
+        )
+      ).status,
+    ).toBe(404);
+    expect(
+      (await api(herMachineKey, 'POST', `/api/workspaces/${workspaceId}/git/git-receive-pack`))
+        .status,
+    ).toBe(404);
+    await expect(
+      git(
+        dir,
+        '-c',
+        `http.extraHeader=Authorization: Bearer ${herMachineKey}`,
+        'clone',
+        '-q',
+        base,
+        join(dir, 'crossorg'),
+      ),
+    ).rejects.toThrow();
+
+    // And her key never became a member here, even after all those attempts.
+    expect((await api(herMachineKey, 'GET', `/api/workspaces/${workspaceId}`)).status).toBe(404);
+  });
 });

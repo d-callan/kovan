@@ -1103,7 +1103,7 @@ The initial organization membership, project participation, invitation, desktop 
 Finish the broader authorization boundary before expanding UI:
 
 1. Project-scope or explicitly exclude future specs/conversations, usage records, credentials, and repository metadata; do not let them bypass project isolation. Project-linked memory entries are already filtered, but the long-term project memory model is still undecided.
-2. Add negative tests for remaining artifact types, especially cross-organization repository/credential metadata and future project artifacts.
+2. Add negative tests for remaining artifact types as they appear, especially future project artifacts. (Cross-organization repository/credential isolation is now covered: foreign users and valid foreign machine keys cannot read workspace or repository metadata, probe workspaces by repo remote, read or set git access tokens, or clone/push through the relay.)
 3. Keep machine dispatch authorization independent from project visibility.
 4. Design the final project-centric workspace/organization activity feed rather than treating the current legacy/project bridge as the end state.
 
