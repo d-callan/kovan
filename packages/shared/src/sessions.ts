@@ -36,6 +36,43 @@ export const ParticipantSchema = z.object({
 });
 export type Participant = z.infer<typeof ParticipantSchema>;
 
+export const MACHINE_RUN_STATUSES = [
+  'queued',
+  'claimed',
+  'running',
+  'succeeded',
+  'failed',
+  'cancelled',
+] as const;
+export const MachineRunStatusSchema = z.enum(MACHINE_RUN_STATUSES);
+export type MachineRunStatus = z.infer<typeof MachineRunStatusSchema>;
+
+/** One instruction run assigned to a connector machine. Accounts and secrets stay on that machine. */
+export const MachineRunSchema = z.object({
+  id: z.string().uuid(),
+  sessionId: z.string().uuid(),
+  machineId: z.string().uuid(),
+  instructions: z.string().nullable(),
+  harness: z.string().nullable(),
+  model: z.string().nullable(),
+  status: MachineRunStatusSchema,
+  attempt: z.number().int(),
+  /** The connector-local conversation/process/run id, when the harness exposes one. */
+  processId: z.string().nullable(),
+  endReason: z.string().nullable(),
+  error: z.string().nullable(),
+  /** Whether the connector's active-run lease is still fresh. */
+  active: z.boolean(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  claimedAt: z.string().nullable(),
+  startedAt: z.string().nullable(),
+  runHeartbeatAt: z.string().nullable(),
+  cancellationRequestedAt: z.string().nullable(),
+  endedAt: z.string().nullable(),
+});
+export type MachineRun = z.infer<typeof MachineRunSchema>;
+
 export const SessionSchema = z.object({
   id: z.string(),
   workspaceId: z.string(),
@@ -83,14 +120,8 @@ export const SessionSchema = z.object({
   /** The registered machine running it, when one does, and its checkout there. */
   machine: z.object({ id: z.string(), name: z.string() }).nullable().default(null),
   worktreePath: z.string().nullable().default(null),
-  /** Portable execution requested for the assigned machine, and its visible start state. */
-  machineHarness: z.string().nullable().optional(),
-  machineModel: z.string().nullable().optional(),
-  machineStartedAt: z.string().nullable().optional(),
-  machineRunHeartbeatAt: z.string().nullable().optional(),
-  machineRunActive: z.boolean().optional(),
-  machineCompletedAt: z.string().nullable().optional(),
-  machineError: z.string().nullable().optional(),
+  /** The instruction run assigned to the machine, when instructions were supplied. */
+  machineRun: MachineRunSchema.nullable().optional(),
   machineOnline: z.boolean().optional(),
   machineLastSeenAt: z.string().nullable().optional(),
 });

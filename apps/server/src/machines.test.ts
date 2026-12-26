@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { machines, sessions as sessionRows } from './db/schema.js';
+import { machineRuns, machines } from './db/schema.js';
 import { ONLINE_MS } from './machines.js';
 import { auth, connect, oauthLogin, startHarness, type Harness } from './test/harness.js';
 
@@ -34,7 +34,7 @@ const start = (title: string, machine?: string | null, as = founder) =>
   api(as, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
     title,
     branch: `kovan/${title.toLowerCase().replace(/\W+/g, '-')}`,
-    ...(machine === undefined ? {} : { machine }),
+    ...(machine === undefined ? {} : { machine, instructions: `Work on ${title}.` }),
   });
 const machinesNow = async () =>
   (await api(founder, 'GET', `/api/workspaces/${workspaceId}/machines`)).body.machines as {
@@ -167,7 +167,8 @@ describe('machines', () => {
       connectorVersion: 'connector-test',
     });
     expect(beat.body.machine.connectorVersion).toBe('connector-test');
-    expect(beat.body.work).toEqual([{ sessionId: first.body.session.id }]);
+    expect(beat.body.runs).toHaveLength(1);
+    expect(beat.body.runs[0]).toMatchObject({ sessionId: first.body.session.id, status: 'queued' });
     // Its one slot is taken.
     const busy = await start('Second', 'auto');
     expect(busy.status).toBe(409);
@@ -204,7 +205,7 @@ describe('machines', () => {
     expect(outside.status).toBe(404);
   });
 
-  it('give assigned instructions once, until the owning connector reports the run', async () => {
+  it('claims, leases, retries and completes first-class machine runs', async () => {
     await endAll();
     const made = await api(founder, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
       title: 'Instructed',
@@ -217,56 +218,84 @@ describe('machines', () => {
     expect(made.status).toBe(200);
     const session = made.body.session;
     const key = session.machine.name === 'pi' ? piKey : macKey;
+    const wrongKey = key === piKey ? macKey : piKey;
+
     const beat = await api(key, 'POST', `/api/machines/${session.machine.id}/heartbeat`, {});
-    expect(beat.body.work).toEqual([
-      {
-        sessionId: session.id,
-        instructions: 'Fix the cart total and run its tests.',
-        harness: 'claude-code',
-        model: 'sonnet',
-      },
-    ]);
-    const wrongKey = session.machine.name === 'pi' ? macKey : piKey;
-    expect(
-      (
-        await api(wrongKey, 'POST', `/api/sessions/${session.id}/machine-run`, {
-          machineId: session.machine.id,
-          outcome: 'started',
-        })
-      ).status,
-    ).toBe(403);
-    expect(
-      (
-        await api(key, 'POST', `/api/sessions/${session.id}/machine-run`, {
-          machineId: session.machine.id,
-          outcome: 'started',
-        })
-      ).status,
-    ).toBe(200);
-    const again = await api(key, 'POST', `/api/machines/${session.machine.id}/heartbeat`, {});
-    expect(again.body.work).toEqual([{ sessionId: session.id }]);
-    const view = (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session;
-    expect(view).toMatchObject({
-      machineHarness: 'claude-code',
-      machineModel: 'sonnet',
-      machineError: null,
+    expect(beat.body.runs).toHaveLength(1);
+    const run = beat.body.runs[0];
+    expect(run).toMatchObject({
+      sessionId: session.id,
+      machineId: session.machine.id,
+      instructions: 'Fix the cart total and run its tests.',
+      harness: 'claude-code',
+      model: 'sonnet',
+      status: 'queued',
+      attempt: 1,
     });
-    expect(Date.parse(view.machineStartedAt)).toBeGreaterThan(Date.now() - 60_000);
+
+    expect((await api(wrongKey, 'POST', `/api/machine-runs/${run.id}/claim`)).status).toBe(403);
+    const claimed = await api(key, 'POST', `/api/machine-runs/${run.id}/claim`);
+    expect(claimed.status).toBe(200);
+    expect(claimed.body.run).toMatchObject({ status: 'claimed', attempt: 1 });
+    expect(
+      (await api(wrongKey, 'POST', `/api/machine-runs/${run.id}/report`, { outcome: 'started' }))
+        .status,
+    ).toBe(403);
+    const started = await api(key, 'POST', `/api/machine-runs/${run.id}/report`, {
+      outcome: 'started',
+      processId: 'lane-1',
+    });
+    expect(started.status).toBe(200);
+    expect(started.body.run).toMatchObject({ status: 'running', processId: 'lane-1' });
+
+    const live = await api(key, 'POST', `/api/machines/${session.machine.id}/heartbeat`, {
+      activeRuns: [run.id],
+    });
+    expect(live.status).toBe(200);
+    let view = (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session;
+    expect(view.machineRun).toMatchObject({
+      id: run.id,
+      status: 'running',
+      harness: 'claude-code',
+      model: 'sonnet',
+      processId: 'lane-1',
+      active: true,
+    });
+    expect(await h.ctx.machines.leaseStates()).toEqual([{ sessionId: session.id, active: true }]);
+    expect((await api(alice, 'POST', `/api/sessions/${session.id}/machine-retry`)).status).toBe(
+      409,
+    );
+
+    const expired = new Date(Date.now() - ONLINE_MS - 1000);
     await h.ctx.db
-      .update(machines)
-      .set({ lastSeenAt: new Date(Date.now() - ONLINE_MS - 1000) })
-      .where(eq(machines.id, session.machine.id));
-    const stalled = (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session;
-    expect(stalled.machineOnline).toBe(false);
+      .update(machineRuns)
+      .set({ startedAt: expired, runHeartbeatAt: expired })
+      .where(eq(machineRuns.id, run.id));
+    view = (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session;
+    expect(view.machineOnline).toBe(true);
+    expect(view.machineRun.active).toBe(false);
+    expect(await h.ctx.machines.leaseStates()).toEqual([{ sessionId: session.id, active: false }]);
     expect((await api(bob, 'POST', `/api/sessions/${session.id}/machine-retry`)).status).toBe(403);
     expect((await api(alice, 'POST', `/api/sessions/${session.id}/machine-retry`)).status).toBe(
       200,
     );
+
     const retry = await api(key, 'POST', `/api/machines/${session.machine.id}/heartbeat`, {});
-    expect(retry.body.work[0]).toMatchObject({
-      sessionId: session.id,
+    expect(retry.body.runs[0]).toMatchObject({
+      id: run.id,
+      status: 'queued',
+      attempt: 2,
       instructions: 'Fix the cart total and run its tests.',
     });
+    expect((await api(key, 'POST', `/api/machine-runs/${run.id}/claim`)).status).toBe(200);
+    expect(
+      (
+        await api(key, 'POST', `/api/machine-runs/${run.id}/report`, {
+          outcome: 'started',
+          processId: 'lane-2',
+        })
+      ).status,
+    ).toBe(200);
 
     await api(alice, 'POST', `/api/sessions/${session.id}/join`, { mode: 'join' });
     const c = await connect(h, alice);
@@ -286,73 +315,59 @@ describe('machines', () => {
     await expect
       .poll(
         async () =>
-          (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session
-            .machineCompletedAt,
+          (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session.machineRun
+            ?.status,
       )
-      .not.toBeNull();
+      .toBe('succeeded');
     const done = (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session;
-    expect(done.machineError).toBeNull();
-    expect(Date.parse(done.machineStartedAt)).toBeGreaterThan(Date.now() - 60_000);
-    expect(Date.parse(done.machineCompletedAt)).toBeGreaterThan(Date.now() - 60_000);
+    expect(done.machineRun).toMatchObject({
+      status: 'succeeded',
+      endReason: 'done',
+      error: null,
+      active: false,
+    });
     const finished = await api(key, 'POST', `/api/machines/${session.machine.id}/heartbeat`, {});
-    expect(finished.body.work).toEqual([{ sessionId: session.id }]);
+    expect(finished.body.runs).toEqual([]);
   });
 
-  it('leases active machine runs and lets owners retry stalled harnesses', async () => {
+  it('delivers cancellation to live runs and records connector acknowledgement', async () => {
     await endAll();
     const made = await api(founder, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
-      title: 'Leased',
-      branch: 'kovan/leased',
+      title: 'Cancellable',
+      branch: 'kovan/cancellable',
       machine: 'auto',
-      instructions: 'Fix the cart lease and run its tests.',
+      instructions: 'Work until asked to stop.',
     });
-    expect(made.status).toBe(200);
     const session = made.body.session;
     const key = session.machine.name === 'pi' ? piKey : macKey;
-    await api(key, 'POST', `/api/machines/${session.machine.id}/heartbeat`, {});
-    expect(
-      (
-        await api(key, 'POST', `/api/sessions/${session.id}/machine-run`, {
-          machineId: session.machine.id,
-          outcome: 'started',
-        })
-      ).status,
-    ).toBe(200);
-    let view = (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session;
-    expect(view.machineRunActive).toBe(true);
-    expect(Date.parse(view.machineRunHeartbeatAt)).toBeGreaterThan(Date.now() - 60_000);
-    expect(await h.ctx.machines.leaseStates()).toEqual([{ sessionId: session.id, active: true }]);
-
-    const expired = new Date(Date.now() - ONLINE_MS - 1000);
-    await h.ctx.db
-      .update(sessionRows)
-      .set({ machineStartedAt: expired, machineRunHeartbeatAt: expired })
-      .where(eq(sessionRows.id, session.id));
-    view = (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session;
-    expect(view.machineOnline).toBe(true);
-    expect(view.machineRunActive).toBe(false);
-    expect(await h.ctx.machines.leaseStates()).toEqual([{ sessionId: session.id, active: false }]);
-
-    const live = await api(key, 'POST', `/api/machines/${session.machine.id}/heartbeat`, {
-      activeSessions: [session.id],
+    const beat = await api(key, 'POST', `/api/machines/${session.machine.id}/heartbeat`, {});
+    const run = beat.body.runs[0];
+    await api(key, 'POST', `/api/machine-runs/${run.id}/claim`);
+    await api(key, 'POST', `/api/machine-runs/${run.id}/report`, {
+      outcome: 'started',
+      processId: 'lane-cancel',
     });
-    expect(live.status).toBe(200);
-    view = (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session;
-    expect(view.machineRunActive).toBe(true);
-    expect((await api(alice, 'POST', `/api/sessions/${session.id}/machine-retry`)).status).toBe(
-      409,
-    );
-
-    await h.ctx.db
-      .update(sessionRows)
-      .set({ machineRunHeartbeatAt: expired })
-      .where(eq(sessionRows.id, session.id));
-    view = (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session;
-    expect(view.machineOnline).toBe(true);
-    expect(view.machineRunActive).toBe(false);
-    expect((await api(alice, 'POST', `/api/sessions/${session.id}/machine-retry`)).status).toBe(
+    await api(key, 'POST', `/api/machines/${session.machine.id}/heartbeat`, {
+      activeRuns: [run.id],
+    });
+    expect((await api(bob, 'POST', `/api/sessions/${session.id}/machine-cancel`)).status).toBe(403);
+    expect((await api(alice, 'POST', `/api/sessions/${session.id}/machine-cancel`)).status).toBe(
       200,
     );
+    let view = (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session;
+    expect(view.machineRun).toMatchObject({ status: 'running', active: true });
+    expect(view.machineRun.cancellationRequestedAt).not.toBeNull();
+    const delivered = await api(key, 'POST', `/api/machines/${session.machine.id}/heartbeat`, {
+      activeRuns: [run.id],
+    });
+    expect(delivered.body.runs[0].cancellationRequestedAt).not.toBeNull();
+    const ack = await api(key, 'POST', `/api/machine-runs/${run.id}/report`, {
+      outcome: 'cancelled',
+      processId: 'lane-cancel',
+    });
+    expect(ack.body.run).toMatchObject({ status: 'cancelled', endReason: 'cancelled' });
+    view = (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session;
+    expect(view.machineRun.status).toBe('cancelled');
   });
 
   it('say where their checkout is, and that shows on the session and in events', async () => {

@@ -40,6 +40,7 @@ import {
   sessions,
   subagents,
   journalEvents,
+  machineRuns,
   machines,
   transcriptChunks,
   turns,
@@ -48,7 +49,7 @@ import {
 } from '../db/schema.js';
 import { conflict, forbidden, notFound } from '../errors.js';
 import { redact, redactText } from './redact.js';
-import { ONLINE_MS } from '../machines.js';
+import { ONLINE_MS, toMachineRun } from '../machines.js';
 
 /** Flush a lane's buffered events to the database after this many, or on a timer. */
 const FLUSH_EVENTS = 200;
@@ -285,6 +286,10 @@ export class SessionService {
         : []
       ).map((m) => [m.id, m]),
     );
+    const runRows = ids.length
+      ? await this.db.select().from(machineRuns).where(inArray(machineRuns.sessionId, ids))
+      : [];
+    const runsBySession = new Map(runRows.map((r) => [r.sessionId, r]));
     const hostNames = new Map<string, string>();
     for (const p of people)
       if (p.hostId && !hostNames.has(p.hostId))
@@ -371,21 +376,12 @@ export class SessionService {
             ? { id: r.machineId, name: machineNames.get(r.machineId)!.name }
             : null,
         worktreePath: r.machineId ? r.worktreePath : null,
-        machineHarness: r.machineId ? r.machineHarness : null,
-        machineModel: r.machineId ? r.machineModel : null,
-        machineStartedAt: r.machineId ? iso(r.machineStartedAt) : null,
-        machineRunHeartbeatAt: r.machineId ? iso(r.machineRunHeartbeatAt) : null,
-        machineRunActive: r.machineId
-          ? Boolean(
-              r.machineStartedAt &&
-              !r.machineCompletedAt &&
-              !r.machineError &&
-              (r.machineRunHeartbeatAt ?? r.machineStartedAt) &&
-              Date.now() - (r.machineRunHeartbeatAt ?? r.machineStartedAt)!.getTime() < ONLINE_MS,
-            )
-          : undefined,
-        machineCompletedAt: r.machineId ? iso(r.machineCompletedAt) : null,
-        machineError: r.machineId ? r.machineError : null,
+        machineRun: r.machineId
+          ? (() => {
+              const run = runsBySession.get(r.id);
+              return run ? toMachineRun(run) : null;
+            })()
+          : null,
         machineOnline: r.machineId
           ? Date.now() - machineNames.get(r.machineId)!.lastSeenAt.getTime() < ONLINE_MS
           : undefined,
@@ -634,11 +630,16 @@ export class SessionService {
         issueNumber: input.issue?.number ?? null,
         issueUrl,
         machineId,
-        instructions: input.machine ? input.instructions : null,
-        machineHarness: input.machine ? input.machineHarness : null,
-        machineModel: input.machine ? input.machineModel : null,
       })
       .returning();
+    if (machineId)
+      await this.db.insert(machineRuns).values({
+        sessionId: row!.id,
+        machineId,
+        instructions: input.instructions,
+        harness: input.machineHarness,
+        model: input.machineModel,
+      });
     const session = await this.announce(row!.id);
     this.events.session(row!.id, 'session.started', { startedBy: await this.nameOf(userId) });
     return session;
@@ -774,6 +775,26 @@ export class SessionService {
       .update(turns)
       .set({ status: 'stopped', endedAt: new Date() })
       .where(and(eq(turns.sessionId, sessionId), eq(turns.status, 'running')));
+    const endMachineRunsAt = new Date();
+    await this.db
+      .update(machineRuns)
+      .set({
+        status: 'cancelled',
+        endReason: 'cancelled',
+        cancellationRequestedAt: endMachineRunsAt,
+        endedAt: endMachineRunsAt,
+        updatedAt: endMachineRunsAt,
+      })
+      .where(and(eq(machineRuns.sessionId, sessionId), eq(machineRuns.status, 'queued')));
+    await this.db
+      .update(machineRuns)
+      .set({ cancellationRequestedAt: endMachineRunsAt, updatedAt: endMachineRunsAt })
+      .where(
+        and(
+          eq(machineRuns.sessionId, sessionId),
+          inArray(machineRuns.status, ['claimed', 'running']),
+        ),
+      );
     this.lanes.delete(sessionId);
     const ended = await this.announce(sessionId);
     this.events.session(sessionId, 'session.finished', { endedBy: await this.nameOf(userId) });
@@ -1134,29 +1155,36 @@ export class SessionService {
               reason,
               error: typeof e['error'] === 'string' ? redactText(e['error']).slice(0, 300) : null,
             });
-          if (row.machineId && row.instructions && !row.machineCompletedAt) {
-            const [machine] = await this.db
-              .select({ ownerId: machines.ownerId, userId: machines.userId })
-              .from(machines)
-              .where(eq(machines.id, row.machineId));
-            if (machine?.ownerId === userId || machine?.userId === userId) {
-              const finishedAt = new Date();
-              await this.db
-                .update(sessions)
-                .set({
-                  machineStartedAt: row.machineStartedAt ?? finishedAt,
-                  machineCompletedAt: finishedAt,
-                  updatedAt: finishedAt,
-                  ...(reason === 'error' || reason === 'step_limit'
-                    ? {
-                        machineError:
-                          typeof e['error'] === 'string'
-                            ? e['error'].slice(0, 1000)
-                            : `The machine run ended because of ${reason}.`,
-                      }
-                    : {}),
-                })
-                .where(eq(sessions.id, sessionId));
+          if (row.machineId) {
+            const [run] = await this.db
+              .select()
+              .from(machineRuns)
+              .where(eq(machineRuns.sessionId, sessionId));
+            if (run && (run.status === 'claimed' || run.status === 'running')) {
+              const [machine] = await this.db
+                .select({ ownerId: machines.ownerId, userId: machines.userId })
+                .from(machines)
+                .where(eq(machines.id, run.machineId));
+              if (machine?.ownerId === userId || machine?.userId === userId) {
+                const finishedAt = new Date();
+                const cancelled = Boolean(run.cancellationRequestedAt) || reason === 'stopped';
+                const failed = !cancelled && (reason === 'error' || reason === 'step_limit');
+                await this.db
+                  .update(machineRuns)
+                  .set({
+                    status: cancelled ? 'cancelled' : failed ? 'failed' : 'succeeded',
+                    endReason: reason,
+                    error: failed
+                      ? typeof e['error'] === 'string'
+                        ? e['error'].slice(0, 1000)
+                        : `The machine run ended because of ${reason}.`
+                      : null,
+                    startedAt: run.startedAt ?? finishedAt,
+                    endedAt: finishedAt,
+                    updatedAt: finishedAt,
+                  })
+                  .where(eq(machineRuns.id, run.id));
+              }
             }
           }
           if (reason === 'stopped' || reason === 'error')

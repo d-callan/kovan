@@ -27,7 +27,7 @@ export function registerMachineRoutes(app: FastifyInstance, ctx: AppContext): vo
       user.id,
       RegisterMachineSchema.parse(req.body),
     );
-    return { machine, work: await machines.work(machine.id) };
+    return { machine, runs: await machines.runs(machine.id) };
   });
   app.post('/api/machines/:id/heartbeat', async (req) => {
     const user = await requireUser(ctx, req);
@@ -37,22 +37,31 @@ export function registerMachineRoutes(app: FastifyInstance, ctx: AppContext): vo
       user.id,
       MachineHeartbeatSchema.parse(req.body ?? {}),
     );
-    // What it should be running: it starts what it isn't yet.
-    return { machine, work: await machines.work(machine.id) };
+    // What it should be running: open assignments and cancellation requests.
+    return { machine, runs: await machines.runs(machine.id) };
   });
-  app.post('/api/sessions/:id/machine-run', async (req) => {
+  app.post('/api/machine-runs/:id/claim', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    return { run: await machines.claim(id, user.id) };
+  });
+
+  app.post('/api/machine-runs/:id/report', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
     const body = z
       .object({
-        machineId: z.string().uuid(),
-        outcome: z.enum(['started', 'failed']),
+        outcome: z.enum(['started', 'failed', 'cancelled']),
         error: z.string().max(1000).optional(),
+        processId: z.string().max(200).nullable().optional(),
       })
       .parse(req.body);
-    await machines.reportRun(id, body.machineId, user.id, body.outcome, body.error);
-    await sessions.announce(id);
-    return { ok: true };
+    const run = await machines.reportRun(id, user.id, body.outcome, {
+      ...(body.error !== undefined ? { error: body.error } : {}),
+      ...(body.processId !== undefined ? { processId: body.processId } : {}),
+    });
+    await sessions.announce(run.sessionId);
+    return { run };
   });
 
   app.post('/api/sessions/:id/machine-retry', async (req) => {
@@ -61,6 +70,15 @@ export function registerMachineRoutes(app: FastifyInstance, ctx: AppContext): vo
     const row = await sessions.visible(id, user.id);
     await authorize(db, row.workspaceId, user.id, 'session.start');
     await machines.retry(id, user.id);
+    return { session: await sessions.announce(id) };
+  });
+
+  app.post('/api/sessions/:id/machine-cancel', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const row = await sessions.visible(id, user.id);
+    await authorize(db, row.workspaceId, user.id, 'session.join');
+    await machines.cancel(id, user.id);
     return { session: await sessions.announce(id) };
   });
 

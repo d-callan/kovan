@@ -179,8 +179,10 @@ export const MachineAgentSchema = z.object({
   name: z.string().trim().min(1).max(40),
   version: z.string().max(80).nullable().default(null),
   ready: z.boolean().default(true),
-  /** The agent this machine runs work with (agentd's KOVAN_AGENT), when it says. */
+  /** The agent is present in the machine owner's runnable execution order. */
   works: z.boolean().default(false),
+  /** Models explicitly configured for this harness on the machine; account details stay local. */
+  models: z.array(z.string().trim().min(1).max(200)).max(50).default([]),
 });
 
 /** A checkout a machine holds: which repository, and where. */
@@ -202,13 +204,15 @@ export const RegisterMachineSchema = z.object({
 });
 
 /** A machine's report; what it leaves out stays as it was. */
+export type MachineAgent = z.infer<typeof MachineAgentSchema>;
+
 export const MachineHeartbeatSchema = z.object({
   connectorVersion: z.string().trim().min(1).max(40).nullable().optional(),
   slots: z.number().int().min(1).max(32).optional(),
   agents: z.array(MachineAgentSchema).max(20).optional(),
   repos: z.array(MachineRepoSchema).max(50).optional(),
-  /** Assigned sessions whose agent process is actively running on the machine right now. */
-  activeSessions: z.array(z.string().uuid()).max(32).optional(),
+  /** Machine run assignments whose agent process is actively running on the machine right now. */
+  activeRuns: z.array(z.string().uuid()).max(32).optional(),
 });
 
 export const MachineSchema = z.object({

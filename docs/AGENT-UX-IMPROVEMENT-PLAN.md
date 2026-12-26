@@ -279,18 +279,18 @@ The server-side ownership foundation and an initial desktop connector execution 
 - personal machine listing and both explicit and `auto` dispatch are owner-filtered;
 - owners can remove their own machines;
 - the desktop connector registers and heartbeats outward, advertises repositories/harnesses, receives assigned work, materializes checkouts, starts the requested harness/model locally, and reports startup failure without uploading secrets;
-- machine-assigned sessions carry instructions plus portable harness/model choices;
-- lane `turn_end` events mark machine work ended, while startup and harness errors are surfaced on the session;
-- connectors report which assigned lanes are actively running, forming a short machine-run lease; stalled-after-start work is distinguished from queued work and can be retried explicitly by the machine owner;
+- machine-assigned sessions create first-class `machine_runs` rows carrying instructions, portable harness/model choices, lifecycle status, attempts, claim identity, process ids, errors, and cancellation state;
+- lane `turn_end` events mark machine runs ended, while startup and harness errors are surfaced on the session;
+- connectors atomically claim queued runs, heartbeat active run leases, process cancellation requests, and report started/failed/cancelled lifecycle; stalled work can be retried explicitly by the machine owner;
 - machine-run startup/failure changes are announced to session clients.
 
-This is still not the production assignment architecture. The missing pieces are:
+This is close to the intended assignment architecture, but not production-complete. The missing pieces are:
 
-1. first-class run assignments containing the task/work instructions, harness/model/account reference, repository context, checkout requirements, lifecycle state, process/external run id, errors, cancellation state, and event-stream linkage—not machine lifecycle columns spread across active sessions;
-2. truthful model/account capability advertisement, so API and phone clients can choose among actual host-scoped configurations rather than inferring them;
-3. cancellation, reassignment, duplicate-claim, stale-lease, and crash recovery semantics tied to those assignment records;
-4. explicit queued/offline behavior rather than refusing assignment creation whenever the machine is unavailable;
-5. complete status/event/diff streaming shaped for browser observation of laptop execution;
+1. truthful model/account capability advertisement, so API and phone clients can choose among actual host-scoped configurations rather than inferring them;
+2. reassignment to another machine and automatic recovery policy; current recovery is explicit retry on the same machine;
+3. explicit queued/offline behavior rather than refusing assignment creation whenever the machine is unavailable;
+4. complete status/event/diff streaming shaped for browser observation of laptop execution;
+5. lease-expiry sweeps for abandoned claims/runs beyond manual owner retry;
 6. credential-scope UI making clear that an API key created by a person may authorize remote-code execution on that person's machine.
 
 The schema reserves a shared-machine access class, but shared lab machines and operator grants are intentionally not implemented yet. Do not describe shared-machine support as available merely because the enum exists.
@@ -815,9 +815,9 @@ The following slices have landed and should be treated as constraints on subsequ
 - **Swarm removal:** server control plane, runner orchestration, desktop/mobile launch surfaces, shared read model, persistence tables/columns, push/activity contracts, and obsolete tests are removed. Direct AI teammates, mentions, direct lanes, machines, subagents, and learnings are preserved.
 - **Personal-machine server foundation:** owner-scoped machine registration/listing/removal, owner-only personal dispatch, connector metadata/heartbeats, and assigned-session offline detection are implemented server-side.
 - **Initial organization/project access:** organization membership classes, project participation/invitations, collaborator restriction, and desktop organization/project management surfaces are implemented; centralized authorization hardening and comprehensive negative tests remain.
-- **Initial machine connector execution:** the desktop connector registers, heartbeats, advertises capabilities, materializes assigned checkouts, executes requested harness/model instructions, reports start/failure, tracks completion from lane outcomes, maintains active-run leases, distinguishes stalled harnesses, and supports owner-initiated retry. First-class assignment records and cancellation remain missing.
+- **First-class machine assignments:** the desktop connector registers, heartbeats, advertises capabilities, materializes assigned checkouts, executes requested harness/model instructions, reports start/failure, tracks completion from lane outcomes, maintains active-run leases, distinguishes stalled harnesses, and supports owner-initiated retry. Server session columns no longer carry this lifecycle state.
 
-Latest machine-lifecycle validation: server and desktop typechecks passed; server machine tests passed (7); desktop machine-connector tests passed (6). Broader suites should be rerun after the next cross-cutting schema refactor.
+Latest machine-assignment validation: server and desktop typechecks passed; server suite passed (205 tests); desktop suite passed (197 tests); shared tests passed (39); machine/org integration tests passed after instruction-free assignments were preserved.
 
 ### Phase 5 — implement organization/project access first
 
@@ -840,14 +840,14 @@ This is now the critical path and is required before a hosted lab pilot. It shou
 
 ### Phase 6 — implement the connector/run-assignment loop
 
-The server machine foundation is insufficient without an executable client path. Implement initially for the current single-repo/session model, but shape payloads so they can become task/multi-repo assignments later.
+The first executable connector loop and first-class `machine_runs` records are now implemented for the current single-repo/session model. Continue hardening them and shape payloads so they can become task/multi-repo assignments later.
 
 - Build the desktop and/or lightweight connector loop: outbound authenticated registration, heartbeat, capability advertisement, assignment polling/subscription, execution, cancellation, and reconnect recovery.
-- Replace active-session-id exposure with first-class assignment/run records carrying work instructions, harness/model/account reference, machine id, repository context, checkout requirements, lifecycle state, process/external run id, errors, and event stream linkage.
+- Finish reconnect/crash recovery semantics for abandoned claims, duplicate connectors, machine sleep, and reassignment.
 - Queue or clearly fail assignments when the machine/connector is offline; never pretend a server can run a laptop-local CLI directly.
 - Resolve accounts/keys locally on the host and do not upload raw harness/provider credentials.
 - Materialize checkout/worktree/context locally and stream status/events/diffs/errors back so the browser UI can follow laptop execution.
-- Define cleanup/retry behavior for connector crashes, machine sleep, duplicate claims, reassignment, cancellation, and stale leases.
+- Add lease-expiry sweeps and automatic safe cleanup for stale claims; keep destructive/repeated execution behind explicit human approval.
 - Distinguish local-only git credentials from explicitly provisioned relay/shared git credentials.
 - Do not implement shared lab machines yet beyond preserving schema room; add explicit operator grants as a separate follow-up.
 
@@ -1095,7 +1095,7 @@ An important semantic correction followed from implementation: harness choice sh
 Still incomplete:
 
 1. A real credentialed external CLI run has not been manually proven in this development environment; fake ACP coverage is not a substitute for a live harness smoke matrix.
-2. Machine assignments are still session-centric rather than first-class run records, even though the desktop connector now continuously registers, heartbeats, claims instructions, executes them, and reports lifecycle state.
+2. Machine assignments now use first-class run records, but reassignment, automatic stale-lease recovery, offline queueing, and richer host capability selection remain incomplete.
 3. Mid-turn steering support varies by harness; unsupported steering queues for the next task honestly rather than pretending to interrupt.
 4. Exact external subscription/seat cost is not portable or uniformly available, so built-in monthly dollar limits cannot meaningfully meter it.
 5. Approval/permission behavior is uneven across harnesses and must be verified before making product claims.

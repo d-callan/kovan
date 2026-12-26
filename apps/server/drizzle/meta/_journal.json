@@ -351,6 +351,13 @@
       "when": 1798241687771,
       "tag": "0049_icy_green_goblin",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798242758495,
+      "tag": "0050_shocking_calypso",
+      "breakpoints": true
     }
   ]
 }

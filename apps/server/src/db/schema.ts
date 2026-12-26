@@ -433,14 +433,6 @@ export const sessions = pgTable(
       onDelete: 'set null',
     }),
     worktreePath: text('worktree_path'),
-    /** Initial instructions for the assigned machine, and whether its connector started them. */
-    instructions: text('instructions'),
-    machineHarness: text('machine_harness'),
-    machineModel: text('machine_model'),
-    machineStartedAt: timestamp('machine_started_at', { withTimezone: true }),
-    machineRunHeartbeatAt: timestamp('machine_run_heartbeat_at', { withTimezone: true }),
-    machineCompletedAt: timestamp('machine_completed_at', { withTimezone: true }),
-    machineError: text('machine_error'),
     createdAt: createdAt(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
     endedAt: timestamp('ended_at', { withTimezone: true }),
@@ -1257,7 +1249,15 @@ export const machines = pgTable(
     platform: text('platform').notNull(),
     slots: integer('slots').notNull().default(2),
     agents: jsonb('agents')
-      .$type<{ name: string; version: string | null; ready: boolean; works?: boolean }[]>()
+      .$type<
+        {
+          name: string;
+          version: string | null;
+          ready: boolean;
+          works?: boolean;
+          models?: string[];
+        }[]
+      >()
       .notNull()
       .default([]),
     repos: jsonb('repos').$type<{ remote: string; path: string }[]>().notNull().default([]),
@@ -1267,5 +1267,44 @@ export const machines = pgTable(
   (t) => [
     uniqueIndex('machines_workspace_owner_name').on(t.workspaceId, t.ownerId, t.name),
     uniqueIndex('machines_org_owner_name').on(t.orgId, t.ownerId, t.name),
+  ],
+);
+
+/** One instruction run assigned to a machine connector. Retries increment the attempt in place. */
+export const machineRuns = pgTable(
+  'machine_runs',
+  {
+    id: id(),
+    sessionId: uuid('session_id')
+      .notNull()
+      .references(() => sessions.id, { onDelete: 'cascade' }),
+    machineId: uuid('machine_id')
+      .notNull()
+      .references(() => machines.id, { onDelete: 'cascade' }),
+    instructions: text('instructions'),
+    harness: text('harness'),
+    model: text('model'),
+    status: text('status', {
+      enum: ['queued', 'claimed', 'running', 'succeeded', 'failed', 'cancelled'],
+    })
+      .notNull()
+      .default('queued'),
+    attempt: integer('attempt').notNull().default(1),
+    /** Connector-local conversation/process/run identity, when one exists. */
+    processId: text('process_id'),
+    endReason: text('end_reason'),
+    error: text('error'),
+    claimedBy: uuid('claimed_by').references(() => users.id, { onDelete: 'set null' }),
+    claimedAt: timestamp('claimed_at', { withTimezone: true }),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    runHeartbeatAt: timestamp('run_heartbeat_at', { withTimezone: true }),
+    cancellationRequestedAt: timestamp('cancellation_requested_at', { withTimezone: true }),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('machine_runs_session').on(t.sessionId),
+    index('machine_runs_machine_status').on(t.machineId, t.status, t.updatedAt),
   ],
 );

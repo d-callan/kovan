@@ -1,4 +1,4 @@
-import type { Machine, Session, Workspace } from '@kovan/shared';
+import type { Machine, MachineRun, Session, Workspace } from '@kovan/shared';
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentAccount } from '../shared/agent.js';
 import type { ExternalAgent } from './harnesses/detect.js';
@@ -19,29 +19,53 @@ const session = {
 } as Session;
 const machine = { id: 'm1', name: 'laptop' } as Machine;
 
+function makeRun(): MachineRun {
+  return {
+    id: 'r1',
+    sessionId: 's1',
+    machineId: 'm1',
+    instructions: 'Fix the cart total',
+    harness: 'claude-code',
+    model: 'sonnet',
+    status: 'queued',
+    attempt: 1,
+    processId: null,
+    endReason: null,
+    error: null,
+    active: false,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    claimedAt: null,
+    startedAt: null,
+    runHeartbeatAt: null,
+    cancellationRequestedAt: null,
+    endedAt: null,
+  };
+}
+
 function harness(
   requests: { method: string; path: string; body?: unknown }[],
-  state: { started: boolean; running: boolean },
+  state: { running: boolean },
+  run: MachineRun,
 ) {
   return async <T>(method: string, path: string, body?: unknown): Promise<T> => {
     requests.push({ method, path, ...(body === undefined ? {} : { body }) });
     if (method === 'GET' && path === '/api/workspaces') return { workspaces: [workspace] } as T;
-    if (method === 'POST' && path === '/api/sessions/s1/machine-run') {
-      if ((body as { outcome?: string }).outcome === 'started') state.started = true;
-      return {} as T;
+    if (method === 'POST' && path === '/api/machine-runs/r1/claim') {
+      run.status = 'claimed';
+      run.claimedAt = new Date().toISOString();
+      return { ...run } as T;
     }
-    const work = state.started
-      ? [{ sessionId: 's1' }]
-      : [
-          {
-            sessionId: 's1',
-            instructions: 'Fix the cart total',
-            harness: 'claude-code',
-            model: 'sonnet',
-          },
-        ];
-    if (method === 'POST' && path === '/api/orgs/o1/machines') return { machine, work } as T;
-    if (method === 'POST' && path === '/api/machines/m1/heartbeat') return { machine, work } as T;
+    if (method === 'POST' && path === '/api/machine-runs/r1/report') {
+      const outcome = (body as { outcome: MachineRun['status'] | 'started' }).outcome;
+      run.status = outcome === 'started' ? 'running' : (outcome as MachineRun['status']);
+      if (outcome === 'started') run.startedAt = new Date().toISOString();
+      return { ...run } as T;
+    }
+    if (method === 'POST' && path === '/api/orgs/o1/machines')
+      return { machine, runs: [{ ...run }] } as T;
+    if (method === 'POST' && path === '/api/machines/m1/heartbeat')
+      return { machine, runs: [{ ...run }] } as T;
     if (method === 'GET' && path === '/api/sessions/s1') return { session } as T;
     if (method === 'PUT' && path === '/api/sessions/s1/checkout') return {} as T;
     throw new Error(`${method} ${path}`);
@@ -69,11 +93,12 @@ function connector(
   checkout: (session: Session) => Promise<string>,
   signedIn = true,
   prompts: { session: Session; text: string; execution?: unknown }[] = [],
-  state = { started: false, running: false },
+  state = { running: false },
+  run = makeRun(),
 ) {
   return new MachineConnector({
     signedIn: () => signedIn,
-    request: harness(requests, state),
+    request: harness(requests, state, run),
     bindings: async () => ({ w1: '/tmp/shop' }),
     settings: async () => ({
       agentOrder: [
@@ -89,12 +114,17 @@ function connector(
       prompts.push({ session, text, execution });
     },
     laneRunning: () => state.running,
+    laneId: () => (state.running ? 'lane-1' : null),
+    stopLane: () => {
+      state.running = false;
+      return true;
+    },
     appVersion: '0.10.0',
   });
 }
 
 describe('machine connector', () => {
-  it('registers the desktop, advertises configured harnesses and prepares assigned checkouts', async () => {
+  it('registers capabilities, claims assigned work and reports its local process', async () => {
     const requests: { method: string; path: string; body?: unknown }[] = [];
     const checkout = vi.fn(async (_session: Session) => '/tmp/session-checkout');
     const prompts: { session: Session; text: string }[] = [];
@@ -112,12 +142,14 @@ describe('machine connector', () => {
       version: '0.10.0',
       ready: true,
       works: true,
+      models: ['auto'],
     });
     expect(agents).toContainEqual({
       name: 'claude-code',
       version: '1.0',
       ready: true,
       works: true,
+      models: ['sonnet'],
     });
     expect(agents.some((a) => a.name === 'opencode')).toBe(false);
     expect(checkout).toHaveBeenCalledWith(session);
@@ -128,10 +160,11 @@ describe('machine connector', () => {
         execution: { harness: 'claude-code', model: 'sonnet' },
       },
     ]);
+    expect(requests).toContainEqual({ method: 'POST', path: '/api/machine-runs/r1/claim' });
     expect(requests).toContainEqual({
       method: 'POST',
-      path: '/api/sessions/s1/machine-run',
-      body: { machineId: 'm1', outcome: 'started' },
+      path: '/api/machine-runs/r1/report',
+      body: { outcome: 'started', processId: 'lane-1' },
     });
     expect(requests).toContainEqual({
       method: 'PUT',
@@ -140,17 +173,18 @@ describe('machine connector', () => {
     });
   });
 
-  it('heartbeats the registered machine and does not prepare the same session twice', async () => {
+  it('heartbeats active run ids and does not prepare the same checkout twice', async () => {
     const requests: { method: string; path: string; body?: unknown }[] = [];
     const checkout = vi.fn(async (_session: Session) => '/tmp/session-checkout');
-    const c = connector(requests, checkout);
+    const state = { running: false };
+    const c = connector(requests, checkout, true, [], state);
     await c.tick();
     expect(c.isAssigned('s1')).toBe(true);
     await c.tick();
     expect(requests.filter((r) => r.path === '/api/orgs/o1/machines')).toHaveLength(1);
     const heartbeats = requests.filter((r) => r.path === '/api/machines/m1/heartbeat');
     expect(heartbeats).toHaveLength(1);
-    expect((heartbeats[0]?.body as { activeSessions?: string[] }).activeSessions).toEqual(['s1']);
+    expect((heartbeats[0]?.body as { activeRuns?: string[] }).activeRuns).toEqual(['r1']);
     expect(checkout).toHaveBeenCalledTimes(1);
   });
 
@@ -158,20 +192,23 @@ describe('machine connector', () => {
     const requests: { method: string; path: string; body?: unknown }[] = [];
     const checkout = vi.fn(async (_session: Session) => '/tmp/session-checkout');
     const prompts: { session: Session; text: string; execution?: unknown }[] = [];
-    const state = { started: false, running: false };
-    const c = connector(requests, checkout, true, prompts, state);
+    const state = { running: false };
+    const run = makeRun();
+    const c = connector(requests, checkout, true, prompts, state, run);
     await c.tick();
     expect(prompts).toHaveLength(1);
 
     state.running = false;
-    state.started = false;
+    run.status = 'queued';
+    run.claimedAt = null;
+    run.startedAt = null;
     await c.tick();
     expect(prompts).toHaveLength(2);
     expect(checkout).toHaveBeenCalledTimes(1);
     expect(
       requests.filter(
         (r) =>
-          r.path === '/api/sessions/s1/machine-run' &&
+          r.path === '/api/machine-runs/r1/report' &&
           (r.body as { outcome?: string }).outcome === 'started',
       ),
     ).toHaveLength(2);
@@ -181,23 +218,49 @@ describe('machine connector', () => {
     const requests: { method: string; path: string; body?: unknown }[] = [];
     const checkout = vi.fn(async (_session: Session) => '/tmp/session-checkout');
     const prompts: { session: Session; text: string; execution?: unknown }[] = [];
-    const state = { started: false, running: false };
-    const c = connector(requests, checkout, true, prompts, state);
+    const state = { running: false };
+    const run = makeRun();
+    const c = connector(requests, checkout, true, prompts, state, run);
     await c.tick();
-    state.started = false;
+    run.status = 'claimed';
     await c.tick();
     expect(prompts).toHaveLength(1);
-    expect(state.started).toBe(true);
+    expect(
+      requests.filter(
+        (r) =>
+          r.path === '/api/machine-runs/r1/report' &&
+          (r.body as { outcome?: string }).outcome === 'started',
+      ),
+    ).toHaveLength(2);
   });
 
-  it('sends instructions into an already-running lane this connector did not start', async () => {
+  it('prepares instruction-free machine assignments without claiming a harness run', async () => {
     const requests: { method: string; path: string; body?: unknown }[] = [];
     const checkout = vi.fn(async (_session: Session) => '/tmp/session-checkout');
-    const prompts: { session: Session; text: string; execution?: unknown }[] = [];
-    const state = { started: false, running: true };
-    await connector(requests, checkout, true, prompts, state).tick();
-    expect(prompts).toHaveLength(1);
-    expect(state.started).toBe(true);
+    const prompts: { session: Session; text: string }[] = [];
+    const run = { ...makeRun(), instructions: null };
+    await connector(requests, checkout, true, prompts, { running: false }, run).tick();
+    expect(checkout).toHaveBeenCalledWith(session);
+    expect(prompts).toEqual([]);
+    expect(requests.some((r) => r.path === '/api/machine-runs/r1/claim')).toBe(false);
+    expect(requests.some((r) => r.path === '/api/machine-runs/r1/report')).toBe(false);
+  });
+
+  it('cancels a live run locally and reports the cancellation', async () => {
+    const requests: { method: string; path: string; body?: unknown }[] = [];
+    const checkout = vi.fn(async (_session: Session) => '/tmp/session-checkout');
+    const state = { running: false };
+    const run = makeRun();
+    const c = connector(requests, checkout, true, [], state, run);
+    await c.tick();
+    run.cancellationRequestedAt = new Date().toISOString();
+    await c.tick();
+    expect(state.running).toBe(false);
+    expect(requests).toContainEqual({
+      method: 'POST',
+      path: '/api/machine-runs/r1/report',
+      body: { outcome: 'cancelled', processId: null },
+    });
   });
 
   it('stays quiet while signed out', async () => {

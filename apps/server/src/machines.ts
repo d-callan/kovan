@@ -3,13 +3,22 @@ import {
   canAdministerOrg,
   normalizeRepoUrl,
   type Machine,
+  type MachineRun,
   type MachineHeartbeatSchema,
   type RegisterMachineSchema,
 } from '@kovan/shared';
-import { and, eq, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, lt, or, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { Db } from './db/client.js';
-import { apiKeys, machines, orgMembers, sessions, users, workspaces } from './db/schema.js';
+import {
+  apiKeys,
+  machineRuns,
+  machines,
+  orgMembers,
+  sessions,
+  users,
+  workspaces,
+} from './db/schema.js';
 import { conflict, forbidden, notFound } from './errors.js';
 import { getRole } from './authz.js';
 import { inScope, isOrg, orgOfWorkspace, orgWorkspaceIds, type Scope } from './scope.js';
@@ -18,8 +27,49 @@ import { inScope, isOrg, orgOfWorkspace, orgWorkspaceIds, type Scope } from './s
 export const ONLINE_MS = 90_000;
 
 type MachineRow = typeof machines.$inferSelect;
+type MachineRunRow = typeof machineRuns.$inferSelect;
 type Register = z.infer<typeof RegisterMachineSchema>;
 type Heartbeat = z.infer<typeof MachineHeartbeatSchema>;
+
+const OPEN_RUN_STATUSES = ['queued', 'claimed', 'running'] as const;
+const LIVE_RUN_STATUSES = ['claimed', 'running'] as const;
+const iso = (d: Date | null) => d?.toISOString() ?? null;
+
+/** Whether a claimed/running assignment still has a fresh proof-of-life lease. */
+export function machineRunLeaseActive(
+  row: Pick<MachineRunRow, 'status' | 'claimedAt' | 'startedAt' | 'runHeartbeatAt'>,
+  now = Date.now(),
+): boolean {
+  if (row.status === 'claimed')
+    return Boolean(row.claimedAt && now - row.claimedAt.getTime() < ONLINE_MS);
+  if (row.status !== 'running') return false;
+  const seenAt = row.runHeartbeatAt ?? row.startedAt;
+  return Boolean(seenAt && now - seenAt.getTime() < ONLINE_MS);
+}
+
+export function toMachineRun(row: MachineRunRow): MachineRun {
+  return {
+    id: row.id,
+    sessionId: row.sessionId,
+    machineId: row.machineId,
+    instructions: row.instructions,
+    harness: row.harness,
+    model: row.model,
+    status: row.status,
+    attempt: row.attempt,
+    processId: row.processId,
+    endReason: row.endReason,
+    error: row.error,
+    active: machineRunLeaseActive(row),
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    claimedAt: iso(row.claimedAt),
+    startedAt: iso(row.startedAt),
+    runHeartbeatAt: iso(row.runHeartbeatAt),
+    cancellationRequestedAt: iso(row.cancellationRequestedAt),
+    endedAt: iso(row.endedAt),
+  };
+}
 
 const repoKey = (remote: string) => normalizeRepoUrl(remote) ?? remote.trim();
 
@@ -90,15 +140,15 @@ export class Machines {
       })
       .where(eq(machines.id, row.id))
       .returning();
-    if (input.activeSessions?.length)
+    if (input.activeRuns?.length)
       await this.db
-        .update(sessions)
-        .set({ machineRunHeartbeatAt: seenAt })
+        .update(machineRuns)
+        .set({ runHeartbeatAt: seenAt, updatedAt: seenAt })
         .where(
           and(
-            eq(sessions.machineId, row.id),
-            eq(sessions.status, 'active'),
-            inArray(sessions.id, input.activeSessions),
+            eq(machineRuns.machineId, row.id),
+            inArray(machineRuns.id, input.activeRuns),
+            inArray(machineRuns.status, LIVE_RUN_STATUSES),
           ),
         );
     return (await this.toMachines([updated!]))[0]!;
@@ -185,133 +235,166 @@ export class Machines {
     return free[0]!.id;
   }
 
-  /** Active sessions assigned to a machine: the work its connector should be running. */
-  async work(
-    machineId: string,
-  ): Promise<{ sessionId: string; instructions?: string; harness?: string; model?: string }[]> {
+  /** Open run assignments for a machine: queued work, live work, and cancellation requests. */
+  async runs(machineId: string): Promise<MachineRun[]> {
     const rows = await this.db
-      .select({
-        sessionId: sessions.id,
-        instructions: sessions.instructions,
-        harness: sessions.machineHarness,
-        model: sessions.machineModel,
-        startedAt: sessions.machineStartedAt,
-        completedAt: sessions.machineCompletedAt,
-        error: sessions.machineError,
-      })
-      .from(sessions)
-      .where(and(eq(sessions.machineId, machineId), eq(sessions.status, 'active')));
-    return rows.map((row) => ({
-      sessionId: row.sessionId,
-      ...(row.instructions && !row.startedAt && !row.completedAt && !row.error
-        ? {
-            instructions: row.instructions,
-            ...(row.harness ? { harness: row.harness } : {}),
-            ...(row.model ? { model: row.model } : {}),
-          }
-        : {}),
-    }));
+      .select({ run: machineRuns })
+      .from(machineRuns)
+      .innerJoin(sessions, eq(sessions.id, machineRuns.sessionId))
+      .where(
+        and(eq(machineRuns.machineId, machineId), inArray(machineRuns.status, OPEN_RUN_STATUSES)),
+      )
+      .orderBy(machineRuns.createdAt);
+    return rows.map((r) => toMachineRun(r.run));
   }
 
-  /** The owning connector reports whether assigned instructions started on the machine. */
+  /** Atomically claims queued work for this connector credential. */
+  async claim(runId: string, userId: string): Promise<MachineRun> {
+    const [row] = await this.db.select().from(machineRuns).where(eq(machineRuns.id, runId));
+    if (!row) throw notFound('Machine run not found');
+    await this.own(row.machineId, userId);
+    if (row.status === 'claimed' && row.claimedBy === userId) return toMachineRun(row);
+    if (row.status !== 'queued') throw conflict('This machine run has already been claimed.');
+    const now = new Date();
+    const [claimed] = await this.db
+      .update(machineRuns)
+      .set({ status: 'claimed', claimedBy: userId, claimedAt: now, updatedAt: now })
+      .where(and(eq(machineRuns.id, row.id), eq(machineRuns.status, 'queued')))
+      .returning();
+    if (!claimed) throw conflict('This machine run has already been claimed.');
+    return toMachineRun(claimed);
+  }
+
+  /** The owning connector reports lifecycle for a claimed run. */
   async reportRun(
-    sessionId: string,
-    machineId: string,
+    runId: string,
     userId: string,
-    outcome: 'started' | 'failed',
-    error?: string,
-  ): Promise<void> {
-    const [row] = await this.db
-      .select({ machineId: sessions.machineId })
-      .from(sessions)
-      .where(eq(sessions.id, sessionId));
-    if (!row || row.machineId !== machineId) throw notFound('Machine assignment not found');
-    await this.own(machineId, userId);
-    const reportedAt = new Date();
-    await this.db
-      .update(sessions)
-      .set(
-        outcome === 'started'
+    outcome: 'started' | 'failed' | 'cancelled',
+    input: { error?: string; processId?: string | null } = {},
+  ): Promise<MachineRun> {
+    const [row] = await this.db.select().from(machineRuns).where(eq(machineRuns.id, runId));
+    if (!row) throw notFound('Machine run not found');
+    await this.own(row.machineId, userId);
+    if (!OPEN_RUN_STATUSES.includes(row.status as (typeof OPEN_RUN_STATUSES)[number]))
+      return toMachineRun(row);
+    const now = new Date();
+    const values =
+      outcome === 'started'
+        ? {
+            status: 'running' as const,
+            startedAt: row.startedAt ?? now,
+            runHeartbeatAt: now,
+            processId: input.processId ?? row.processId,
+            error: null,
+            updatedAt: now,
+          }
+        : outcome === 'failed'
           ? {
-              machineStartedAt: reportedAt,
-              machineRunHeartbeatAt: reportedAt,
-              machineError: null,
-              updatedAt: reportedAt,
+              status: 'failed' as const,
+              endReason: row.cancellationRequestedAt ? 'cancelled' : 'startup',
+              error: (input.error ?? 'The machine could not start the work.').slice(0, 1000),
+              processId: input.processId ?? row.processId,
+              endedAt: now,
+              updatedAt: now,
             }
           : {
-              machineError: (error ?? 'The machine could not start the work.').slice(0, 1000),
-              updatedAt: reportedAt,
-            },
-      )
-      .where(eq(sessions.id, sessionId));
+              status: 'cancelled' as const,
+              endReason: 'cancelled',
+              error: null,
+              processId: input.processId ?? row.processId,
+              endedAt: now,
+              updatedAt: now,
+            };
+    const [updated] = await this.db
+      .update(machineRuns)
+      .set(values)
+      .where(eq(machineRuns.id, row.id))
+      .returning();
+    return toMachineRun(updated!);
   }
 
-  /** Explicitly retries pending machine instructions after a failure or offline stall. */
-  async retry(sessionId: string, userId: string): Promise<void> {
+  /** Explicitly retries failed, cancelled, queued, or stale machine instructions. */
+  async retry(sessionId: string, userId: string): Promise<MachineRun> {
     const [row] = await this.db
-      .select({
-        machineId: sessions.machineId,
-        instructions: sessions.instructions,
-        startedAt: sessions.machineStartedAt,
-        runHeartbeatAt: sessions.machineRunHeartbeatAt,
-        completedAt: sessions.machineCompletedAt,
-        error: sessions.machineError,
-      })
-      .from(sessions)
-      .where(eq(sessions.id, sessionId));
-    if (!row?.machineId || !row.instructions) throw notFound('Machine assignment not found');
+      .select()
+      .from(machineRuns)
+      .where(eq(machineRuns.sessionId, sessionId));
+    if (!row) throw notFound('Machine assignment not found');
     const [machine] = await this.db.select().from(machines).where(eq(machines.id, row.machineId));
     if (!machine) throw notFound('Machine not found');
     if ((await this.principalOf(userId)) !== machine.ownerId)
       throw forbidden('Only the machine owner can retry its assigned work.');
-    const now = Date.now();
-    const online = now - machine.lastSeenAt.getTime() < ONLINE_MS;
-    const runSeenAt = row.runHeartbeatAt ?? row.startedAt;
-    const runActive = Boolean(
-      row.startedAt &&
-      !row.error &&
-      !row.completedAt &&
-      runSeenAt &&
-      now - runSeenAt.getTime() < ONLINE_MS,
-    );
-    if (runActive && online)
-      throw conflict('The machine run is still active; wait for it or end the session first.');
-    await this.db
-      .update(sessions)
+    const online = Date.now() - machine.lastSeenAt.getTime() < ONLINE_MS;
+    if (machineRunLeaseActive(row) && online)
+      throw conflict('The machine run is still active; wait for it or cancel it first.');
+    if (row.status === 'succeeded') throw conflict('This machine run already finished.');
+    const now = new Date();
+    const [updated] = await this.db
+      .update(machineRuns)
       .set({
-        machineStartedAt: null,
-        machineRunHeartbeatAt: null,
-        machineCompletedAt: null,
-        machineError: null,
-        updatedAt: new Date(),
+        status: 'queued',
+        attempt: row.attempt + 1,
+        processId: null,
+        endReason: null,
+        error: null,
+        claimedBy: null,
+        claimedAt: null,
+        startedAt: null,
+        runHeartbeatAt: null,
+        cancellationRequestedAt: null,
+        endedAt: null,
+        updatedAt: now,
       })
-      .where(eq(sessions.id, sessionId));
+      .where(eq(machineRuns.id, row.id))
+      .returning();
+    return toMachineRun(updated!);
+  }
+
+  /** Requests cancellation. Live work is stopped by its connector; inactive queued/stale work ends now. */
+  async cancel(sessionId: string, userId: string): Promise<MachineRun> {
+    const [row] = await this.db
+      .select()
+      .from(machineRuns)
+      .where(eq(machineRuns.sessionId, sessionId));
+    if (!row) throw notFound('Machine assignment not found');
+    const [machine] = await this.db.select().from(machines).where(eq(machines.id, row.machineId));
+    if (!machine) throw notFound('Machine not found');
+    if ((await this.principalOf(userId)) !== machine.ownerId)
+      throw forbidden('Only the machine owner can cancel its assigned work.');
+    if (!OPEN_RUN_STATUSES.includes(row.status as (typeof OPEN_RUN_STATUSES)[number]))
+      throw conflict('This machine run has already ended.');
+    if (row.cancellationRequestedAt) return toMachineRun(row);
+    const now = new Date();
+    const active = machineRunLeaseActive(row);
+    const values =
+      row.status === 'queued' || !active
+        ? {
+            status: 'cancelled' as const,
+            endReason: 'cancelled',
+            cancellationRequestedAt: now,
+            endedAt: now,
+            updatedAt: now,
+          }
+        : { cancellationRequestedAt: now, updatedAt: now };
+    const [updated] = await this.db
+      .update(machineRuns)
+      .set(values)
+      .where(eq(machineRuns.id, row.id))
+      .returning();
+    return toMachineRun(updated!);
   }
 
   /** Current lease state for every unfinished machine run, for stall transition announcements. */
   async leaseStates(): Promise<{ sessionId: string; active: boolean }[]> {
     const rows = await this.db
-      .select({
-        sessionId: sessions.id,
-        startedAt: sessions.machineStartedAt,
-        runHeartbeatAt: sessions.machineRunHeartbeatAt,
-      })
-      .from(sessions)
-      .where(
-        and(
-          eq(sessions.status, 'active'),
-          isNotNull(sessions.machineId),
-          isNotNull(sessions.instructions),
-          isNotNull(sessions.machineStartedAt),
-          isNull(sessions.machineCompletedAt),
-          isNull(sessions.machineError),
-        ),
-      );
-    const now = Date.now();
-    return rows.map((row) => {
-      const seenAt = row.runHeartbeatAt ?? row.startedAt!;
-      return { sessionId: row.sessionId, active: now - seenAt.getTime() < ONLINE_MS };
-    });
+      .select({ run: machineRuns })
+      .from(machineRuns)
+      .innerJoin(sessions, eq(sessions.id, machineRuns.sessionId))
+      .where(and(eq(sessions.status, 'active'), inArray(machineRuns.status, LIVE_RUN_STATUSES)));
+    return rows.map((r) => ({
+      sessionId: r.run.sessionId,
+      active: machineRunLeaseActive(r.run),
+    }));
   }
 
   /** Active sessions assigned to machines that stopped reporting. */
@@ -410,10 +493,17 @@ export class Machines {
     if (rows.length === 0) return [];
     const ids = rows.map((r) => r.id);
     const busy = await this.db
-      .select({ machineId: sessions.machineId, n: sql<number>`count(*)::int` })
-      .from(sessions)
-      .where(and(inArray(sessions.machineId, ids), eq(sessions.status, 'active')))
-      .groupBy(sessions.machineId);
+      .select({ machineId: machineRuns.machineId, n: sql<number>`count(*)::int` })
+      .from(machineRuns)
+      .innerJoin(sessions, eq(sessions.id, machineRuns.sessionId))
+      .where(
+        and(
+          inArray(machineRuns.machineId, ids),
+          eq(sessions.status, 'active'),
+          inArray(machineRuns.status, OPEN_RUN_STATUSES),
+        ),
+      )
+      .groupBy(machineRuns.machineId);
     const keys = await this.db
       .select({ userId: apiKeys.userId, name: apiKeys.name })
       .from(apiKeys)
@@ -440,7 +530,7 @@ export class Machines {
       slots: r.slots,
       running: busy.find((b) => b.machineId === r.id)?.n ?? 0,
       // Older agentd versions don't say which agent works.
-      agents: r.agents.map((a) => ({ ...a, works: a.works ?? false })),
+      agents: r.agents.map((a) => ({ ...a, works: a.works ?? false, models: a.models ?? [] })),
       repos: r.repos,
       online: now - r.lastSeenAt.getTime() < ONLINE_MS,
       lastSeenAt: r.lastSeenAt.toISOString(),

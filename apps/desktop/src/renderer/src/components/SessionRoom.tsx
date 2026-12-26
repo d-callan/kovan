@@ -44,6 +44,7 @@ import {
   joinSession,
   leaveSession,
   openSession,
+  cancelMachineRun,
   openSessionCheckout,
   retryMachineRun,
   sessionState,
@@ -58,8 +59,8 @@ import { openWorkspace } from '../services/workspace';
 import { ReplayView } from './ReplayView';
 import { SessionFiles } from '../fileOpener';
 import { TaskGraph } from './TaskGraph';
-import { loadMachines, workspaceMode } from '../services/team';
-import { laneRoute, taskCostAt, type Subagent } from '@kovan/shared';
+import { workspaceMode } from '../services/team';
+import { laneRoute, type Subagent } from '@kovan/shared';
 import { addAiToSession } from '../services/agents';
 import { PlanPanel } from './PlanPanel';
 import { Avatar } from './ui';
@@ -76,6 +77,43 @@ const STATE_LABEL = {
   idle: 'Nothing running',
   ended: 'Ended',
 } as const;
+
+function machineRunText(session: Session): string {
+  const run = session.machineRun;
+  if (!run) return 'Waiting for the machine connector';
+  if (run.status === 'failed') return `Machine run failed: ${run.error ?? 'unknown error'}`;
+  if (run.status === 'cancelled') return 'Machine run cancelled';
+  if (run.status === 'succeeded')
+    return `Completed${run.endedAt ? ` ${new Date(run.endedAt).toLocaleString()}` : ''}`;
+  if (session.machineOnline === false)
+    return 'Machine offline: the connector may have crashed or gone to sleep';
+  if (run.cancellationRequestedAt) return 'Cancellation requested; waiting for the connector';
+  if ((run.status === 'running' || run.status === 'claimed') && !run.active)
+    return run.status === 'running'
+      ? 'Machine run stalled: the connector is online but the harness is no longer active'
+      : 'Machine claim stalled before the harness started';
+  if (run.status === 'running')
+    return `Started${run.startedAt ? ` ${new Date(run.startedAt).toLocaleString()}` : ''}`;
+  if (run.status === 'claimed') return 'Claimed by the machine connector';
+  return 'Waiting for the machine connector';
+}
+
+function canRetryMachineRun(session: Session): boolean {
+  const run = session.machineRun;
+  return Boolean(
+    run &&
+    run.status !== 'succeeded' &&
+    !(run.active && session.machineOnline !== false) &&
+    (run.status !== 'queued' || session.machineOnline === false),
+  );
+}
+
+function canCancelMachineRun(session: Session): boolean {
+  const run = session.machineRun;
+  return Boolean(
+    run && ['queued', 'claimed', 'running'].includes(run.status) && !run.cancellationRequestedAt,
+  );
+}
 
 function agentLine(p: Participant): string {
   const harness = p.harness ? (HARNESS_NAMES[p.harness as Harness] ?? p.harness) : 'Agent';
@@ -679,36 +717,36 @@ function SessionTab({ session }: { session: Session }) {
           <div className="rail-label">Machine</div>
           <div className="mono small" title={session.worktreePath ?? undefined}>
             {session.machine.name}
-            {session.machineHarness && (
+            {session.machineRun?.harness && (
               <div className="muted small">
-                {session.machineHarness}
-                {session.machineModel ? ` · ${session.machineModel}` : ''}
+                {session.machineRun.harness}
+                {session.machineRun.model ? ` · ${session.machineRun.model}` : ''}
+                {` · attempt ${session.machineRun.attempt}`}
               </div>
             )}
             <div
               className="small"
-              style={session.machineError ? { color: 'var(--warn)' } : undefined}
+              style={session.machineRun?.status === 'failed' ? { color: 'var(--warn)' } : undefined}
             >
-              {session.machineError
-                ? `Machine run failed: ${session.machineError}`
-                : session.machineCompletedAt
-                  ? `Completed ${new Date(session.machineCompletedAt).toLocaleString()}`
-                  : session.machineOnline === false
-                    ? 'Machine offline: the connector may have crashed or gone to sleep'
-                    : session.machineStartedAt && session.machineRunActive === false
-                      ? 'Machine run stalled: the connector is online but the harness is no longer active'
-                      : session.machineStartedAt
-                        ? `Started ${new Date(session.machineStartedAt).toLocaleString()}`
-                        : 'Waiting for the machine connector'}
+              {machineRunText(session)}
             </div>
+            {session.machineRun?.error && session.machineRun.status !== 'failed' && (
+              <div className="small" style={{ color: 'var(--warn)' }}>
+                {session.machineRun.error}
+              </div>
+            )}
+            {session.machineRun?.processId && (
+              <div className="muted small">Process {session.machineRun.processId}</div>
+            )}
             {session.worktreePath && <div className="muted rail-path">{session.worktreePath}</div>}
-            {(session.machineError ||
-              (session.machineOnline === false && !session.machineCompletedAt) ||
-              (session.machineStartedAt &&
-                session.machineRunActive === false &&
-                !session.machineCompletedAt)) && (
+            {canRetryMachineRun(session) && (
               <button className="btn btn-sm" onClick={() => void retryMachineRun(session.id)}>
                 Retry on this machine
+              </button>
+            )}
+            {canCancelMachineRun(session) && (
+              <button className="btn btn-sm" onClick={() => void cancelMachineRun(session.id)}>
+                Cancel machine run
               </button>
             )}
           </div>

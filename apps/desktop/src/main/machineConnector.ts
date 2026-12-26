@@ -1,16 +1,9 @@
 import { getRemoteUrl } from '@kovan/git-engine';
-import type { Machine, Session, Workspace } from '@kovan/shared';
+import type { Machine, MachineAgent, MachineRun, Session, Workspace } from '@kovan/shared';
 import { hostname } from 'node:os';
 import type { AgentAccount, AgentOption, ExternalHarness } from '../shared/agent.js';
 import { EXTERNAL_HARNESSES } from '../shared/agent.js';
 import type { ExternalAgent } from './harnesses/detect.js';
-
-interface MachineAgent {
-  name: string;
-  version: string | null;
-  ready: boolean;
-  works: boolean;
-}
 
 export interface MachineConnectorDeps {
   signedIn(): boolean;
@@ -29,18 +22,24 @@ export interface MachineConnectorDeps {
   ): Promise<unknown>;
   /** Whether the person's lane for this session is actively running on this machine. */
   laneRunning(sessionId: string): boolean;
+  /** The local lane process/conversation id for a session, when it is live here. */
+  laneId(sessionId: string): string | null;
+  /** Stops the local lane process for a session, when it is live here. */
+  stopLane(sessionId: string): boolean;
   appVersion: string;
   /** Test hook: one report every this many milliseconds. */
   intervalMs?: number;
 }
 
+type Registration = { machine: Machine; runs: MachineRun[] };
+
 const machineName = () => (hostname().trim() || 'Kovan machine').slice(0, 60);
 
 /**
  * This desktop as the person's outbound machine connector. It registers once per organization,
- * reports the machine's repositories and runnable harnesses, materializes checkouts for sessions
- * assigned to it, and tells the server where those checkouts are. It never waits for inbound
- * connections; the heartbeat response is what brings assigned work back.
+ * reports the machine's repositories and runnable harnesses, claims first-class run assignments,
+ * materializes their checkouts, executes or cancels them locally, and leases live runs through
+ * the machine heartbeat. It never waits for inbound connections.
  */
 export class MachineConnector {
   private timer: NodeJS.Timeout | null = null;
@@ -48,7 +47,9 @@ export class MachineConnector {
   private again = false;
   private readonly machineIds = new Map<string, string>();
   private readonly prepared = new Set<string>();
+  /** Run ids whose current instructions were already sent into a lane by this connector. */
   private readonly launched = new Set<string>();
+  private readonly runIds = new Map<string, string>();
   private assigned = new Set<string>();
   private readonly retryAfter = new Map<string, number>();
 
@@ -106,33 +107,25 @@ export class MachineConnector {
             slots: 2,
             agents,
             repos: orgRepos.map(({ remote, path }) => ({ remote, path })),
-            activeSessions: [...this.assigned].filter((sessionId) =>
-              this.deps.laneRunning(sessionId),
-            ),
+            activeRuns: [...this.assigned]
+              .map((sessionId) => ({ sessionId, runId: this.runIds.get(sessionId) }))
+              .filter(
+                (x): x is { sessionId: string; runId: string } =>
+                  Boolean(x.runId) && this.deps.laneRunning(x.sessionId),
+              )
+              .map((x) => x.runId),
           };
           const known = this.machineIds.get(orgId);
           const response = known
-            ? await this.deps.request<{
-                machine: Machine;
-                work: {
-                  sessionId: string;
-                  instructions?: string;
-                  harness?: string;
-                  model?: string;
-                }[];
-              }>('POST', `/api/machines/${known}/heartbeat`, body)
-            : await this.deps.request<{
-                machine: Machine;
-                work: {
-                  sessionId: string;
-                  instructions?: string;
-                  harness?: string;
-                  model?: string;
-                }[];
-              }>('POST', `/api/orgs/${orgId}/machines`, body);
+            ? await this.deps.request<Registration>(
+                'POST',
+                `/api/machines/${known}/heartbeat`,
+                body,
+              )
+            : await this.deps.request<Registration>('POST', `/api/orgs/${orgId}/machines`, body);
           this.machineIds.set(orgId, response.machine.id);
-          for (const work of response.work) assigned.add(work.sessionId);
-          await Promise.all(response.work.map((work) => this.prepare(response.machine.id, work)));
+          for (const run of response.runs) assigned.add(run.sessionId);
+          await Promise.all(response.runs.map((run) => this.prepare(run)));
         } catch (error) {
           if ((error as { status?: number }).status === 404) this.machineIds.delete(orgId);
           console.warn(`Machine connector (${orgId}):`, error);
@@ -149,63 +142,79 @@ export class MachineConnector {
     }
   }
 
-  /** A session assigned to this machine gets its checkout here; the server learns where it is. */
-  private async prepare(
-    machineId: string,
-    work: { sessionId: string; instructions?: string; harness?: string; model?: string },
-  ): Promise<void> {
-    const sessionId = work.sessionId;
-    if (!this.prepared.has(sessionId)) {
-      if (Date.now() < (this.retryAfter.get(sessionId) ?? 0)) return;
+  /** Claims or maintains one assignment after materializing its checkout. */
+  private async prepare(run: MachineRun): Promise<void> {
+    this.runIds.set(run.sessionId, run.id);
+    const ready = await this.checkout(run.sessionId);
+    if (!ready) return;
+
+    if (run.cancellationRequestedAt) {
+      this.deps.stopLane(run.sessionId);
+      await this.report(run, 'cancelled', { processId: this.deps.laneId(run.sessionId) });
+      this.launched.delete(run.id);
+      return;
+    }
+    const instructions = run.instructions;
+    if (!instructions) return;
+    if (run.status === 'running') return;
+    if (run.status === 'queued') {
       try {
-        const { session } = await this.deps.request<{ session: Session }>(
-          'GET',
-          `/api/sessions/${sessionId}`,
-        );
-        const root = await this.deps.checkout(session);
-        if (session.worktreePath !== root)
-          await this.deps.request('PUT', `/api/sessions/${sessionId}/checkout`, { path: root });
-        this.prepared.add(sessionId);
-        this.retryAfter.delete(sessionId);
-      } catch (error) {
-        this.retryAfter.set(sessionId, Date.now() + 5 * 60_000);
-        console.warn(`Machine assignment ${sessionId}:`, error);
+        run = await this.deps.request<MachineRun>('POST', `/api/machine-runs/${run.id}/claim`);
+      } catch {
         return;
       }
     }
-    if (!work.instructions) return;
-    const { session } = await this.deps.request<{ session: Session }>(
-      'GET',
-      `/api/sessions/${sessionId}`,
-    );
+
     try {
-      if (!(this.deps.laneRunning(sessionId) && this.launched.has(sessionId))) {
-        await this.deps.prompt(
-          session,
-          work.instructions,
-          work.harness ? { harness: work.harness, model: work.model ?? null } : undefined,
-        );
-        this.launched.add(sessionId);
-      }
+      const session = await this.session(run.sessionId);
+      const execution = run.harness ? { harness: run.harness, model: run.model } : undefined;
+      // Instructions can be steered into an already-running lane, but a lane this connector
+      // launched must not receive the same assignment repeatedly.
+      if (!(this.launched.has(run.id) && this.deps.laneRunning(run.sessionId)))
+        await this.deps.prompt(session, instructions, execution);
+      this.launched.add(run.id);
+      await this.report(run, 'started', { processId: this.deps.laneId(run.sessionId) });
     } catch (error) {
-      await this.deps
-        .request('POST', `/api/sessions/${sessionId}/machine-run`, {
-          machineId,
-          outcome: 'failed',
-          error: error instanceof Error ? error.message : String(error),
-        })
-        .catch(() => undefined);
-      console.warn(`Machine assignment ${sessionId}:`, error);
-      return;
-    }
-    try {
-      await this.deps.request('POST', `/api/sessions/${sessionId}/machine-run`, {
-        machineId,
-        outcome: 'started',
+      await this.report(run, 'failed', {
+        error: error instanceof Error ? error.message : String(error),
+        processId: this.deps.laneId(run.sessionId),
       });
-    } catch (error) {
-      console.warn(`Machine assignment ${sessionId} start report:`, error);
+      console.warn(`Machine run ${run.id}:`, error);
     }
+  }
+
+  /** A session assigned to this machine gets its checkout here; the server learns where it is. */
+  private async checkout(sessionId: string): Promise<boolean> {
+    if (this.prepared.has(sessionId)) return true;
+    if (Date.now() < (this.retryAfter.get(sessionId) ?? 0)) return false;
+    try {
+      const session = await this.session(sessionId);
+      const root = await this.deps.checkout(session);
+      if (session.worktreePath !== root)
+        await this.deps.request('PUT', `/api/sessions/${sessionId}/checkout`, { path: root });
+      this.prepared.add(sessionId);
+      this.retryAfter.delete(sessionId);
+      return true;
+    } catch (error) {
+      this.retryAfter.set(sessionId, Date.now() + 5 * 60_000);
+      console.warn(`Machine checkout ${sessionId}:`, error);
+      return false;
+    }
+  }
+
+  private async report(
+    run: MachineRun,
+    outcome: 'started' | 'failed' | 'cancelled',
+    extra: { error?: string; processId?: string | null } = {},
+  ): Promise<void> {
+    await this.deps
+      .request('POST', `/api/machine-runs/${run.id}/report`, { outcome, ...extra })
+      .catch(() => undefined);
+  }
+
+  private async session(sessionId: string): Promise<Session> {
+    const data = await this.deps.request<{ session: Session }>('GET', `/api/sessions/${sessionId}`);
+    return data.session;
   }
 
   private async agents(): Promise<MachineAgent[]> {
@@ -215,6 +224,14 @@ export class MachineConnector {
       this.deps.settings(),
     ]);
     const configured = new Set(settings.agentOrder.map((a) => a.harness));
+    const modelsFor = (harness: string) => [
+      ...new Set(
+        settings.agentOrder
+          .filter((step) => step.harness === harness)
+          .map((step) => step.model)
+          .filter((model): model is string => Boolean(model)),
+      ),
+    ];
     const external = detected.flatMap((agent) => {
       if (!(EXTERNAL_HARNESSES as readonly string[]).includes(agent.id)) return [];
       const harness = agent.id as ExternalHarness;
@@ -225,6 +242,7 @@ export class MachineConnector {
           version: agent.version?.slice(0, 80) ?? null,
           ready: agent.supported && account,
           works: configured.has(harness),
+          models: modelsFor(harness),
         },
       ];
     });
@@ -234,6 +252,7 @@ export class MachineConnector {
         version: this.deps.appVersion.slice(0, 80),
         ready: configured.has('kovan'),
         works: configured.has('kovan'),
+        models: modelsFor('kovan'),
       },
       ...external,
     ];

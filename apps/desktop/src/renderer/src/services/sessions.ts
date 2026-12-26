@@ -61,6 +61,16 @@ export async function retryMachineRun(sessionId: string): Promise<void> {
   }
 }
 
+/** Asks the owning machine connector to stop assigned work. */
+export async function cancelMachineRun(sessionId: string): Promise<void> {
+  try {
+    await request('POST', `/api/sessions/${sessionId}/machine-cancel`);
+    toast('Asked the machine connector to cancel the run.');
+  } catch (error) {
+    reportError(error);
+  }
+}
+
 // ---------- loading ----------
 
 export function initSessions(): void {

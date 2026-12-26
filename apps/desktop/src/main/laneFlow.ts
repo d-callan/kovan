@@ -260,6 +260,27 @@ export class LaneFlow {
     return 'started';
   }
 
+  /** The local conversation id carrying this session's lane, when it is live here. */
+  laneId(sessionId: string): string | null {
+    for (const ctx of this.deps.contexts()) {
+      const conversation = ctx.agents?.laneConversation(sessionId);
+      if (conversation) return conversation;
+    }
+    return null;
+  }
+
+  /** Stops the local lane carrying this session, when it is live here. */
+  stop(sessionId: string): boolean {
+    for (const ctx of this.deps.contexts()) {
+      const conversation = ctx.agents?.laneConversation(sessionId);
+      if (conversation) {
+        ctx.agents!.stop(conversation);
+        return true;
+      }
+    }
+    return false;
+  }
+
   /**
    * Picks up a lane handed to this person: accept, bring the snapshot into this checkout, and
    * start a new turn on this person's own account that resumes from the plan.

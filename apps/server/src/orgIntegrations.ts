@@ -185,7 +185,7 @@ export function registerOrgIntegrationRoutes(app: FastifyInstance, ctx: AppConte
       user.id,
       RegisterMachineSchema.parse(req.body),
     );
-    return { machine, work: await machines.work(machine.id) };
+    return { machine, runs: await machines.runs(machine.id) };
   });
   app.delete('/api/orgs/:id/machines/:itemId', async (req) => {
     const user = await requireUser(ctx, req);
