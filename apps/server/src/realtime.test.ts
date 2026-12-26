@@ -74,10 +74,15 @@ describe('realtime hub', () => {
     const back = await connect(h, alice.token);
     await back.waitFor((m) => m.type === 'welcome');
     back.send({ type: 'subscribe', workspaceId, since: { epoch: first.epoch, seq: seen.seq } });
-    const again = await back.waitFor<Subscribed & { replayed: number }>(
+    const again = await back.waitFor<Subscribed & { replayed: number; replayBase: number }>(
       (m) => m.type === 'subscribed',
     );
-    expect(again).toMatchObject({ resync: false, replayed: 2, seq: seen.seq + 2 });
+    expect(again).toMatchObject({
+      resync: false,
+      replayed: 2,
+      replayBase: seen.seq,
+      seq: seen.seq + 2,
+    });
     await back.waitFor((m) => m.type === 'members' && m['seq'] === seen.seq + 2);
     expect(back.messages.filter((m) => m.type === 'members').map((m) => m['seq'])).toEqual([
       seen.seq + 1,
@@ -130,7 +135,7 @@ describe('realtime hub', () => {
     phone.send({ type: 'presence', status: 'active', workspaceId });
     await phone.waitFor((m) => m.type === 'presence');
     // It follows the workspace like any app, but Bob's agents aren't on it.
-    expect(h.ctx.hub.presenceOf(workspaceId).some((p) => p.userId === bob.id)).toBe(false);
+    expect((await h.ctx.hub.presenceOf(workspaceId)).some((p) => p.userId === bob.id)).toBe(false);
     expect(h.ctx.hub.isOnline(bob.id)).toBe(false);
     // Phones can't see WebSocket pings; they ask over the line instead.
     phone.send({ type: 'ping' });
@@ -194,7 +199,7 @@ describe('realtime hub', () => {
       headers: auth(alice.token),
     });
     expect(await b.waitFor((m) => m.type === 'membership' && m['role'] === null)).toBeTruthy();
-    expect(h.ctx.hub.presenceOf(workspaceId).some((p) => p.userId === bob.id)).toBe(false);
+    expect((await h.ctx.hub.presenceOf(workspaceId)).some((p) => p.userId === bob.id)).toBe(false);
     b.close();
   });
 });

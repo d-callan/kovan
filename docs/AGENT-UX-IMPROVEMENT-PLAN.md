@@ -793,10 +793,10 @@ The following slices have landed and should be treated as constraints on subsequ
 - **Harness-neutral delegated execution:** Claude Code/Codex use unattended detached runners; Devin/Antigravity use ACP detached execution; fake ACP integration coverage exists. A real credentialed external harness smoke matrix is still required.
 - **Swarm removal:** server control plane, runner orchestration, desktop/mobile launch surfaces, shared read model, persistence tables/columns, push/activity contracts, and obsolete tests are removed. Direct AI teammates, mentions, direct lanes, machines, subagents, and learnings are preserved.
 - **Personal-machine server foundation:** owner-scoped machine registration/listing/removal, owner-only personal dispatch, connector metadata/heartbeats, and assigned-session offline detection are implemented server-side.
-- **Initial organization/project access:** organization membership classes, project participation/invitations, recipient-bound collaborator access, desktop organization/project management surfaces, and project-linked sessions are implemented. Project-linked session authorization is now centralized across lifecycle operations, transcripts/diffs/changes/replay/activity, lanes/steering/approvals, plans, subagents, locks/handoffs/outcomes, comments, machine retry/cancel/checkout, direct realtime subscriptions, push recipient selection, and user-visible event-stream filtering. Legacy workspace membership alone no longer opens those project-linked surfaces. Workspace-wide realtime fanout is conservatively suppressed for project-linked session events until per-recipient project-aware fanout is implemented; project-linked memory entries are filtered and session-scoped, while the broader project memory/spec/chat model remains future work.
+- **Initial organization/project access:** organization membership classes, project participation/invitations, recipient-bound collaborator access, desktop organization/project management surfaces, and project-linked sessions are implemented. Project-linked session authorization is now centralized across lifecycle operations, transcripts/diffs/changes/replay/activity, lanes/steering/approvals, plans, subagents, locks/handoffs/outcomes, comments, machine retry/cancel/checkout, direct realtime subscriptions, push recipient selection, and user-visible event-stream filtering. Legacy workspace membership alone no longer opens those project-linked surfaces. Workspace-wide realtime fanout is now project-aware per recipient: authorized full organization members and explicit project participants receive project-linked session events through workspace subscriptions and reconnect journals, while legacy-only workspace members and outsiders do not. Desktop reconnects subscribe both legacy-member workspaces and workspaces containing visible projects. Unlinked legacy workspace artifacts and presence remain restricted to legacy workspace members during the bridge period. Project-linked memory entries are filtered and session-scoped, while the broader project memory/spec/chat model remains future work.
 - **First-class machine assignments:** the desktop connector registers, heartbeats, advertises capabilities, materializes assigned checkouts, executes requested harness/model instructions, reports start/failure, tracks completion from lane outcomes, maintains active-run leases, distinguishes stalled harnesses, and supports owner-initiated retry. Server session columns no longer carry this lifecycle state.
 
-Validation snapshots: the machine-assignment slice passed server/desktop typechecks, server suite (205 tests), desktop suite (197 tests), shared tests (39), and machine/org integration tests. After the project-session authorization slice, the full server suite passed 39 files / 209 tests.
+Validation snapshots: the machine-assignment slice passed server/desktop typechecks, server suite (205 tests), desktop suite (197 tests), shared tests (39), and machine/org integration tests. After the project-session authorization slice, the full server suite passed 39 files / 209 tests. The project-aware realtime fanout slice additionally covers desktop subscription discovery, filtered reconnect cursors, workspace-artifact isolation, presence isolation, and legacy-seat removal for project participants.
 
 ### Phase 5 — implement organization/project access first
 
@@ -816,7 +816,6 @@ Implemented baseline:
 
 Remaining access-control work:
 
-- Implement per-recipient project-aware workspace/organization realtime fanout and reconnect-journal filtering instead of the current conservative suppression of project-linked events.
 - Extend project-aware authorization as project conversations, specs/documents, proposals, usage records, credentials, repository metadata, issues, pull requests, and task artifacts are introduced.
 - Audit remaining workspace integration/event-stream authorization as project-scoped artifacts begin appearing outside sessions.
 - Add explicit product warnings for machine/dispatch API keys: they are owner-scoped remote-execution credentials even when represented as ordinary integration keys.
@@ -961,7 +960,7 @@ This review reflects the branch after the project-session authorization and mach
 ### Important accuracy caveats
 
 1. **Project isolation is not the final project model.** It covers current session-linked artifacts well, but projects do not yet own durable tasks, specs, conversations, usage, repository metadata, credentials, issues, pull requests, or broad workspace artifacts. Every future artifact must enter the centralized authorization model deliberately.
-2. **Workspace-wide realtime delivery is intentionally incomplete.** Project-linked events are suppressed rather than fanned out per authorized recipient. This is safe but not the desired final behavior.
+2. **Workspace-wide realtime delivery is a bridge, not the final organization feed.** Project-linked session events now fan out per authorized recipient and reconnect journals use the same fresh checks. However, unlinked legacy workspace artifacts still require legacy workspace membership; full organization members who lack a legacy workspace seat do not receive those unrelated artifacts. This is deliberate isolation during the transition, but workspace/organization-level activity semantics still need a final project-centric design.
 3. **Machine completion is execution completion, not verified task success.** `turn_end` can mark a machine run ended; it does not prove tests passed, intent was satisfied, or the correct repository scope was respected.
 4. **The machine model is still session-centric.** `machine_runs` are one-per-session execution assignments with attempts folded into the same row. They are a useful bridge, but durable task/multi-repo execution will require reshaping payloads and perhaps separating assignment attempts/history more explicitly.
 5. **Recovery is explicit but narrow.** Owners can retry on the same machine and cancel work. There is no reassignment flow, abandoned-claim sweep, offline queueing policy, or rich capability-aware scheduling yet.
@@ -983,14 +982,13 @@ This review reflects the branch after the project-session authorization and mach
 
 The branch is **not yet ready** for a real hosted lab pilot. The largest blockers, in order, are:
 
-1. per-recipient project-aware realtime fanout/journals or an accepted conservative-feed limitation;
-2. explicit machine/API-key execution-scope warnings and connector credential design;
-3. machine recovery/reassignment/offline policy;
-4. repository-scoped credential and metadata authorization;
-5. real credentialed external-harness smoke verification;
-6. project/task/spec/conversation model implementation;
-7. billing internals cleanup or explicit isolation;
-8. preservation-oriented migration discipline before real data exists.
+1. explicit machine/API-key execution-scope warnings and connector credential design;
+2. machine recovery/reassignment/offline policy;
+3. repository-scoped credential and metadata authorization;
+4. real credentialed external-harness smoke verification;
+5. project/task/spec/conversation model implementation;
+6. billing internals cleanup or explicit isolation;
+7. preservation-oriented migration discipline before real data exists.
 
 The progress so far is coherent: the highest-risk architectural conflicts were removed before adding polish. The main danger now would be overstating completeness—especially around harness support, machine recovery, and project isolation.
 
@@ -1105,10 +1103,10 @@ The initial organization membership, project participation, invitation, desktop 
 Finish the broader authorization boundary before expanding UI:
 
 1. Project-scope or explicitly exclude future specs/conversations, usage records, credentials, and repository metadata; do not let them bypass project isolation. Project-linked memory entries are already filtered, but the long-term project memory model is still undecided.
-2. Replace conservative realtime exclusion with per-recipient project-aware workspace fanout, including reconnect journals, so authorized full members receive project updates without opening them to legacy workspace subscribers.
-3. Add negative tests for remaining artifact types, especially cross-organization repository/credential metadata and future project artifacts.
-4. Keep machine dispatch authorization independent from project visibility.
-5. Make machine/dispatch API-key execution scope and risk explicit in product UI.
+2. Add negative tests for remaining artifact types, especially cross-organization repository/credential metadata and future project artifacts.
+3. Keep machine dispatch authorization independent from project visibility.
+4. Make machine/dispatch API-key execution scope and risk explicit in product UI.
+5. Design the final project-centric workspace/organization activity feed rather than treating the current legacy/project bridge as the end state.
 
 ### Slice 2 — harden first-class connector assignments
 

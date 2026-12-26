@@ -1,4 +1,12 @@
-import type { LaneEvent, PresenceEntry, ServerMessage, User, Workspace } from '@kovan/shared';
+import type {
+  LaneEvent,
+  Org,
+  PresenceEntry,
+  Project,
+  ServerMessage,
+  User,
+  Workspace,
+} from '@kovan/shared';
 import { safeStorage, shell } from 'electron';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFile, rm, writeFile } from 'node:fs/promises';
@@ -374,7 +382,7 @@ export class BrainClient {
         // Replayed changes follow, each moving the cursor; it starts where this app left off.
         if (message.replayed) {
           const at = this.cursors.get(message.workspaceId)!;
-          at.seq = message.seq - message.replayed;
+          at.seq = message.replayBase ?? message.seq - message.replayed;
         }
       }
       const seq = (message as { seq?: unknown; seqWorkspace?: unknown }).seq;
@@ -417,14 +425,30 @@ export class BrainClient {
     this.setState('offline');
   }
 
-  /** After (re)connecting, follow every workspace the user belongs to. */
+  /** After (re)connecting, follow legacy workspaces plus workspaces containing visible projects. */
   private async resubscribe(): Promise<void> {
     try {
-      const { workspaces } = await this.request<{ workspaces: Workspace[] }>(
-        'GET',
-        '/api/workspaces',
+      const [{ workspaces }, me] = await Promise.all([
+        this.request<{ workspaces: Workspace[] }>('GET', '/api/workspaces'),
+        this.request<{ user: User; orgs: Org[] }>('GET', '/api/me'),
+      ]);
+      const ids = new Set(workspaces.map((w) => w.id));
+      // Project participants and full organization members may not have legacy workspace rows,
+      // but their project events still arrive through the containing workspace's realtime room.
+      const projectLists = await Promise.all(
+        me.orgs.map((org) =>
+          this.request<{ projects: Project[] }>('GET', `/api/orgs/${org.id}/projects`).catch(
+            (error: unknown) => {
+              if (error instanceof BrainError && error.status === 404)
+                return { projects: [] as Project[] };
+              throw error;
+            },
+          ),
+        ),
       );
-      this.subscriptions = new Set(workspaces.map((w) => w.id));
+      for (const list of projectLists)
+        for (const project of list.projects) ids.add(project.workspaceId);
+      this.subscriptions = ids;
     } catch {
       // Keep whatever we had.
     }

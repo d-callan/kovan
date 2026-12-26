@@ -490,6 +490,8 @@ export type ServerMessage =
       epoch: string;
       seq: number;
       replayed: number;
+      /** High-water mark before replay began; a dropped replay resumes from here. */
+      replayBase?: number;
       resync: boolean;
     }
   /** Not from the server: an app reloads one workspace's state after a resync. */

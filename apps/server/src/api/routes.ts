@@ -133,7 +133,14 @@ export function registerApiRoutes(app: FastifyInstance, ctx: AppContext): void {
         type: 'workspace',
         workspace: await workspaceFor(userId, workspaceId),
       });
-    else hub.dropSubscription(userId, workspaceId);
+    else {
+      // Losing legacy membership does not end a workspace subscription while project access remains.
+      const visible = await ctx.sessions
+        .workspaceAccess(workspaceId, userId)
+        .then(() => true)
+        .catch(() => false);
+      if (!visible) hub.dropSubscription(userId, workspaceId);
+    }
     hub.sendWorkspace(workspaceId, { type: 'members', workspaceId });
   }
 

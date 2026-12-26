@@ -356,7 +356,7 @@ describe('project collaborator invitations', () => {
       expect((await api(fullMember.token, 'GET', url)).status, url).toBe(200);
   });
 
-  it('keeps project session realtime events out of workspace-wide subscriptions', async () => {
+  it('filters project session realtime events per workspace subscriber and reconnect journal', async () => {
     const legacyUser = await login('project-realtime-legacy', '8', 'realtime-legacy@example.com');
     await api(alice.token, 'POST', `/api/workspaces/${workspaceId}/invites`, {
       githubLogin: 'project-realtime-legacy',
@@ -378,7 +378,25 @@ describe('project collaborator invitations', () => {
     const workspaceWatcher = await connect(h, legacyUser.token);
     await workspaceWatcher.waitFor((m) => m.type === 'welcome');
     workspaceWatcher.send({ type: 'subscribe', workspaceId });
-    await workspaceWatcher.waitFor((m) => m.type === 'subscribed');
+    const legacySub = await workspaceWatcher.waitFor<{ type: string; epoch: string; seq: number }>(
+      (m) => m.type === 'subscribed',
+    );
+
+    const fullWatcher = await connect(h, fullMember.token);
+    await fullWatcher.waitFor((m) => m.type === 'welcome');
+    fullWatcher.send({ type: 'subscribe', workspaceId });
+    const fullSub = await fullWatcher.waitFor<{ type: string; epoch: string; seq: number }>(
+      (m) => m.type === 'subscribed',
+    );
+
+    const collaboratorWatcher = await connect(h, collaborator.token);
+    await collaboratorWatcher.waitFor((m) => m.type === 'welcome');
+    collaboratorWatcher.send({ type: 'subscribe', workspaceId });
+    const collaboratorSub = await collaboratorWatcher.waitFor<{
+      type: string;
+      epoch: string;
+      seq: number;
+    }>((m) => m.type === 'subscribed');
 
     const sessionWatcher = await connect(h, collaborator.token);
     await sessionWatcher.waitFor((m) => m.type === 'welcome');
@@ -386,15 +404,30 @@ describe('project collaborator invitations', () => {
     await sessionWatcher.waitFor((m) => m.type === 'session.snapshot');
 
     workspaceWatcher.messages.length = 0;
+    fullWatcher.messages.length = 0;
+    collaboratorWatcher.messages.length = 0;
+
+    // Project-aware workspace subscriptions are not legacy presence memberships.
+    collaboratorWatcher.send({ type: 'presence', status: 'active', workspaceId });
+    const legacyPresence = await workspaceWatcher.waitFor<{
+      online?: { userId: string }[];
+    }>((m) => m.type === 'presence');
+    expect(legacyPresence.online?.some((p) => p.userId === collaborator.id)).toBe(false);
+    expect(legacyPresence.online?.some((p) => p.userId === fullMember.id)).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(fullWatcher.messages.some((m) => m.type === 'presence')).toBe(false);
+    expect(collaboratorWatcher.messages.some((m) => m.type === 'presence')).toBe(false);
+
     const added = await api(collaborator.token, 'POST', `/api/sessions/${sessionId}/plan/steps`, {
       steps: [{ title: 'Realtime isolation step' }],
     });
     expect(added.status).toBe(200);
-    await sessionWatcher.waitFor(
-      (m) =>
-        m.type === 'plan' &&
-        (m['plan'] as { sessionId?: string } | undefined)?.sessionId === sessionId,
-    );
+    const projectPlan = (m: { type: string; [k: string]: unknown }) =>
+      m.type === 'plan' &&
+      (m['plan'] as { sessionId?: string } | undefined)?.sessionId === sessionId;
+    await sessionWatcher.waitFor(projectPlan);
+    await fullWatcher.waitFor(projectPlan);
+    await collaboratorWatcher.waitFor(projectPlan);
     await new Promise((resolve) => setTimeout(resolve, 150));
     expect(
       workspaceWatcher.messages.filter(
@@ -403,7 +436,98 @@ describe('project collaborator invitations', () => {
           JSON.stringify(m).includes(sessionId),
       ),
     ).toEqual([]);
+
+    // Reconnect journals use the same per-recipient project filter rather than a shared payload.
+    for (const [token, since, expectProject] of [
+      [legacyUser.token, legacySub, false],
+      [fullMember.token, fullSub, true],
+      [collaborator.token, collaboratorSub, true],
+    ] as const) {
+      const replay = await connect(h, token);
+      await replay.waitFor((m) => m.type === 'welcome');
+      replay.send({ type: 'subscribe', workspaceId, since });
+      const subscribed = await replay.waitFor<{ replayBase?: number }>(
+        (m) => m.type === 'subscribed',
+      );
+      expect(subscribed.replayBase).toBe(since.seq);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(replay.messages.some(projectPlan), `project replay for ${token}`).toBe(expectProject);
+      replay.close();
+    }
+    // Project-only workspace subscribers do not start receiving unrelated legacy workspace rooms.
+    const unlinked = await api(alice.token, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+      title: 'Legacy realtime isolation',
+      branch: 'kovan/legacy-realtime-isolation',
+    });
+    expect(unlinked.status).toBe(200);
+    const unlinkedId = unlinked.body.session.id as string;
+    await workspaceWatcher.waitFor(
+      (m) => m.type === 'session' && JSON.stringify(m).includes(unlinkedId),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(fullWatcher.messages.some((m) => JSON.stringify(m).includes(unlinkedId))).toBe(false);
+    expect(collaboratorWatcher.messages.some((m) => JSON.stringify(m).includes(unlinkedId))).toBe(
+      false,
+    );
+
+    // Unlinked workspace-wide collaboration events remain legacy-only even though project
+    // participants may hold a workspace subscription for project fanout.
+    const workspaceComment = await api(
+      alice.token,
+      'POST',
+      `/api/workspaces/${workspaceId}/comments`,
+      {
+        anchor: { kind: 'session' },
+        body: 'Realtime legacy workspace note',
+      },
+    );
+    expect(workspaceComment.status).toBe(200);
+    await workspaceWatcher.waitFor(
+      (m) => m.type === 'comment' && JSON.stringify(m).includes('Realtime legacy workspace note'),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(
+      fullWatcher.messages.some(
+        (m) => m.type === 'comment' && JSON.stringify(m).includes('Realtime legacy workspace note'),
+      ),
+    ).toBe(false);
+    expect(
+      collaboratorWatcher.messages.some(
+        (m) => m.type === 'comment' && JSON.stringify(m).includes('Realtime legacy workspace note'),
+      ),
+    ).toBe(false);
+
+    // Removing a legacy workspace seat must not drop a subscription the collaborator still
+    // needs for project-scoped fanout.
+    const addedLegacySeat = await api(
+      alice.token,
+      'POST',
+      `/api/workspaces/${workspaceId}/invites`,
+      {
+        githubLogin: 'collaborator',
+        role: 'editor',
+      },
+    );
+    expect(addedLegacySeat.status).toBe(201);
+    const removedLegacySeat = await api(
+      alice.token,
+      'DELETE',
+      `/api/workspaces/${workspaceId}/members/${collaborator.id}`,
+    );
+    expect(removedLegacySeat.status).toBe(200);
+    collaboratorWatcher.messages.length = 0;
+    const afterRemoval = await api(
+      collaborator.token,
+      'POST',
+      `/api/sessions/${sessionId}/plan/steps`,
+      { steps: [{ title: 'Realtime project step after legacy removal' }] },
+    );
+    expect(afterRemoval.status).toBe(200);
+    await collaboratorWatcher.waitFor(projectPlan);
+
     workspaceWatcher.close();
+    fullWatcher.close();
+    collaboratorWatcher.close();
     sessionWatcher.close();
   });
 

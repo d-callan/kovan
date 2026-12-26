@@ -22,8 +22,13 @@ const NOT_JOURNALED = new Set<ServerMessage['type']>(['presence']);
 
 interface Journal {
   seq: number;
-  items: { seq: number; at: number; text: string }[];
+  items: { seq: number; at: number; text: string; projectId: string | null }[];
 }
+
+type JournalSnapshot = {
+  seq: number;
+  items: Journal['items'];
+};
 
 /** Close codes the desktop app understands. */
 export const CLOSE = { unauthorized: 4401, badMessage: 4400, timeout: 4408, flood: 4429 } as const;
@@ -35,6 +40,8 @@ interface Connection {
   /** Phones get everything a machine gets, but run no agents and show no presence. */
   client: 'desktop' | 'mobile';
   subscriptions: Set<string>;
+  /** Versioned so an unsubscribe/resubscribe can invalidate a catch-up still waiting in line. */
+  subscriptionVersions: Map<string, number>;
   /** Sessions followed live, with the workspace each belongs to. */
   sessions: Map<string, string>;
   status: 'active' | 'idle';
@@ -45,8 +52,10 @@ interface Connection {
 
 export interface HubDeps {
   authenticate(token: string): Promise<UserRow | null>;
-  /** The caller's current role in a workspace, read fresh each time. */
-  roleOf(workspaceId: string, userId: string): Promise<string | null>;
+  /** The caller's visibility in a workspace, or null when it is hidden. */
+  workspaceAccess(workspaceId: string, userId: string): Promise<{ legacy: boolean } | null>;
+  /** Whether the caller may see artifacts linked to one project, read fresh each time. */
+  projectAccess(projectId: string, userId: string): Promise<boolean>;
   log?: (message: string) => void;
 }
 
@@ -98,6 +107,8 @@ export class Hub {
   /** This process: a reconnecting app with another epoch missed everything, and resyncs. */
   readonly epoch = randomUUID();
   private readonly journals = new Map<string, Journal>();
+  /** Access checks are asynchronous; jobs per workspace stay serial so events keep emission order. */
+  private readonly fanoutQueues = new Map<string, Promise<void>>();
   private sessionHandler: SessionHandler | null = null;
 
   constructor(private readonly deps: HubDeps) {
@@ -122,6 +133,7 @@ export class Hub {
       machineId: '',
       client: 'desktop',
       subscriptions: new Set(),
+      subscriptionVersions: new Map(),
       sessions: new Map(),
       status: 'active',
       openWorkspace: null,
@@ -200,17 +212,37 @@ export class Hub {
         this.send(conn, { type: 'pong' });
         return;
       case 'subscribe': {
-        const role = await this.deps.roleOf(message.workspaceId, conn.user.id);
-        if (!role) {
+        const access = await this.workspaceVisibility(message.workspaceId, conn.user.id);
+        if (!access) {
           this.send(conn, { type: 'error', code: 'not_found', message: 'Workspace not found' });
           return;
         }
-        conn.subscriptions.add(message.workspaceId);
-        this.catchUp(conn, message.workspaceId, message.since);
-        this.broadcastPresence(message.workspaceId);
+        const version = (conn.subscriptionVersions.get(message.workspaceId) ?? 0) + 1;
+        conn.subscriptionVersions.set(message.workspaceId, version);
+        const journal = this.journals.get(message.workspaceId);
+        const snapshot: JournalSnapshot = {
+          seq: journal?.seq ?? 0,
+          items: [...(journal?.items ?? [])],
+        };
+        await this.enqueueFanout(message.workspaceId, async () => {
+          await this.catchUp(conn, message.workspaceId, message.since, snapshot);
+          // Live fanout jobs before this point are already represented in the journal snapshot;
+          // jobs after it see the subscription and cannot duplicate or overtake the replay.
+          const current = conn.user
+            ? await this.workspaceVisibility(message.workspaceId, conn.user.id)
+            : null;
+          if (current && conn.subscriptionVersions.get(message.workspaceId) === version)
+            conn.subscriptions.add(message.workspaceId);
+        });
+        if (conn.subscriptions.has(message.workspaceId))
+          this.broadcastPresence(message.workspaceId);
         return;
       }
       case 'unsubscribe':
+        conn.subscriptionVersions.set(
+          message.workspaceId,
+          (conn.subscriptionVersions.get(message.workspaceId) ?? 0) + 1,
+        );
         if (conn.subscriptions.delete(message.workspaceId))
           this.broadcastPresence(message.workspaceId);
         return;
@@ -263,57 +295,93 @@ export class Hub {
   }
 
   /** Who is online in a workspace: one entry per person, merged across their machines. */
-  presenceOf(workspaceId: string): PresenceEntry[] {
+  async presenceOf(workspaceId: string): Promise<PresenceEntry[]> {
     const byUser = new Map<string, PresenceEntry>();
-    for (const conn of this.connections) {
-      // Phones and machines (agentd) aren't people at a desk.
-      if (
-        !conn.user ||
-        conn.client === 'mobile' ||
-        conn.user.kind === 'service' ||
-        !conn.subscriptions.has(workspaceId)
-      )
-        continue;
-      const existing = byUser.get(conn.user.id);
-      const inWorkspace = conn.openWorkspace === workspaceId;
-      byUser.set(conn.user.id, {
-        userId: conn.user.id,
-        name: conn.user.name,
-        avatarUrl: conn.user.avatarUrl,
-        status: existing?.status === 'active' || conn.status === 'active' ? 'active' : 'idle',
-        inWorkspace: (existing?.inWorkspace ?? false) || inWorkspace,
-      });
-    }
+    await Promise.all(
+      [...this.connections].map(async (conn) => {
+        // Phones and machines (agentd) aren't people at a desk.
+        if (
+          !conn.user ||
+          conn.client === 'mobile' ||
+          conn.user.kind === 'service' ||
+          !conn.subscriptions.has(workspaceId)
+        )
+          return;
+        const access = await this.workspaceVisibility(workspaceId, conn.user.id);
+        if (!access?.legacy) return;
+        const existing = byUser.get(conn.user.id);
+        const inWorkspace = conn.openWorkspace === workspaceId;
+        byUser.set(conn.user.id, {
+          userId: conn.user.id,
+          name: conn.user.name,
+          avatarUrl: conn.user.avatarUrl,
+          status: existing?.status === 'active' || conn.status === 'active' ? 'active' : 'idle',
+          inWorkspace: (existing?.inWorkspace ?? false) || inWorkspace,
+        });
+      }),
+    );
     return [...byUser.values()].sort((a, b) => a.name.localeCompare(b.name));
   }
 
   private broadcastPresence(workspaceId: string): void {
-    this.sendWorkspace(workspaceId, {
-      type: 'presence',
-      workspaceId,
-      online: this.presenceOf(workspaceId),
+    // Presence is a full-state replacement and is not journaled, so compute it inside the
+    // workspace's serial fanout job: an older presence calculation cannot overtake a newer one.
+    void this.enqueueFanout(workspaceId, async () => {
+      const text = this.record(workspaceId, {
+        type: 'presence',
+        workspaceId,
+        online: await this.presenceOf(workspaceId),
+      });
+      await this.deliverWorkspace(workspaceId, text);
     });
   }
 
   sendWorkspace(workspaceId: string, message: ServerMessage): void {
     const text = this.record(workspaceId, message);
-    for (const conn of this.connections) {
-      if (conn.subscriptions.has(workspaceId)) this.sendText(conn, text);
-    }
+    void this.enqueueFanout(workspaceId, () => this.deliverWorkspace(workspaceId, text));
+  }
+
+  private async deliverWorkspace(workspaceId: string, text: string): Promise<void> {
+    await Promise.all(
+      [...this.connections].map(async (conn) => {
+        if (!conn.user || !conn.subscriptions.has(workspaceId)) return;
+        // Workspace-wide legacy artifacts do not become visible merely because someone can see one project.
+        const access = await this.workspaceVisibility(workspaceId, conn.user.id);
+        if (access?.legacy) this.sendText(conn, text);
+      }),
+    );
+  }
+
+  private enqueueFanout(workspaceId: string, job: () => Promise<void>): Promise<void> {
+    const prior = this.fanoutQueues.get(workspaceId) ?? Promise.resolve();
+    const run = prior.then(job);
+    const tail = run.catch((error: unknown) => {
+      this.deps.log?.(`hub fanout: ${error instanceof Error ? error.message : String(error)}`);
+    });
+    this.fanoutQueues.set(workspaceId, tail);
+    void tail.finally(() => {
+      if (this.fanoutQueues.get(workspaceId) === tail) this.fanoutQueues.delete(workspaceId);
+    });
+    return run;
   }
 
   /**
    * Numbers a workspace change and keeps it a while, so an app that reconnects gets what it
    * missed in order. Returns the text to send (with `seq`).
    */
-  private record(workspaceId: string, message: ServerMessage, writeJournal = true): string {
+  private record(
+    workspaceId: string,
+    message: ServerMessage,
+    writeJournal = true,
+    projectId: string | null = null,
+  ): string {
     if (!writeJournal || NOT_JOURNALED.has(message.type)) return JSON.stringify(message);
     const journal = this.journals.get(workspaceId) ?? { seq: 0, items: [] };
     this.journals.set(workspaceId, journal);
     const seq = ++journal.seq;
     const text = JSON.stringify({ ...message, seq, seqWorkspace: workspaceId });
     const now = Date.now();
-    journal.items.push({ seq, at: now, text });
+    journal.items.push({ seq, at: now, text, projectId });
     while (
       journal.items.length > JOURNAL_MAX ||
       (journal.items.length && now - journal.items[0]!.at > JOURNAL_MS)
@@ -323,19 +391,32 @@ export class Hub {
   }
 
   /** A (re)subscribing app: where the journal stands, then what it missed, in order. */
-  private catchUp(
+  private async catchUp(
     conn: Connection,
     workspaceId: string,
     since: { epoch: string; seq: number } | undefined,
-  ): void {
-    const journal = this.journals.get(workspaceId) ?? { seq: 0, items: [] };
+    journal: JournalSnapshot,
+  ): Promise<void> {
     let missed: string[] = [];
+    let replayBase = journal.seq;
     let resync = false;
     if (since) {
       const oldest = journal.items[0]?.seq ?? journal.seq + 1;
       if (since.epoch !== this.epoch || since.seq > journal.seq || since.seq + 1 < oldest)
         resync = true;
-      else missed = journal.items.filter((i) => i.seq > since.seq).map((i) => i.text);
+      else {
+        replayBase = since.seq;
+        const items = journal.items.filter((i) => i.seq > since.seq);
+        const projectIds = [...new Set(items.map((i) => i.projectId).filter(Boolean))] as string[];
+        const allowed = new Map<string, boolean>();
+        const access = conn.user ? await this.workspaceVisibility(workspaceId, conn.user.id) : null;
+        if (conn.user)
+          for (const projectId of projectIds)
+            allowed.set(projectId, await this.projectVisible(projectId, conn.user.id));
+        missed = items
+          .filter((i) => (i.projectId ? allowed.get(i.projectId) : access?.legacy))
+          .map((i) => i.text);
+      }
     }
     this.send(conn, {
       type: 'subscribed',
@@ -343,9 +424,28 @@ export class Hub {
       epoch: this.epoch,
       seq: journal.seq,
       replayed: missed.length,
+      replayBase,
       resync,
     });
     for (const text of missed) this.sendText(conn, text);
+  }
+
+  private async workspaceVisibility(workspaceId: string, userId: string) {
+    try {
+      return await this.deps.workspaceAccess(workspaceId, userId);
+    } catch (error) {
+      this.deps.log?.(`hub access: ${error instanceof Error ? error.message : String(error)}`);
+      return null;
+    }
+  }
+
+  private async projectVisible(projectId: string, userId: string): Promise<boolean> {
+    try {
+      return await this.deps.projectAccess(projectId, userId);
+    } catch (error) {
+      this.deps.log?.(`hub access: ${error instanceof Error ? error.message : String(error)}`);
+      return false;
+    }
   }
 
   private sessions(): SessionHandler {
@@ -361,23 +461,38 @@ export class Hub {
     }
   }
 
-  /** Once to each machine following the workspace or the session (or the given person's). */
+  /**
+   * Once to each machine following the workspace or the session (or the given person's).
+   * Project-linked room events are journaled in workspace order, but workspace subscribers
+   * receive them only when they currently have access to that project.
+   */
   sendRoom(
     workspaceId: string,
     sessionId: string,
     message: ServerMessage,
     alsoUserId?: string,
-    excludeWorkspaceSubscribers = false,
+    projectId: string | null = null,
   ): void {
-    const text = this.record(workspaceId, message, !excludeWorkspaceSubscribers);
-    for (const conn of this.connections) {
-      if (
-        (!excludeWorkspaceSubscribers && conn.subscriptions.has(workspaceId)) ||
-        conn.sessions.has(sessionId) ||
-        (alsoUserId && conn.user?.id === alsoUserId)
-      )
-        this.sendText(conn, text);
-    }
+    const text = this.record(workspaceId, message, true, projectId);
+    void this.enqueueFanout(workspaceId, async () => {
+      await Promise.all(
+        [...this.connections].map(async (conn) => {
+          const direct =
+            conn.sessions.has(sessionId) || (alsoUserId && conn.user?.id === alsoUserId);
+          let workspaceVisible = false;
+          if (!direct && conn.subscriptions.has(workspaceId)) {
+            if (!conn.user) workspaceVisible = false;
+            else if (projectId)
+              workspaceVisible = await this.projectVisible(projectId, conn.user.id);
+            else {
+              const access = await this.workspaceVisibility(workspaceId, conn.user.id);
+              workspaceVisible = access?.legacy === true;
+            }
+          }
+          if (direct || workspaceVisible) this.sendText(conn, text);
+        }),
+      );
+    });
   }
 
   /** Whether any of this person's machines (not phones: they run no agents) is connected now. */
@@ -428,6 +543,10 @@ export class Hub {
     let changed = false;
     for (const conn of this.connections) {
       if (conn.user?.id !== userId) continue;
+      conn.subscriptionVersions.set(
+        workspaceId,
+        (conn.subscriptionVersions.get(workspaceId) ?? 0) + 1,
+      );
       if (conn.subscriptions.delete(workspaceId)) changed = true;
       // Their live session views in that workspace stop too.
       for (const [sessionId, ws] of conn.sessions)

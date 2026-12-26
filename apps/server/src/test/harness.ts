@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { createHash, randomBytes } from 'node:crypto';
 import postgres from 'postgres';
 import WebSocket from 'ws';
@@ -121,7 +121,11 @@ export async function startLogin(
  * Opens the newest emailed sign-in link to `to` and types the code on its page, the way a
  * person does. Returns the page that answers the code.
  */
-export async function finishEmailLink(h: Harness, to: string, code: string) {
+export async function finishEmailLink(
+  h: Harness,
+  to: string,
+  code: string,
+): Promise<LightMyRequestResponse> {
   const link = new URL(lastLink(h, to));
   const opened = await h.app.inject({ method: 'GET', url: link.pathname + link.search });
   if (opened.statusCode !== 200) return opened;

@@ -20,6 +20,9 @@ type BrainInternals = {
   connect(): void;
   refreshUser(): Promise<null>;
   saveToken(token: string | null): Promise<void>;
+  resubscribe(): Promise<void>;
+  request<T>(method: string, url: string): Promise<T>;
+  send(message: object): void;
 };
 
 const internals = (client: InstanceType<typeof BrainClient>) => client as unknown as BrainInternals;
@@ -74,5 +77,40 @@ describe('BrainClient token storage', () => {
     const client = brain(dir, false);
     await internals(client).saveToken('kvn_dev-token');
     await expect(readFile(join(dir, 'session.dev-token'), 'utf8')).rejects.toThrow();
+  });
+});
+
+describe('BrainClient realtime subscriptions', () => {
+  it('follows project-containing workspaces alongside legacy workspace memberships', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'kovan-brain-'));
+    try {
+      const client = brain(dir, true);
+      const api = internals(client);
+      api.request = async <T>(method: string, url: string): Promise<T> => {
+        expect(method).toBe('GET');
+        if (url === '/api/workspaces') return { workspaces: [{ id: 'legacy-workspace' }] } as T;
+        if (url === '/api/me')
+          return {
+            user: { id: 'u1' },
+            orgs: [{ id: 'org1', name: 'Lab', role: 'collaborator' }],
+          } as T;
+        if (url === '/api/orgs/org1/projects')
+          return { projects: [{ workspaceId: 'project-workspace' }] } as T;
+        throw new Error(`Unexpected request ${url}`);
+      };
+      const sent: object[] = [];
+      api.send = (message) => sent.push(message);
+
+      await api.resubscribe();
+
+      const subscriptions = sent
+        .filter((m): m is { type: 'subscribe'; workspaceId: string } =>
+          Boolean((m as { type?: string }).type === 'subscribe'),
+        )
+        .map((m) => m.workspaceId);
+      expect(subscriptions).toEqual(['legacy-workspace', 'project-workspace']);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

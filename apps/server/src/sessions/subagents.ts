@@ -62,7 +62,7 @@ export class SubagentService {
       row.sessionId,
       { type: 'subagent', workspaceId, subagent },
       undefined,
-      Boolean(session.projectId),
+      session.projectId,
     );
     return subagent;
   }

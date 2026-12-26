@@ -49,6 +49,7 @@ function session(): Session {
   return {
     id: SESSION,
     workspaceId: WORKSPACE,
+    projectId: null,
     title: 'Seats',
     branch: BRANCH,
     status: 'active',

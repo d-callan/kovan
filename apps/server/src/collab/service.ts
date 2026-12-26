@@ -52,7 +52,7 @@ export interface CollabBroadcast {
     sessionId: string,
     message: ServerMessage,
     alsoUserId?: string,
-    excludeWorkspaceSubscribers?: boolean,
+    projectId?: string | null,
   ): void;
 }
 
@@ -173,7 +173,7 @@ export class CollabService {
         plan,
       },
       undefined,
-      Boolean(session.projectId),
+      session.projectId,
     );
     await this.sessions.announce(sessionId); // the card's progress
     return plan;
@@ -569,7 +569,7 @@ export class CollabService {
           row.sessionId,
           { type: 'comment', comment: comment! },
           undefined,
-          true,
+          session.projectId,
         );
         return comment!;
       }
@@ -771,7 +771,7 @@ export class CollabService {
           row.sessionId,
           { type: 'memory', memory },
           undefined,
-          true,
+          session.projectId,
         );
         return memory;
       }

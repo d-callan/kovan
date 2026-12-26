@@ -6,7 +6,6 @@ import { githubProvider, googleProvider } from './auth/providers.js';
 import { authenticate } from './auth/sessions.js';
 import { buildApp } from './app.js';
 import { AuditLog } from './audit.js';
-import { getRole } from './authz.js';
 import type { Config } from './config.js';
 import type { AppContext } from './context.js';
 import { Encryptor } from './crypto.js';
@@ -58,6 +57,7 @@ export async function createContext(config: Config, options: StartOptions = {}) 
       : {}),
   };
   const apiKeys = new ApiKeys(db);
+  const sessionAccess: { current: SessionService | null } = { current: null };
   const hub = new Hub({
     // People sign in; a machine (agentd) connects with its `machine` API key.
     authenticate: async (token) => {
@@ -65,10 +65,20 @@ export async function createContext(config: Config, options: StartOptions = {}) 
       const key = await apiKeys.authenticate(token);
       return key?.scopes.includes('machine') ? key.user : null;
     },
-    roleOf: (workspaceId, userId) => getRole(db, workspaceId, userId),
+    workspaceAccess: async (workspaceId, userId) => {
+      if (!sessionAccess.current) return null;
+      try {
+        return await sessionAccess.current.workspaceAccess(workspaceId, userId);
+      } catch {
+        return null;
+      }
+    },
+    projectAccess: async (projectId, userId) =>
+      sessionAccess.current ? sessionAccess.current.projectAccess(projectId, userId) : false,
     log: (message) => console.warn(message),
   });
   const sessions = new SessionService(db, enc, hub, (m) => console.warn(m));
+  sessionAccess.current = sessions;
   const flow = new FlowService(db, enc, hub, sessions);
   const agents = new AgentService(db, enc, hub, sessions);
   const subagents = new SubagentService(db, hub, sessions);

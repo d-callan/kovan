@@ -32,7 +32,7 @@ export interface FlowBroadcast {
     sessionId: string,
     message: ServerMessage,
     alsoUserId?: string,
-    excludeWorkspaceSubscribers?: boolean,
+    projectId?: string | null,
   ): void;
   sendUser(userId: string, message: ServerMessage): void;
   isOnline(userId: string): boolean;
@@ -237,7 +237,7 @@ export class FlowService {
       row.sessionId,
       message,
       row.fromUserId,
-      Boolean(session.projectId),
+      session.projectId,
     );
     this.out.sendUser(row.toUserId, message);
     return handoff;
@@ -584,7 +584,7 @@ export class FlowService {
         outcome,
       },
       undefined,
-      Boolean(session.projectId),
+      session.projectId,
     );
     await this.sessions.activity(
       session,
