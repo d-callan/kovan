@@ -6870,3 +6870,102 @@ button.conflict-open {
 .lane-head .state-chip {
   margin-left: auto;
 }
+
+/* Project home */
+.project-page {
+  overflow-y: auto;
+  padding: 20px 28px;
+}
+
+.project-color {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-left: 8px;
+}
+
+.project-summary {
+  max-width: 720px;
+}
+
+.project-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 24px;
+  margin-top: 8px;
+}
+
+.project-section {
+  margin-bottom: 20px;
+}
+
+.project-session-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: none;
+  color: var(--fg);
+  cursor: pointer;
+  text-align: left;
+  margin-bottom: 6px;
+}
+
+.project-session-row:hover {
+  background: var(--bg2);
+}
+
+.project-session-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-participant-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+}
+
+.project-activity-row {
+  display: flex;
+  gap: 12px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.project-activity-when {
+  flex-shrink: 0;
+  width: 150px;
+}
+
+.nav-project {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 3px 8px 3px 22px;
+  border: 0;
+  background: none;
+  color: var(--fg2);
+  cursor: pointer;
+  font-size: 12px;
+  text-align: left;
+}
+
+.nav-project:hover {
+  color: var(--fg);
+}
+
+.nav-project.active {
+  color: var(--fg);
+  font-weight: 600;
+}

@@ -387,6 +387,8 @@ const agentKey = (o: AgentOption) => `${o.harness}:${o.model}:${o.account ?? ''}
 
 function NewSessionDialog() {
   const open = useStore((s) => s.newSessionOpen);
+  const orgProjects = useStore((s) => s.orgProjects);
+  const presetProject = useStore((s) => s.newSessionProject);
   const workspaces = useOrgWorkspaces();
   const bindings = useStore((s) => s.bindings);
   const current = useStore((s) => s.workspace?.root);
@@ -396,6 +398,7 @@ function NewSessionDialog() {
     startable.find((w) => bindings[w.id]) ??
     startable[0];
   const [workspaceId, setWorkspaceId] = useState('');
+  const [projectId, setProjectId] = useState<string>('');
   const [title, setTitle] = useState('');
   const [branchMode, setBranchMode] = useState<'new' | 'current'>('new');
   const [busy, setBusy] = useState(false);
@@ -410,7 +413,9 @@ function NewSessionDialog() {
   const [agentChoiceKey, setAgentChoiceKey] = useState('');
   useEffect(() => {
     if (open) {
-      setWorkspaceId(preferred?.id ?? '');
+      const preset = presetProject ? orgProjects.find((p) => p.id === presetProject) : null;
+      setWorkspaceId(preset?.workspaceId ?? preferred?.id ?? '');
+      setProjectId(presetProject ?? '');
       setTitle('');
       setBranch('');
       setBranchMode('new');
@@ -420,6 +425,8 @@ function NewSessionDialog() {
   }, [open]);
   if (!open) return null;
   const ws = workspaces.find((w) => w.id === workspaceId);
+  const wsProjects = orgProjects.filter((p) => p.workspaceId === workspaceId);
+  const chosenProject = wsProjects.find((p) => p.id === projectId) ?? null;
   const branchName = branch || (slug ? `kovan/${slug}` : '');
   const agentChoice =
     agentChoices.find((o) => agentKey(o) === agentChoiceKey) ?? agentChoices[0] ?? null;
@@ -439,6 +446,7 @@ function NewSessionDialog() {
             title: title.trim(),
             newBranch: branchMode === 'new' ? branchName : null,
             agent: agentChoice,
+            projectId: chosenProject?.id ?? null,
           }).then((ok) => {
             setBusy(false);
             if (ok) close();
@@ -475,6 +483,23 @@ function NewSessionDialog() {
                   ))}
                 </select>
               </label>
+              {wsProjects.length > 0 && (
+                <label className="field-label">
+                  Project
+                  <select
+                    className="select"
+                    value={chosenProject?.id ?? ''}
+                    onChange={(e) => setProjectId(e.target.value)}
+                  >
+                    <option value="">No project</option>
+                    {wsProjects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <label className="field-label">
                 Task
                 <input
@@ -649,7 +674,7 @@ export function MissionControlPage() {
             <Search size={14} />
           </button>
         )}
-        <button className="btn btn-primary" onClick={openNewSession}>
+        <button className="btn btn-primary" onClick={() => openNewSession()}>
           <Plus size={14} /> New session
         </button>
       </PageHeader>
@@ -676,7 +701,7 @@ export function MissionControlPage() {
                 Add a workspace
               </button>
             ) : (
-              <button className="btn btn-primary btn-sm" onClick={openNewSession}>
+              <button className="btn btn-primary btn-sm" onClick={() => openNewSession()}>
                 New session
               </button>
             ))}

@@ -23,6 +23,7 @@ import { SettingsView } from './components/SettingsView';
 import { SignIn } from './components/SignIn';
 import { TitleBar } from './components/TitleBar';
 import { WorkspaceView } from './components/WorkspaceView';
+import { ProjectView } from './components/ProjectView';
 import { INTRODUCED } from './services/onboarding';
 import { updateSettings } from './services/settings';
 import { setState, useStore } from './store';
@@ -101,6 +102,11 @@ export function App() {
         {view === 'setup' && (
           <ErrorBoundary label="Setup">
             <SetupView />
+          </ErrorBoundary>
+        )}
+        {view === 'project' && (
+          <ErrorBoundary label="The project">
+            <ProjectView />
           </ErrorBoundary>
         )}
         {/* Kept mounted while hidden so terminals, editors and diffs survive navigation. */}

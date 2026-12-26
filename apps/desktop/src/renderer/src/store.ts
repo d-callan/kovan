@@ -23,6 +23,8 @@ import type {
   Plan,
   Member,
   Org,
+  Project,
+  ProjectParticipant,
   PresenceEntry,
   Session,
   SessionApproval,
@@ -98,7 +100,25 @@ export type Tab =
 
 /** Top-level screens, matching the sidebar. */
 export type View =
-  'sessions' | 'session' | 'brain' | 'people' | 'agents' | 'workspace' | 'setup' | 'settings';
+  | 'sessions'
+  | 'session'
+  | 'project'
+  | 'brain'
+  | 'people'
+  | 'agents'
+  | 'workspace'
+  | 'setup'
+  | 'settings';
+
+/** The open project home: everything the server aggregates for it. */
+export interface ProjectHome {
+  projectId: string;
+  project: Project | null;
+  participants: ProjectParticipant[];
+  sessions: Session[];
+  activity: Activity[];
+  error: string | null;
+}
 
 /** The session open in the room view. */
 export interface Room {
@@ -244,6 +264,10 @@ interface State {
   sessions: Record<string, Session[]>;
   /** Ended sessions per workspace, loaded when History is opened. */
   history: Record<string, Session[]>;
+  /** Projects visible in the current organization, for grouping sessions in the sidebar. */
+  orgProjects: Project[];
+  /** The open project home, when the project view is showing. */
+  projectHome: ProjectHome | null;
   /** Approval cards waiting in live sessions, across workspaces (the alerts strip). */
   approvals: SessionApproval[];
   room: Room | null;
@@ -252,6 +276,8 @@ interface State {
   boardWorkspace: string | null;
   boardTab: 'active' | 'history';
   newSessionOpen: boolean;
+  /** The project preselected in the new-session dialog, when it was opened from a project. */
+  newSessionProject: string | null;
   /** A GitHub issue the person is writing from a comment or an agent's reply (the dialog). */
   issueDraft: { title: string; body: string } | null;
   /** The app's own update: once one is downloaded, the sidebar offers the restart. */
@@ -356,12 +382,15 @@ export const useStore = create<State>(() => ({
   notices: [],
   sessions: {},
   history: {},
+  orgProjects: [],
+  projectHome: null,
   approvals: [],
   room: null,
   roomTab: 'lanes',
   boardWorkspace: null,
   boardTab: 'active',
   newSessionOpen: false,
+  newSessionProject: null,
   issueDraft: null,
   update: null,
   drafts: {},

@@ -27,6 +27,7 @@ import { loadPlan } from './collab';
 import { loadAiAgents } from './agents';
 import { loadActivity } from './flow';
 import { openTeamWorkspace, reloadMembers } from './team';
+import { loadProjects } from './projects';
 import { attachSync, loadSubagents } from './sync';
 import { openWorkspace } from './workspace';
 
@@ -159,6 +160,7 @@ export async function loadSessions(): Promise<void> {
     }),
   );
   setState({ sessions, approvals });
+  void loadProjects();
 }
 
 export async function loadHistory(): Promise<void> {
@@ -577,6 +579,8 @@ export interface NewSessionInput {
   join?: boolean;
   /** The explicit host-scoped agent configuration the first lane uses. */
   agent?: AgentOption;
+  /** The project this task belongs to, when one is chosen. */
+  projectId?: string | null;
 }
 
 /** Starts a session in a shared workspace and takes the first lane in it. */
@@ -599,7 +603,7 @@ export async function startSession(input: NewSessionInput): Promise<boolean> {
     const { session } = await request<{ session: Session }>(
       'POST',
       `/api/workspaces/${input.workspace.id}/sessions`,
-      { title: input.title, branch },
+      { title: input.title, branch, projectId: input.projectId ?? null },
     );
     completeStep('first-session');
     await openSession(session.id);
@@ -659,7 +663,7 @@ export function sessionState(
   return 'idle';
 }
 
-export function openNewSession(): void {
+export function openNewSession(projectId?: string): void {
   if (!getState().signedIn) {
     notify({
       kind: 'info',
@@ -668,5 +672,5 @@ export function openNewSession(): void {
     });
     return;
   }
-  setState({ newSessionOpen: true });
+  setState({ newSessionOpen: true, newSessionProject: projectId ?? null });
 }

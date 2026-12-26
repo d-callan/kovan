@@ -1138,7 +1138,7 @@ Scoped into ordered, individually committable increments (design review 2025, af
 
 **Increments**
 
-1. **4.1 Project home foundation** — server: one project-scoped aggregation endpoint (detail + participants + its sessions + recent activity), authorized per project. Desktop: a project page as the navigation entry point where everything project-scoped will live.
+1. **4.1 Project home foundation** — DONE. Server: `GET /api/projects/:id/home` aggregates detail + participants + project sessions + recent activity, authorized per project. Desktop: a project page is the navigation entry point — reachable from the sidebar (sessions group under their project headers), from Settings' project list, and offering a _New session_ button that preselects the project; the new-session dialog itself has a project picker filtered to the chosen workspace.
 2. **4.2 Project conversations** — durable project-scoped discussion stream: table, realtime delivery through the project-aware fanout, mention support so AI teammates can critique plans (principle 7), desktop surface in the project home, phone read/post.
 3. **4.3 Project spec** — one living versioned markdown spec per project: table with revision history, edit surface, agents can read it as context.
 4. **4.4 Tasks require projects** — default project per workspace + data migration, `projectId` required for new sessions, session-creation UX picks a project, shrink legacy-workspace authorization paths accordingly.

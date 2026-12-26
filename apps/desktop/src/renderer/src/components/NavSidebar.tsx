@@ -1,4 +1,5 @@
 import { openSession, sessionState } from '../services/sessions';
+import { openProject } from '../services/projects';
 import { t } from '../i18n';
 import {
   Brain,
@@ -340,6 +341,8 @@ function WorkspacesList() {
   const presence = useStore((s) => s.presence);
   const setupId = useStore((s) => s.setupWorkspaceId);
   const sessions = useStore((s) => s.sessions);
+  const orgProjects = useStore((s) => s.orgProjects);
+  const projectHomeId = useStore((s) => s.projectHome?.projectId ?? null);
   const roomId = useStore((s) => s.room?.sessionId ?? null);
   const active = useStore(activeTeamWorkspace);
 
@@ -405,17 +408,52 @@ function WorkspacesList() {
                     </span>
                   )}
                 </button>
-                {(sessions[w.id] ?? []).map((s) => (
-                  <button
-                    key={s.id}
-                    className={`nav-session ${view === 'session' && roomId === s.id ? 'active' : ''}`}
-                    title={s.title}
-                    onClick={() => void openSession(s.id)}
-                  >
-                    <span className={`nav-dot state-${sessionState(s)}`} />
-                    <span>{s.title}</span>
-                  </button>
-                ))}
+                {(() => {
+                  const rows = sessions[w.id] ?? [];
+                  const byProject = new Map<string, typeof rows>();
+                  const unlinked: typeof rows = [];
+                  for (const row of rows) {
+                    if (!row.projectId) {
+                      unlinked.push(row);
+                      continue;
+                    }
+                    byProject.set(row.projectId, [...(byProject.get(row.projectId) ?? []), row]);
+                  }
+                  const projects = [...byProject.keys()]
+                    .map((id) => ({
+                      id,
+                      name: orgProjects.find((p) => p.id === id)?.name ?? t('Project'),
+                    }))
+                    .sort((a, b) => a.name.localeCompare(b.name));
+                  const sessionRow = (s: (typeof rows)[number]) => (
+                    <button
+                      key={s.id}
+                      className={`nav-session ${view === 'session' && roomId === s.id ? 'active' : ''}`}
+                      title={s.title}
+                      onClick={() => void openSession(s.id)}
+                    >
+                      <span className={`nav-dot state-${sessionState(s)}`} />
+                      <span>{s.title}</span>
+                    </button>
+                  );
+                  return (
+                    <>
+                      {projects.map((proj) => (
+                        <div key={proj.id}>
+                          <button
+                            className={`nav-project ${view === 'project' && projectHomeId === proj.id ? 'active' : ''}`}
+                            title={t('{name}: the project home', { name: proj.name })}
+                            onClick={() => void openProject(proj.id)}
+                          >
+                            <span>{proj.name}</span>
+                          </button>
+                          {(byProject.get(proj.id) ?? []).map(sessionRow)}
+                        </div>
+                      ))}
+                      {unlinked.map(sessionRow)}
+                    </>
+                  );
+                })()}
               </div>
             );
           })}

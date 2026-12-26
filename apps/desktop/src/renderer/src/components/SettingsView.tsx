@@ -72,6 +72,7 @@ import type {
   UpdateState,
 } from '../../../shared/api';
 import { api } from '../services/api';
+import { openProject } from '../services/projects';
 import { joinCommand, splitCommand } from '../commandLine';
 import { connectAgents } from '../services/flow';
 import { newTerminal } from '../services/terminal';
@@ -922,6 +923,13 @@ function OrganizationProjects({ org }: { org: OrgSettings }) {
                           ? 'Collaborator'
                           : 'Through organization'}
                     </span>
+                    <button
+                      className="btn btn-sm"
+                      title="Open the project home"
+                      onClick={() => void openProject(project.id)}
+                    >
+                      Open
+                    </button>
                     <button
                       className="btn btn-sm btn-ghost"
                       onClick={() => setOpenId(open ? null : project.id)}
