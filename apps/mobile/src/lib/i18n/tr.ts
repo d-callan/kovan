@@ -615,4 +615,11 @@ export const tr: Readonly<Record<string, string>> = {
   'No other machine of yours is here.': 'Burada size ait başka makine yok.',
   'Move to {machine}': '{machine} makinesine taşı',
   ' (offline, queues)': ' (çevrimdışı, sıraya alınır)',
+  Project: 'Proje',
+  Post: 'Gönder',
+  'Posting…': 'Gönderiliyor…',
+  'Nothing said yet. What is this project trying to find out?':
+    'Henüz bir şey yazılmadı. Bu proje neyi öğrenmeye çalışıyor?',
+  'Discuss the idea, the plan, what to build first…':
+    'Fikri, planı, önce neyin inşa edileceğini tartışın…',
 };

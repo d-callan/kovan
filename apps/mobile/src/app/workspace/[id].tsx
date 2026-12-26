@@ -1,7 +1,7 @@
-import type { Session } from '@kovan/shared';
-import { Stack, useLocalSearchParams } from 'expo-router';
+import type { Project, Session } from '@kovan/shared';
+import { Link, Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { FlatList, RefreshControl, StyleSheet, View } from 'react-native';
+import { FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 import { Alerts } from '../../components/Alerts';
 import { NewSession } from '../../components/NewSession';
 import { SessionCard } from '../../components/SessionCard';
@@ -24,6 +24,7 @@ export default function WorkspaceBoard() {
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [projects, setProjects] = useState<Project[]>([]);
   // The sessions come first: past two waiting things, the rest fold away.
   const [allAlerts, setAllAlerts] = useState(false);
   const workspace = board.workspaces.find((w) => w.id === id);
@@ -50,6 +51,12 @@ export default function WorkspaceBoard() {
   useEffect(() => {
     if (tab === 'history') void loadHistory();
   }, [tab, loadHistory]);
+
+  useEffect(() => {
+    api<{ projects: Project[] }>('GET', `/api/workspaces/${id}/projects`)
+      .then((r) => setProjects(r.projects))
+      .catch(() => undefined);
+  }, [api, id]);
 
   const shown = tab === 'live' ? live : (history ?? []);
 
@@ -111,6 +118,19 @@ export default function WorkspaceBoard() {
                 />
               </>
             )}
+            {tab === 'live' &&
+              projects.map((project) => (
+                <Link key={project.id} href={`/project/${project.id}`} asChild>
+                  <Pressable style={s.projectRow}>
+                    <T style={s.projectName}>{project.name}</T>
+                    {project.summary ? (
+                      <T muted numberOfLines={2} style={s.projectSummary}>
+                        {project.summary}
+                      </T>
+                    ) : null}
+                  </Pressable>
+                </Link>
+              ))}
             {tab === 'history' && historyError && (
               <T style={{ color: colors.danger }}>{historyError}</T>
             )}
@@ -147,4 +167,12 @@ const s = StyleSheet.create({
   empty: { alignItems: 'center', gap: 10, paddingVertical: 60, paddingHorizontal: 24 },
   emptyTitle: { fontSize: 16 },
   emptyText: { textAlign: 'center', lineHeight: 21 },
+  projectRow: {
+    backgroundColor: colors.bg3,
+    borderRadius: 10,
+    padding: 12,
+    gap: 3,
+  },
+  projectName: { fontSize: 15, fontWeight: '600' },
+  projectSummary: { fontSize: 13 },
 });

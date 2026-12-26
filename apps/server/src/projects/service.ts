@@ -5,12 +5,12 @@ import {
   type OrgRole,
   type Project,
   type ProjectAccess,
+  type ProjectMessage,
   type ProjectParticipant,
   type UpdateProjectSchema,
 } from '@kovan/shared';
 import { and, eq, isNull, ne, sql } from 'drizzle-orm';
 import type { z } from 'zod';
-import type { ProjectMessage } from '@kovan/shared';
 import { randomToken, sha256 } from '../crypto.js';
 import type { Db } from '../db/client.js';
 import {
