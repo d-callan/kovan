@@ -1,3 +1,5 @@
+# OBSOLETE: Kovan-managed swarm orchestration was removed. Do not run or use this flow as
+# current product documentation until it is rewritten around direct agent/machine-run work.
 # What an App Store reviewer does with the review account (apps/mobile/store/app-store.md),
 # taking the store's screenshots on the way. The browser part of signing in (the review
 # account's password page) is finished from outside. The account's desktop is off: the swarm

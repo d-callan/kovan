@@ -1,5 +1,7 @@
 # Kovan: Özellikler
 
+> **Güncellik uyarısı:** Bu belge büyük ölçüde eski ürün mimarisini anlatır ve artık güncel source of truth değildir. Özellikle swarm, faturalama/Stripe, organizasyon yetkileri, makine çalıştırma ve harici ajan bölümleri güncel implementasyonla çelişebilir. Güncel mimari ve ilerleme için `docs/AGENT-UX-IMPROVEMENT-PLAN.md`; kesin davranış için kod ve testler esas alınmalıdır. Belge ya kapsamlı biçimde yeniden yazılmalı ya da tarihsel arşiv olarak taşınmalıdır.
+
 Kovan, yazılım ekiplerinin ve AI kodlama ajanlarının aynı canlı oturumda birlikte çalıştığı, çok oyunculu bir masaüstü IDE'dir. Her kişi kendi makinesinde, kendi ajanıyla (Kovan'ın kendi ajanı, Claude Code ya da Codex) çalışır; ekip aynı session'da her şeyi canlı görür, birbirinin işini devralabilir, plan ve hafızayı paylaşır.
 
 - **Masaüstü uygulaması:** Electron + React + Monaco (macOS; Windows ve Linux paketleri hazırlandı ama henüz üretilmedi)

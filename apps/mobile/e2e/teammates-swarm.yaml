@@ -1,3 +1,5 @@
+# OBSOLETE: Kovan-managed swarm orchestration was removed. Do not run or use this flow as
+# current product documentation until it is rewritten around direct agent/machine-run work.
 # AI teammates and a swarm, started from the phone, against a local server where alice's
 # desktop is online with fixture-repo set up and the workspace has AI teammates (Bob among
 # them). Needs a live session called "Phone start check" (start-work.yaml leaves one).

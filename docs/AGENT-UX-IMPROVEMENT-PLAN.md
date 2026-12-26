@@ -5,7 +5,7 @@
 The plan has two deliberately separate tracks:
 
 1. **Immediate correctness track:** remove payment UX from normal use, stop pretending unconfigured agents are ready, make agent setup explicit, and fix the mismatch between “add AI teammate” and actually delegated execution. Most of this product-facing slice is now implemented; server billing internals and real-harness smoke verification remain.
-2. **Architecture track:** refactor directly toward an authenticated organization/lab product with multi-repo workspaces, durable collaborative projects, and task-centric work. Sessions/runs become internal execution substrate rather than primary user-facing objects. Swarm orchestration has been removed and personal-machine ownership foundations exist, but organization/project access control, connector execution, and the project/task refactor remain ahead.
+2. **Architecture track:** refactor directly toward an authenticated organization/lab product with multi-repo workspaces, durable collaborative projects, and task-centric work. Sessions/runs become internal execution substrate rather than primary user-facing objects. Swarm orchestration has been removed. Core organization/project authorization and first-class machine-run connector execution slices also exist; the remaining architecture work is hardening those slices, completing repository/credential authorization, and performing the project/task refactor.
 
 Important product decisions now fixed:
 
@@ -162,60 +162,18 @@ Kovan cannot revoke access someone already has through GitHub/GitLab or a local 
 
 Credentials should be scoped per repository or narrowly defined credential reference. Do not use one broad token merely because a repository is attached to multiple workspaces.
 
-## Current implementation facts that caused confusion
+## Original implementation findings — now mostly resolved
 
-These are not just visual issues; they are reflected in the implementation.
+This section condenses the pre-refactor audit that motivated the current plan. It is retained as context, not as a description of the present product.
 
-### Billing and payment assumptions
+- **Sessions were ambiguous.** A session was simultaneously a live collaborative room, an executable task container, and sometimes a project/workspace identity. **Current status:** still substantially true. Machine runs are now first-class execution records, and sessions can link to projects, but durable project/task decomposition remains future work.
+- **Legacy readiness semantics blurred billing, configuration, and failover.** Agent order and billing state influenced whether work appeared usable. **Current status:** fresh desktop installs require explicit agent setup; normal desktop billing UX and billing-based failover pressure were removed. Server-side billing and managed-usage internals remain legacy cleanup.
+- **Workspace identity was overloaded.** A “workspace” represented both a remote repository and a collaborative organization boundary. **Current status:** organizations and projects now exist, and project-linked sessions use project-aware authorization. Legacy workspace rows and repository binding still remain underneath and need the planned repository/task refactor.
+- **Swarm control planes conflicted with the target architecture.** Kovan had overlapping orchestration, AI-teammate, background-runner, and swarm concepts. **Current status:** Kovan-managed swarm orchestration and persistence were removed while direct AI teammates, subagents, learnings, and lane delegation were preserved. Historical references remain only in migrations, snapshots, store screenshots/scripts, and old documentation.
+- **External harnesses were not uniformly first-class.** The older detached runner centered on built-in Kovan execution and external harness support was uneven. **Current status:** desktop lane execution, delegated AI-teammate execution, and machine-assigned execution can use configured harness bindings. Approval behavior and real credentialed end-to-end operation still need verification per harness.
+- **Machines had no safe ownership boundary.** Machine execution risked becoming ambient workspace capability. **Current status:** machines are owner-scoped personal execution resources, with first-class machine-run assignments and owner-controlled retry/cancel. Shared machines are reserved in schema but not implemented.
 
-- Settings includes `Billing & usage`, team billing, monthly caps, Stripe/card flows, invoices, and “provider cost × 1.05” language in `apps/desktop/src/renderer/src/components/SettingsView.tsx`.
-- Server payment code exists under `apps/server/src/billing/`, with billing migrations and tests.
-- `modelBilling` is part of desktop settings and influences readiness/failover behavior.
-- The Models page and provider settings mix useful catalog/cost information with payment concepts.
-
-### Agents and models are conflated
-
-- `Agents` contains harness detection, account setup, execution ordering, skills/tools/plugins, and background work.
-- `Model keys & spend` contains OpenRouter/custom provider keys, built-in agent defaults, billing selection, and spend.
-- `Models` is primarily a model catalog and benchmark/pricing browser, but its relationship to configured agent harnesses is unclear.
-- The built-in Kovan agent is the harness that directly uses the OpenRouter-style catalog; external harnesses such as Devin have their own account/model catalogs.
-
-### The default order is misleading
-
-`apps/desktop/src/shared/settings.ts` currently defaults `agentOrder` to Claude Code, Codex, and Kovan/JevRouter even if none are configured. The UI then has to explain why steps are skipped. This is backwards: setup should start empty and require an explicit valid choice.
-
-### Session joining uses indirect global state
-
-`joinSession` in `apps/desktop/src/renderer/src/services/sessions.ts` uses `settings.agentHarness` rather than asking the user which configured agent should join the session. External harnesses are joined with model `"default"`, and `session:lane` in `apps/desktop/src/main/ipc.ts` similarly derives harness/model from global settings. This makes the result depend on whatever the composer last happened to select.
-
-### AI teammates are not clearly bound to execution backends
-
-- The People page can create role-based AI teammates before any valid agent configuration exists.
-- The teammate model field is a freeform input with a datalist, not a validated select.
-- Catalog roles create teammates using the user’s current built-in-agent model, not an explicit harness/account/model choice.
-- Server-side `addToSession` chooses only `claude-code` or `kovan` based on machine metadata; it does not represent Devin/Antigravity/Codex as first-class execution options.
-- The visible “Add an AI teammate…” control inserts a participant but does not itself start a lane or turn. Current execution starts only through paths such as mentions/swarm launch/host pickup, so adding can appear successful while nothing runs and no startup error exists to surface.
-- Creating an AI teammate currently creates a user of kind `agent` with editor membership in the entire workspace, which is incompatible with least-privilege project access.
-
-### Session lifecycle is unclear
-
-- Active sessions can be ended from inside the session room.
-- Delete is only visible inside the session room and only once the session is no longer active.
-- Session cards in Mission Control do not expose lifecycle actions.
-- “Leave”, “End session”, and “Delete session” are adjacent but not explained in terms of who/what is affected.
-
-### Current organization/workspace authorization does not match the lab model
-
-- Organization is mostly an administrative tenant.
-- Real access control is workspace membership.
-- People invited to a workspace are currently made ordinary organization members, which conflicts with the desired collaborator/guest distinction.
-- Workspace viewers can read broad workspace artifacts such as sessions/transcripts/memories.
-- AI teammates are created as workspace editors rather than project-scoped participants.
-- Existing machine records are workspace/organization-scoped rather than clearly personal versus shared execution resources, so the hosted-server-to-personal-laptop flow needs explicit ownership and dispatch authorization.
-
-### Current swarm support should not be preserved as a product commitment
-
-The current session machinery includes swarm/subagent concepts, but the detached runner is centered on Kovan’s built-in agent/model stack. External harnesses are not first-class swarm executors. Since Kovan-managed swarms are being dropped for now, the plan should not spend effort making that runner harness-neutral. Harness-internal subagents can still exist inside a run, but Kovan does not need to present or orchestrate them as a product feature initially.
+Do not use the detailed pre-refactor claims removed from this section as implementation guidance. When they conflict with the codebase or the phase status below, the codebase and phase status win.
 
 ## Hosted deployment topology
 
@@ -817,37 +775,54 @@ The following slices have landed and should be treated as constraints on subsequ
 - **Initial organization/project access:** organization membership classes, project participation/invitations, recipient-bound collaborator access, desktop organization/project management surfaces, and project-linked sessions are implemented. Project-linked session authorization is now centralized across lifecycle operations, transcripts/diffs/changes/replay/activity, lanes/steering/approvals, plans, subagents, locks/handoffs/outcomes, comments, machine retry/cancel/checkout, direct realtime subscriptions, push recipient selection, and user-visible event-stream filtering. Legacy workspace membership alone no longer opens those project-linked surfaces. Workspace-wide realtime fanout is conservatively suppressed for project-linked session events until per-recipient project-aware fanout is implemented; project-linked memory entries are filtered and session-scoped, while the broader project memory/spec/chat model remains future work.
 - **First-class machine assignments:** the desktop connector registers, heartbeats, advertises capabilities, materializes assigned checkouts, executes requested harness/model instructions, reports start/failure, tracks completion from lane outcomes, maintains active-run leases, distinguishes stalled harnesses, and supports owner-initiated retry. Server session columns no longer carry this lifecycle state.
 
-Latest machine-assignment validation: server and desktop typechecks passed; server suite passed (205 tests); desktop suite passed (197 tests); shared tests passed (39); machine/org integration tests passed after instruction-free assignments were preserved.
+Validation snapshots: the machine-assignment slice passed server/desktop typechecks, server suite (205 tests), desktop suite (197 tests), shared tests (39), and machine/org integration tests. After the project-session authorization slice, the full server suite passed 39 files / 209 tests.
 
 ### Phase 5 — implement organization/project access first
 
-This is now the critical path and is required before a hosted lab pilot. It should be implemented before broad project/task UX polish because authorization boundaries determine the schema and event visibility.
+This remains required before a hosted lab pilot. The core access model has now landed; the remaining work is hardening, missing artifact coverage, and operational clarity rather than starting from zero.
 
-- Require sign-in enforcement appropriate to the deployment.
-- Disable open membership creation: authentication alone must not make someone a lab member.
-- Add first-owner/admin bootstrap and invitation/approval flows for full members.
-- Introduce organization membership classes: owner/admin, full member, guest/collaborator.
-- Introduce the minimal first-class project entity needed for membership/invitation authorization, even before the full task refactor.
-- Implement expiring, revocable, recipient-bound project invitations for collaborators without making them full organization members; record inviter and acceptance.
-- Give full organization members implicit project visibility.
-- Restrict collaborators to explicitly invited projects.
-- Restrict organization directory visibility for collaborators.
-- Centralize authorization checks for projects, tasks/sessions, conversations, specs, comments, events, usage, machines, credentials, repositories, and realtime streams rather than scattering ad hoc exceptions through routes.
-- Define workspace/repository administration permissions separately from project visibility.
-- Enforce machine dispatch authorization independently from project visibility; viewing a project must not imply permission to execute on someone else’s machine.
-- Treat machine/dispatch API keys as powerful owner-scoped execution credentials: expose their scope and risk in UI and consider narrower connector-only credentials before broad hosted use.
-- Add negative authorization tests for every protected artifact type, including websocket/realtime subscriptions and cross-organization repository metadata.
+Implemented baseline:
+
+- Closed hosted bootstrap exists: the first person becomes owner of the bootstrap organization; later authenticated people are not automatically lab members.
+- Organization membership classes exist: owner/admin, full member, and project-only collaborator.
+- Full-member organization invitations and revocable, expiring, recipient-bound project invitations exist.
+- Project collaborators receive explicit project participation without full organization membership.
+- Full organization members receive implicit project access.
+- Collaborators are excluded from the organization directory and legacy workspace-management surfaces.
+- Sessions can link to projects, and project-linked session artifacts use centralized project-aware authorization across the major current surfaces listed in the completed foundation above.
+- Removing project participation or full organization membership closes affected realtime subscriptions, removes affected active lane participation when access is lost, and expires pending approvals.
+- Machine dispatch is authorized independently through machine ownership; project visibility does not grant use of someone else’s machine.
+
+Remaining access-control work:
+
+- Implement per-recipient project-aware workspace/organization realtime fanout and reconnect-journal filtering instead of the current conservative suppression of project-linked events.
+- Extend project-aware authorization as project conversations, specs/documents, proposals, usage records, credentials, repository metadata, issues, pull requests, and task artifacts are introduced.
+- Audit remaining workspace integration/event-stream authorization as project-scoped artifacts begin appearing outside sessions.
+- Add explicit product warnings for machine/dispatch API keys: they are owner-scoped remote-execution credentials even when represented as ordinary integration keys.
+- Add or maintain negative tests for every new protected artifact type, including websocket subscriptions, reconnect journals, cross-organization repository metadata, service keys, and collaborator/full-member/outsider matrices.
+- Decide how workspace/repository administration permissions differ from project visibility before the repository model refactor.
 
 ### Phase 6 — implement the connector/run-assignment loop
 
-The first executable connector loop and first-class `machine_runs` records are now implemented for the current single-repo/session model. Continue hardening them and shape payloads so they can become task/multi-repo assignments later.
+The first executable connector loop and first-class `machine_runs` records are implemented for the current single-repo/session model. The remaining work is recovery, scheduling, capability quality, and preparation for task/multi-repo assignments.
 
-- Build the desktop and/or lightweight connector loop: outbound authenticated registration, heartbeat, capability advertisement, assignment polling/subscription, execution, cancellation, and reconnect recovery.
-- Finish reconnect/crash recovery semantics for abandoned claims, duplicate connectors, machine sleep, and reassignment.
-- Queue or clearly fail assignments when the machine/connector is offline; never pretend a server can run a laptop-local CLI directly.
-- Resolve accounts/keys locally on the host and do not upload raw harness/provider credentials.
-- Materialize checkout/worktree/context locally and stream status/events/diffs/errors back so the browser UI can follow laptop execution.
-- Add lease-expiry sweeps and automatic safe cleanup for stale claims; keep destructive/repeated execution behind explicit human approval.
+Implemented baseline:
+
+- Desktop connectors register, heartbeat, advertise connector version, repositories/checkouts, configured harnesses, and slot capacity.
+- Server-side machine runs carry instructions, harness/model, attempt count, claim state, connector process id, active lease heartbeat, cancellation state, end reason, and errors.
+- Queued work is atomically claimed by the owning connector; start/failure/cancellation are reported back.
+- Instruction-free machine assignments can materialize checkouts without pretending a harness started.
+- Lane completion updates machine-run state; owner retry and cancellation are explicit.
+- Desktop session detail surfaces queued/claimed/running/stalled/finished/failed/cancelled states.
+
+Remaining connector work:
+
+- Finish abandoned-claim recovery: lease sweeps should distinguish stale claims from active work, expose recoverable state, and support explicit reassignment rather than same-machine retry only.
+- Decide offline assignment policy: queue work for a sleeping/offline machine or refuse it with a visible error; do not silently pretend execution started.
+- Add richer capability-aware machine selection and UX: pick harness/model/account-capable machines based on advertised capabilities rather than relying on first-fit/session defaults.
+- Make cancellation/reconnect races precise: duplicate connectors, process crashes after claim, machine sleep, checkout conflicts, and lane process identity need integration tests.
+- Preserve the rule that account/provider credentials resolve locally on the host and never upload raw harness credentials.
+- Materialize multi-repository checkout/context maps when the repository model lands.
 - Distinguish local-only git credentials from explicitly provisioned relay/shared git credentials.
 - Do not implement shared lab machines yet beyond preserving schema room; add explicit operator grants as a separate follow-up.
 
@@ -937,6 +912,55 @@ Every architecture phase should include:
 5. **Gate E — broader availability:** multi-repo UX, collaborator workflows, machine administration, audit/history, and operational migration discipline are reliable enough for real ongoing use.
 
 If a gate is not met, the corresponding UI/deployment claim must not ship.
+
+## Accuracy, completeness, and code-health review — current branch
+
+This review reflects the branch after the project-session authorization and machine-run refactor slices. It is a status/risk assessment, not a claim that the hosted pilot is ready.
+
+### What is accurate and substantially complete
+
+1. **Explicit execution configuration is real.** Fresh installs do not silently assume Claude/Codex/Kovan; execution choices are host-scoped harness/model/account bindings. This is a correctness improvement, not just a settings-label change.
+2. **The conflicting swarm control plane is gone from runtime code.** Runtime orchestration, persistence, APIs, launch UI, push/activity contracts, and shared read models were removed. Remaining swarm references are historical migrations/snapshots, legacy screenshot filenames, explicitly marked obsolete demo flows, or historical documentation, not active server orchestration.
+3. **Direct AI teammates survived the removal intentionally.** Personas, mentions, direct lane delegation, spend reporting, subagents, and learnings are separate product mechanisms and should not be deleted as “leftover swarm code.”
+4. **Organization/project authorization now has a real foundation.** Closed bootstrap, membership classes, recipient-bound invitations, collaborator restriction, project-linked sessions, centralized project-aware checks, revocation effects, and broad negative tests exist.
+5. **Machine execution has a real first-pass lifecycle.** Machines are owner-scoped; machine runs are first-class records; connectors register/heartbeat/claim/start/report/lease; owners can retry or cancel. This is much healthier than implicit session columns or workspace-wide machine access.
+6. **The validation base is meaningful.** The server suite covers positive collaborator access and negative legacy-member/outsider access across major project-linked session surfaces. Desktop connector tests cover assignment preparation, execution choice, retry behavior, and cancellation reporting.
+
+### Important accuracy caveats
+
+1. **Project isolation is not the final project model.** It covers current session-linked artifacts well, but projects do not yet own durable tasks, specs, conversations, usage, repository metadata, credentials, issues, pull requests, or broad workspace artifacts. Every future artifact must enter the centralized authorization model deliberately.
+2. **Workspace-wide realtime delivery is intentionally incomplete.** Project-linked events are suppressed rather than fanned out per authorized recipient. This is safe but not the desired final behavior.
+3. **Machine completion is execution completion, not verified task success.** `turn_end` can mark a machine run ended; it does not prove tests passed, intent was satisfied, or the correct repository scope was respected.
+4. **The machine model is still session-centric.** `machine_runs` are one-per-session execution assignments with attempts folded into the same row. They are a useful bridge, but durable task/multi-repo execution will require reshaping payloads and perhaps separating assignment attempts/history more explicitly.
+5. **Recovery is explicit but narrow.** Owners can retry on the same machine and cancel work. There is no reassignment flow, abandoned-claim sweep, offline queueing policy, or rich capability-aware scheduling yet.
+6. **Shared/team machine execution is absent.** Personal machines are deliberately owner-only. Product copy or demo flows that imply a teammate’s machine can run another person’s work are inaccurate until shared-machine grants exist.
+7. **External harness breadth is unproven operationally.** Fake ACP tests and integration architecture are valuable, but they are not evidence of a successful credentialed Devin/Claude/Codex/Antigravity run. Approval mediation, model selection, spend reporting, stop behavior, and error visibility remain harness-specific verification items.
+8. **Billing removal is incomplete internally.** Normal desktop billing UX is gone, but server payment/managed-usage schema, services, routes, tests, and some dead translation/copy remain. This is acceptable only as staged legacy cleanup.
+
+### Code-health findings
+
+- **High-priority security/product risk:** machine/dispatch API keys are owner-scoped remote-execution credentials. The implementation correctly ties them to their creator, but the product does not yet make that power obvious. Add scope warnings before broad hosted use, and consider narrower connector-only credentials.
+- **High-priority correctness risk:** repository and credential authorization are still workspace-era concepts. Git relay/repository metadata need repository-scoped authorization and cross-organization negative tests during the repository refactor.
+- **Medium-priority consistency risk:** organization/project access now coexists with legacy workspace membership. This is a deliberate bridge, but every new route should use centralized project-aware authorization rather than copying legacy workspace checks.
+- **Medium-priority connector risk:** process identity and lane completion are correlated rather than strongly verified. A connector-local process id helps, but crash-after-claim, duplicate connector, machine sleep, and checkout-conflict behavior still need integration tests.
+- **Medium-priority deletion debt:** stale billing translation entries remain, and mobile screenshot/demo assets still need retaking or rewriting for direct-agent/machine-run flows. Obsolete swarm demo scripts are now explicitly marked, but they should eventually be replaced or removed rather than kept as dead test assets.
+- **Low-priority structural debt:** harness descriptor knowledge is still scattered across desktop, shared, server, and mobile display code. The harness integration plan correctly identifies this; central descriptors would reduce future integration errors.
+- **Documentation health:** `docs/FEATURES.md` and `docs/HARNESS-INTEGRATION-PLAN.md` are historical/stale in important ways and are now labelled accordingly. Treat this plan plus the code/tests as the current source of truth.
+
+### Completeness assessment against the hosted-lab goal
+
+The branch is **not yet ready** for a real hosted lab pilot. The largest blockers, in order, are:
+
+1. per-recipient project-aware realtime fanout/journals or an accepted conservative-feed limitation;
+2. explicit machine/API-key execution-scope warnings and connector credential design;
+3. machine recovery/reassignment/offline policy;
+4. repository-scoped credential and metadata authorization;
+5. real credentialed external-harness smoke verification;
+6. project/task/spec/conversation model implementation;
+7. billing internals cleanup or explicit isolation;
+8. preservation-oriented migration discipline before real data exists.
+
+The progress so far is coherent: the highest-risk architectural conflicts were removed before adding polish. The main danger now would be overstating completeness—especially around harness support, machine recovery, and project isolation.
 
 ## Acceptance criteria
 
@@ -1049,14 +1073,15 @@ Finish the broader authorization boundary before expanding UI:
 4. Keep machine dispatch authorization independent from project visibility.
 5. Make machine/dispatch API-key execution scope and risk explicit in product UI.
 
-### Slice 2 — first-class connector assignments
+### Slice 2 — harden first-class connector assignments
 
-The desktop connector loop exists, but it is still session-centric. Make execution assignments first-class:
+First-class `machine_runs` records, atomic claiming, connector execution, lease heartbeats, cancellation, owner retry, and truthful harness/model resolution now exist. Harden the loop before building more UI around it:
 
-1. Replace active-session-id handoff and session machine-lifecycle columns with first-class assignment/run records.
-2. Add assignment claim, execute, cancel, reconnect, stale-lease, and reporting semantics.
-3. Advertise truthful host-scoped harness/model capabilities without uploading account secrets.
-4. Prove the loop with one built-in and one external harness.
+1. Finish reconnect/crash recovery for abandoned claims, duplicate connectors, machine sleep, and checkout conflicts.
+2. Decide and implement offline queueing versus visible refusal.
+3. Add explicit reassignment rather than same-machine retry only.
+4. Expand host capability advertisement and use it for capability-aware machine choice without uploading account secrets.
+5. Prove the loop with one built-in and one external harness.
 
 ### Slice 3 — real harness verification and billing cleanup
 

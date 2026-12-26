@@ -1,5 +1,7 @@
 # Implementation plan: Antigravity + Devin harness integration
 
+> **Historical status note:** this document was written before the current ACP harness implementation and before Kovan-managed swarm/agentd removal. Its spike findings, event-normalization guidance, fake-harness testing patterns, and catalog of scattered harness touch points remain useful, but many file paths, phase assumptions, swarm references, and completion claims are stale. Do not treat it as the current implementation status. For current status and remaining verification work, use `docs/AGENT-UX-IMPROVEMENT-PLAN.md` plus the code/tests.
+
 Audience: an implementing agent with **no prior context** on this codebase. Read this top to bottom before writing code.
 
 Goal: make Google's Antigravity CLI (`agy`) and Cognition's Devin CLI (`devin`) first-class agent lanes in Kovan, on par with the existing Claude Code and Codex lanes: a person picks them in the agent menu, they run locally in the lane's checkout, teammates watch the turn live and can send messages the agent picks up at the start of its next turn (**no true mid-turn steering exists in either harness — spike-verified, see §2 R5**), approve or deny its actions from desktop or phone (**both harnesses mediate shell/network actions — verified live in the curl probe; the residual gap is file writes, see §10 Q1/Q3**), and the lane can hand off / be taken over like any other.
