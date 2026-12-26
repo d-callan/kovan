@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { orgMembers, projectInvites } from './db/schema.js';
-import { auth, oauthLogin, startHarness, type Harness } from './test/harness.js';
+import { auth, connect, oauthLogin, startHarness, type Harness } from './test/harness.js';
 
 let h: Harness;
 let alice: { token: string; id: string; orgId: string };
@@ -206,6 +206,35 @@ describe('project collaborator invitations', () => {
       (await api(outsider.token, 'GET', `/api/sessions/${created.body.session.id}`)).status,
     ).toBe(404);
 
+    // Legacy workspace access alone does not open a project-linked session any more.
+    const legacyUser = await login('legacy-editor', '6', 'legacy-editor@example.com');
+    await api(alice.token, 'POST', `/api/workspaces/${workspaceId}/invites`, {
+      githubLogin: 'legacy-editor',
+      role: 'editor',
+    });
+    for (const [method, url] of [
+      ['GET', `/api/sessions/${created.body.session.id}`],
+      ['GET', `/api/sessions/${created.body.session.id}/transcript`],
+      ['GET', `/api/sessions/${created.body.session.id}/diff`],
+      ['POST', `/api/sessions/${created.body.session.id}/end`],
+    ] as const)
+      expect((await api(legacyUser.token, method, url, {})).status, `${method} ${url}`).toBe(404);
+
+    expect(
+      (
+        await api(collaborator.token, 'POST', `/api/sessions/${created.body.session.id}/join`, {
+          mode: 'join',
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (await api(collaborator.token, 'GET', `/api/sessions/${created.body.session.id}/transcript`))
+        .status,
+    ).toBe(200);
+    expect(
+      (await api(collaborator.token, 'GET', `/api/sessions/${created.body.session.id}/diff`))
+        .status,
+    ).toBe(200);
     const legacy = await api(alice.token, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
       title: 'Legacy workspace session',
       branch: 'kovan/legacy-workspace-session',
@@ -219,6 +248,163 @@ describe('project collaborator invitations', () => {
     expect(afterLegacy.body.sessions.map((s: { id: string }) => s.id)).toEqual([
       created.body.session.id,
     ]);
+
+    expect(
+      (await api(collaborator.token, 'POST', `/api/sessions/${created.body.session.id}/end`, {}))
+        .status,
+    ).toBe(200);
+  });
+
+  it('centralizes project authorization across session collaboration surfaces', async () => {
+    const legacyUser = await login('project-surface-legacy', '7', 'surface-legacy@example.com');
+    await api(alice.token, 'POST', `/api/workspaces/${workspaceId}/invites`, {
+      githubLogin: 'project-surface-legacy',
+      role: 'editor',
+    });
+    const created = await api(
+      collaborator.token,
+      'POST',
+      `/api/workspaces/${workspaceId}/sessions`,
+      {
+        projectId,
+        title: 'Project collaboration surface',
+        branch: 'kovan/project-collaboration-surface',
+      },
+    );
+    expect(created.status).toBe(200);
+    const sessionId = created.body.session.id as string;
+
+    // Legacy workspace membership alone opens none of the project-linked session surfaces.
+    for (const [method, url, payload] of [
+      ['GET', `/api/sessions/${sessionId}/plan`, {}],
+      ['POST', `/api/sessions/${sessionId}/plan/steps`, { steps: [{ title: 'Forbidden' }] }],
+      ['GET', `/api/workspaces/${workspaceId}/comments?sessionId=${sessionId}`, {}],
+      [
+        'POST',
+        `/api/workspaces/${workspaceId}/comments`,
+        { sessionId, anchor: { kind: 'session' }, body: 'Forbidden' },
+      ],
+      ['POST', `/api/sessions/${sessionId}/locks`, { path: 'src/secret.ts' }],
+      ['GET', `/api/sessions/${sessionId}/activity`, {}],
+      ['GET', `/api/sessions/${sessionId}/changes`, {}],
+      ['GET', `/api/sessions/${sessionId}/replay`, {}],
+      ['POST', `/api/sessions/${sessionId}/machine-retry`, {}],
+      ['POST', `/api/sessions/${sessionId}/machine-cancel`, {}],
+      [
+        'POST',
+        `/api/sessions/${sessionId}/steer`,
+        { laneUserId: collaborator.id, text: 'Forbidden' },
+      ],
+    ] as const)
+      expect((await api(legacyUser.token, method, url, payload)).status, `${method} ${url}`).toBe(
+        404,
+      );
+    expect((await api(outsider.token, 'GET', `/api/sessions/${sessionId}/plan`)).status).toBe(404);
+
+    // Explicit project participants can use the collaboration surfaces inside their project.
+    const added = await api(collaborator.token, 'POST', `/api/sessions/${sessionId}/plan/steps`, {
+      steps: [{ title: 'Project-scoped step', ownerId: collaborator.id }],
+    });
+    expect(added.status).toBe(200);
+    expect(added.body.plan.steps[0]).toMatchObject({
+      title: 'Project-scoped step',
+      ownerId: collaborator.id,
+    });
+    const stepId = added.body.plan.steps[0].id as string;
+    expect(
+      (await api(collaborator.token, 'PATCH', `/api/plan-steps/${stepId}`, { status: 'doing' }))
+        .status,
+    ).toBe(200);
+    expect(
+      (
+        await api(collaborator.token, 'POST', `/api/workspaces/${workspaceId}/comments`, {
+          sessionId,
+          anchor: { kind: 'session' },
+          body: 'Project-scoped comment',
+        })
+      ).status,
+    ).toBe(200);
+    const comments = await api(
+      collaborator.token,
+      'GET',
+      `/api/workspaces/${workspaceId}/comments?sessionId=${sessionId}`,
+    );
+    expect(comments.status).toBe(200);
+    expect(comments.body.comments.map((c: { body: string }) => c.body)).toContain(
+      'Project-scoped comment',
+    );
+    expect(
+      (
+        await api(collaborator.token, 'POST', `/api/sessions/${sessionId}/locks`, {
+          path: 'src/project.ts',
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (await api(collaborator.token, 'GET', `/api/workspaces/${workspaceId}/locks`)).status,
+    ).toBe(200);
+    expect(
+      (await api(collaborator.token, 'GET', `/api/workspaces/${workspaceId}/flow`)).status,
+    ).toBe(200);
+
+    // Full organization membership remains implicit project access.
+    for (const url of [
+      `/api/sessions/${sessionId}/plan`,
+      `/api/sessions/${sessionId}/transcript`,
+      `/api/sessions/${sessionId}/replay`,
+    ])
+      expect((await api(fullMember.token, 'GET', url)).status, url).toBe(200);
+  });
+
+  it('keeps project session realtime events out of workspace-wide subscriptions', async () => {
+    const legacyUser = await login('project-realtime-legacy', '8', 'realtime-legacy@example.com');
+    await api(alice.token, 'POST', `/api/workspaces/${workspaceId}/invites`, {
+      githubLogin: 'project-realtime-legacy',
+      role: 'editor',
+    });
+    const created = await api(
+      collaborator.token,
+      'POST',
+      `/api/workspaces/${workspaceId}/sessions`,
+      {
+        projectId,
+        title: 'Project realtime isolation',
+        branch: 'kovan/project-realtime-isolation',
+      },
+    );
+    expect(created.status).toBe(200);
+    const sessionId = created.body.session.id as string;
+
+    const workspaceWatcher = await connect(h, legacyUser.token);
+    await workspaceWatcher.waitFor((m) => m.type === 'welcome');
+    workspaceWatcher.send({ type: 'subscribe', workspaceId });
+    await workspaceWatcher.waitFor((m) => m.type === 'subscribed');
+
+    const sessionWatcher = await connect(h, collaborator.token);
+    await sessionWatcher.waitFor((m) => m.type === 'welcome');
+    sessionWatcher.send({ type: 'session.subscribe', sessionId });
+    await sessionWatcher.waitFor((m) => m.type === 'session.snapshot');
+
+    workspaceWatcher.messages.length = 0;
+    const added = await api(collaborator.token, 'POST', `/api/sessions/${sessionId}/plan/steps`, {
+      steps: [{ title: 'Realtime isolation step' }],
+    });
+    expect(added.status).toBe(200);
+    await sessionWatcher.waitFor(
+      (m) =>
+        m.type === 'plan' &&
+        (m['plan'] as { sessionId?: string } | undefined)?.sessionId === sessionId,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(
+      workspaceWatcher.messages.filter(
+        (m) =>
+          ['session', 'plan', 'activity', 'comment', 'approval', 'outcome'].includes(m.type) &&
+          JSON.stringify(m).includes(sessionId),
+      ),
+    ).toEqual([]);
+    workspaceWatcher.close();
+    sessionWatcher.close();
   });
 
   it('does not let a different verified account accept an email invitation', async () => {

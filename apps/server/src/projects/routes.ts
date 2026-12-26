@@ -6,10 +6,12 @@ import {
 } from '@kovan/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { eq } from 'drizzle-orm';
 import { requireUser } from '../auth/guard.js';
 import type { AppContext } from '../context.js';
 import { t } from '../i18n/index.js';
 import { actionMail } from '../mail.js';
+import { sessions as sessionRows } from '../db/schema.js';
 
 const ProjectParams = z.object({ id: z.string().uuid() });
 const WorkspaceParams = z.object({ id: z.string().uuid() });
@@ -81,6 +83,14 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext): vo
       .parse(req.params);
     const before = await ctx.projects.require(id, user.id);
     await ctx.projects.removeParticipant(id, user.id, userId);
+    if (!(await ctx.sessions.projectAccess(id, userId))) {
+      await ctx.sessions.projectAccessRemoved(id, userId);
+      const linked = await ctx.db
+        .select({ id: sessionRows.id })
+        .from(sessionRows)
+        .where(eq(sessionRows.projectId, id));
+      for (const session of linked) ctx.hub.dropSession(userId, session.id);
+    }
     await audit.record({
       orgId: before.project.orgId,
       workspaceId: before.project.workspaceId,

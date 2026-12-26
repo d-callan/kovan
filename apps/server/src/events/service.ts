@@ -1,10 +1,23 @@
-import { redactText, type WorkspaceEvent, type WorkspaceEventType } from '@kovan/shared';
+import {
+  isFullOrgRole,
+  redactText,
+  type WorkspaceEvent,
+  type WorkspaceEventType,
+} from '@kovan/shared';
 import { and, desc, eq, gt, inArray, lt, lte, or, sql } from 'drizzle-orm';
 import { EventEmitter } from 'node:events';
 import type { Encryptor } from '../crypto.js';
 import { randomToken } from '../crypto.js';
 import type { Db } from '../db/client.js';
-import { sessions, webhookDeliveries, webhooks, workspaceEvents } from '../db/schema.js';
+import {
+  orgMembers,
+  projectParticipants,
+  projects,
+  sessions,
+  webhookDeliveries,
+  webhooks,
+  workspaceEvents,
+} from '../db/schema.js';
 import { conflict, notFound } from '../errors.js';
 import { inScope, isOrg, orgOfWorkspace, scopeWord, type Scope } from '../scope.js';
 import { deliver, type Outcome } from './deliver.js';
@@ -79,6 +92,7 @@ export class WorkspaceEvents implements EventSink {
       branch: row.branch,
       // The registered machine running it (agentd); null on people's desktops.
       machineId: row.machineId,
+      projectId: row.projectId,
       prUrl: row.prUrl,
       prState: row.prState,
       issue: row.issueNumber ? { number: row.issueNumber, url: row.issueUrl } : null,
@@ -95,14 +109,18 @@ export class WorkspaceEvents implements EventSink {
     // The workspace's own webhooks and its organization's.
     const orgId = await orgOfWorkspace(this.db, workspaceId);
     const hooks = await this.db
-      .select({ id: webhooks.id, events: webhooks.events })
+      .select({ id: webhooks.id, events: webhooks.events, createdBy: webhooks.createdBy })
       .from(webhooks)
       .where(
         orgId
           ? or(eq(webhooks.workspaceId, workspaceId), eq(webhooks.orgId, orgId))
           : eq(webhooks.workspaceId, workspaceId),
       );
-    const wanted = hooks.filter((h) => h.events.length === 0 || h.events.includes(type));
+    const projectId = typeof data['projectId'] === 'string' ? data['projectId'] : null;
+    const wanted = [];
+    for (const hook of hooks.filter((h) => h.events.length === 0 || h.events.includes(type)))
+      if (!projectId || (await this.creatorProjectAccess(hook.createdBy, projectId)))
+        wanted.push(hook);
     if (wanted.length) {
       const body = JSON.stringify(toEvent(event!));
       await this.db.insert(webhookDeliveries).values(
@@ -117,6 +135,34 @@ export class WorkspaceEvents implements EventSink {
       this.kick();
     }
     this.appended.emit(workspaceId);
+  }
+
+  /** A project-linked event goes only to webhooks whose creator currently has that project. */
+  private async creatorProjectAccess(
+    createdBy: string | null,
+    projectId: string,
+  ): Promise<boolean> {
+    if (!createdBy) return false;
+    const [project] = await this.db
+      .select({ orgId: projects.orgId })
+      .from(projects)
+      .where(eq(projects.id, projectId));
+    if (!project) return false;
+    const [membership] = await this.db
+      .select({ role: orgMembers.role })
+      .from(orgMembers)
+      .where(and(eq(orgMembers.orgId, project.orgId), eq(orgMembers.userId, createdBy)));
+    if (isFullOrgRole(membership?.role)) return true;
+    const [participant] = await this.db
+      .select({ userId: projectParticipants.userId })
+      .from(projectParticipants)
+      .where(
+        and(
+          eq(projectParticipants.projectId, projectId),
+          eq(projectParticipants.userId, createdBy),
+        ),
+      );
+    return Boolean(participant);
   }
 
   // ---------- the stream ----------

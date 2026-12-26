@@ -68,7 +68,7 @@ export function registerMachineRoutes(app: FastifyInstance, ctx: AppContext): vo
     const user = await requireUser(ctx, req);
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
     const row = await sessions.visible(id, user.id);
-    await authorize(db, row.workspaceId, user.id, 'session.start');
+    await sessions.authorizeSession(row, user.id, 'session.start');
     await machines.retry(id, user.id);
     return { session: await sessions.announce(id) };
   });
@@ -77,7 +77,7 @@ export function registerMachineRoutes(app: FastifyInstance, ctx: AppContext): vo
     const user = await requireUser(ctx, req);
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
     const row = await sessions.visible(id, user.id);
-    await authorize(db, row.workspaceId, user.id, 'session.join');
+    await sessions.authorizeSession(row, user.id, 'session.join');
     await machines.cancel(id, user.id);
     return { session: await sessions.announce(id) };
   });

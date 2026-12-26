@@ -27,7 +27,7 @@ import type {
   SessionChangesInputSchema,
   StartSessionSchema,
 } from '@kovan/shared';
-import { authorize, authorizeLane, getRole } from '../authz.js';
+import { authorize, getRole } from '../authz.js';
 import type { Encryptor } from '../crypto.js';
 import type { Db } from '../db/client.js';
 import {
@@ -66,7 +66,7 @@ const UNSTORED = new Set(['tool_progress', 'sync', 'paused', 'resumed', 'conflic
 /** Long tool output is clipped before it is stored or sent to others. */
 const MAX_FIELD = 20_000;
 
-type SessionRow = typeof sessions.$inferSelect;
+export type SessionRow = typeof sessions.$inferSelect;
 type StartInput = z.infer<typeof StartSessionSchema>;
 type JoinInput = z.infer<typeof JoinSessionSchema>;
 type EndInput = z.infer<typeof EndSessionSchema>;
@@ -90,6 +90,7 @@ export interface SessionBroadcast {
     sessionId: string,
     message: ServerMessage,
     alsoUserId?: string,
+    excludeWorkspaceSubscribers?: boolean,
   ): void;
 }
 
@@ -207,7 +208,12 @@ export class SessionService {
   }
 
   /** Organization-full or explicitly invited project access, resolving service keys to their creator. */
-  private async projectAccess(projectId: string, userId: string): Promise<boolean> {
+  async projectAccess(projectId: string, userId: string): Promise<boolean> {
+    return (await this.projectRole(projectId, userId)) !== null;
+  }
+
+  /** The workspace-role equivalent a person has through a project, or null when hidden. */
+  private async projectRole(projectId: string, userId: string): Promise<Role | null> {
     const [user] = await this.db
       .select({ kind: users.kind })
       .from(users)
@@ -220,16 +226,16 @@ export class SessionService {
         .where(eq(apiKeys.userId, userId));
       principal = key?.createdBy ?? null;
     }
-    if (!principal) return false;
+    if (!principal) return null;
     const [project] = await this.db.select().from(projects).where(eq(projects.id, projectId));
-    if (!project) return false;
+    if (!project) return null;
     const [membership] = await this.db
       .select({ role: orgMembers.role })
       .from(orgMembers)
       .where(and(eq(orgMembers.orgId, project.orgId), eq(orgMembers.userId, principal)));
-    if (membership && isFullOrgRole(membership.role)) return true;
+    if (membership?.role === 'owner' || membership?.role === 'admin') return 'owner';
     const [participant] = await this.db
-      .select()
+      .select({ role: projectParticipants.role })
       .from(projectParticipants)
       .where(
         and(
@@ -237,7 +243,46 @@ export class SessionService {
           eq(projectParticipants.userId, principal),
         ),
       );
-    return Boolean(participant);
+    if (participant?.role === 'owner') return 'owner';
+    if ((membership && isFullOrgRole(membership.role)) || participant) return 'editor';
+    return null;
+  }
+
+  /** Authorizes a session-scoped action through the project when linked, or legacy workspace otherwise. */
+  async authorizeSession(
+    row: SessionRow,
+    userId: string,
+    action: Parameters<typeof can>[1],
+  ): Promise<Role> {
+    if (!row.projectId) return authorize(this.db, row.workspaceId, userId, action);
+    const role = await this.projectRole(row.projectId, userId);
+    if (!role) throw notFound('Session not found');
+    if (!can(role, action)) throw forbidden();
+    return role;
+  }
+
+  async authorizeSessionLane(
+    row: SessionRow,
+    userId: string,
+    action: 'approval.answer' | 'agent.steer',
+    lane: { userId: string; hostId: string | null },
+  ): Promise<Role> {
+    const role = await this.authorizeSession(row, userId, action);
+    if (userId === lane.userId || userId === lane.hostId || role === 'owner') return role;
+    const [ws] = await this.db
+      .select({ othersAgents: workspaces.othersAgents, name: workspaces.name })
+      .from(workspaces)
+      .where(eq(workspaces.id, row.workspaceId));
+    if (ws?.othersAgents === 'editors') return role;
+    const [person] = await this.db
+      .select({ name: users.name })
+      .from(users)
+      .where(eq(users.id, lane.hostId ?? lane.userId));
+    const owners = row.projectId ? "the project's owners" : "the workspace's owners";
+    const verb = action === 'approval.answer' ? 'answer for' : 'give work to';
+    throw forbidden(
+      `In ${ws?.name ?? 'this session'}, only ${person?.name ?? 'its person'} and ${owners} ${verb} that agent.`,
+    );
   }
 
   private async anyProjectAccess(workspaceId: string, userId: string): Promise<boolean> {
@@ -247,6 +292,18 @@ export class SessionService {
       .where(eq(projects.workspaceId, workspaceId));
     for (const row of rows) if (await this.projectAccess(row.id, userId)) return true;
     return false;
+  }
+
+  /** Legacy workspace membership plus whether any project in it is visible; 404 when neither applies. */
+  async workspaceAccess(
+    workspaceId: string,
+    userId: string,
+  ): Promise<{ legacy: boolean; project: boolean }> {
+    const role = await getRole(this.db, workspaceId, userId);
+    const legacy = Boolean(role && can(role, 'session.view'));
+    const project = await this.anyProjectAccess(workspaceId, userId);
+    if (!legacy && !project) throw notFound('Workspace not found');
+    return { legacy, project };
   }
 
   private async views(rows: SessionRow[]): Promise<Session[]> {
@@ -455,8 +512,7 @@ export class SessionService {
       .where(and(eq(sessions.workspaceId, workspaceId), eq(sessions.status, status)))
       .orderBy(desc(sessions.updatedAt))
       .limit(status === 'active' ? 200 : 100);
-    const role = await getRole(this.db, workspaceId, userId);
-    const legacy = Boolean(role && can(role, 'session.view'));
+    const { legacy } = await this.workspaceAccess(workspaceId, userId);
     const visibleRows = (
       await Promise.all(
         rows.map(async (row) =>
@@ -470,8 +526,6 @@ export class SessionService {
         ),
       )
     ).filter((row): row is SessionRow => row !== null);
-    if (!legacy && visibleRows.length === 0 && !(await this.anyProjectAccess(workspaceId, userId)))
-      throw notFound('Workspace not found');
     return this.views(visibleRows);
   }
 
@@ -501,9 +555,9 @@ export class SessionService {
 
   /** Pending approvals across a workspace's live sessions, for the alerts strip. */
   async pendingApprovals(workspaceId: string, userId: string): Promise<SessionApproval[]> {
-    await authorize(this.db, workspaceId, userId, 'session.view');
+    await this.workspaceAccess(workspaceId, userId);
     const rows = await this.db
-      .select({ a: sessionApprovals })
+      .select({ a: sessionApprovals, projectId: sessions.projectId })
       .from(sessionApprovals)
       .innerJoin(sessions, eq(sessions.id, sessionApprovals.sessionId))
       .where(
@@ -514,7 +568,10 @@ export class SessionService {
         ),
       )
       .orderBy(asc(sessionApprovals.createdAt));
-    return rows.map((r) => this.toApproval(r.a));
+    const visible = [];
+    for (const row of rows)
+      if (!row.projectId || (await this.projectAccess(row.projectId, userId))) visible.push(row);
+    return visible.map((r) => this.toApproval(r.a));
   }
 
   private async readChunks(sessionId: string): Promise<Map<string, LaneEvent[]>> {
@@ -550,7 +607,7 @@ export class SessionService {
 
   async transcript(sessionId: string, userId: string): Promise<LaneTranscript[]> {
     const row = await this.row(sessionId);
-    await authorize(this.db, row.workspaceId, userId, 'transcript.view');
+    await this.authorizeSession(row, userId, 'transcript.view');
     return this.withLock(sessionId, async () =>
       this.withBuffers(sessionId, await this.readChunks(sessionId)),
     );
@@ -565,7 +622,7 @@ export class SessionService {
 
   async finalDiff(sessionId: string, userId: string): Promise<string | null> {
     const row = await this.row(sessionId);
-    await authorize(this.db, row.workspaceId, userId, 'diff.view');
+    await this.authorizeSession(row, userId, 'diff.view');
     return row.finalDiffEnc
       ? this.decryptOr(row.finalDiffEnc, '(unreadable: the encryption key changed)')
       : null;
@@ -581,7 +638,7 @@ export class SessionService {
     input: z.infer<typeof SessionChangesInputSchema>,
   ): Promise<void> {
     const row = await this.row(sessionId);
-    await authorize(this.db, row.workspaceId, userId, 'session.join');
+    await this.authorizeSession(row, userId, 'session.join');
     if (row.status !== 'active') throw conflict('The session has ended.');
     const now = new Date();
     const values = {
@@ -607,7 +664,7 @@ export class SessionService {
   /** Each machine's latest view of a live session's changes, newest first. */
   async changes(sessionId: string, userId: string): Promise<SessionChanges[]> {
     const row = await this.row(sessionId);
-    await authorize(this.db, row.workspaceId, userId, 'diff.view');
+    await this.authorizeSession(row, userId, 'diff.view');
     const rows = await this.db
       .select({
         userId: sessionChanges.userId,
@@ -664,12 +721,23 @@ export class SessionService {
     });
   }
 
+  /** Sends a session-scoped room event; project-linked events never go through workspace-wide subscriptions. */
+  private room(row: SessionRow, message: ServerMessage, alsoUserId?: string): void {
+    this.out.sendRoom(row.workspaceId, row.id, message, alsoUserId, Boolean(row.projectId));
+  }
+
   // ---------- changing ----------
 
   /** Sends the session's current card to everyone following its workspace or the room. */
   async announce(sessionId: string): Promise<Session> {
     const session = await this.view(sessionId);
-    this.out.sendRoom(session.workspaceId, sessionId, { type: 'session', session });
+    this.out.sendRoom(
+      session.workspaceId,
+      sessionId,
+      { type: 'session', session },
+      undefined,
+      Boolean(session.projectId),
+    );
     return session;
   }
 
@@ -727,7 +795,11 @@ export class SessionService {
   async join(sessionId: string, userId: string, input: JoinInput): Promise<Session> {
     const row = await this.row(sessionId);
     if (row.projectId) {
-      if (!(await this.projectAccess(row.projectId, userId))) throw notFound('Session not found');
+      await this.authorizeSession(
+        row,
+        userId,
+        input.mode === 'join' ? 'session.join' : 'session.view',
+      );
     } else {
       await authorize(
         this.db,
@@ -802,6 +874,57 @@ export class SessionService {
     return this.announce(sessionId);
   }
 
+  /** Removes a person's live lanes from a project's sessions after their project access is revoked. */
+  async projectAccessRemoved(projectId: string, userId: string): Promise<void> {
+    if (await this.projectAccess(projectId, userId)) return;
+    const rows = await this.db
+      .select({ sessionId: sessionParticipants.sessionId })
+      .from(sessionParticipants)
+      .innerJoin(sessions, eq(sessions.id, sessionParticipants.sessionId))
+      .where(
+        and(
+          eq(sessions.projectId, projectId),
+          eq(sessions.status, 'active'),
+          eq(sessionParticipants.userId, userId),
+          isNull(sessionParticipants.leftAt),
+        ),
+      );
+    for (const row of rows) {
+      await this.db
+        .update(sessionParticipants)
+        .set({ leftAt: new Date() })
+        .where(
+          and(
+            eq(sessionParticipants.sessionId, row.sessionId),
+            eq(sessionParticipants.userId, userId),
+          ),
+        );
+      await this.expireApprovals(row.sessionId, userId);
+      await this.withLock(row.sessionId, () => this.flushLane(row.sessionId, userId));
+      this.lanes.get(row.sessionId)?.delete(userId);
+      await this.announce(row.sessionId);
+    }
+  }
+
+  /** Applies an organization role change to project-linked live sessions; returns sessions whose live views must close. */
+  async organizationAccessChanged(orgId: string, userId: string): Promise<string[]> {
+    const orgProjects = await this.db
+      .select({ id: projects.id })
+      .from(projects)
+      .where(eq(projects.orgId, orgId));
+    const revoked: string[] = [];
+    for (const project of orgProjects) {
+      if (await this.projectAccess(project.id, userId)) continue;
+      await this.projectAccessRemoved(project.id, userId);
+      const linked = await this.db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(eq(sessions.projectId, project.id));
+      revoked.push(...linked.map((row) => row.id));
+    }
+    return revoked;
+  }
+
   /**
    * Someone's role in a workspace changed: removed, they leave its live sessions at once;
    * demoted below what working in a lane needs, their lane turns into watching. Either way the
@@ -839,7 +962,7 @@ export class SessionService {
 
   async end(sessionId: string, userId: string, input: EndInput): Promise<Session> {
     const row = await this.row(sessionId);
-    await authorize(this.db, row.workspaceId, userId, 'session.join');
+    await this.authorizeSession(row, userId, 'session.join');
     if (row.status === 'ended') return this.view(sessionId);
     await this.withLock(sessionId, () => this.flushSession(sessionId));
     await this.db
@@ -892,13 +1015,13 @@ export class SessionService {
    */
   async remove(sessionId: string, userId: string): Promise<void> {
     const row = await this.row(sessionId);
-    const role = await authorize(this.db, row.workspaceId, userId, 'session.join');
+    const role = await this.authorizeSession(row, userId, 'session.join');
     if (!can(role, 'session.delete') && row.createdBy !== userId)
       throw forbidden('Only a workspace owner or the person who started the session can delete it');
     if (row.status !== 'ended') throw conflict('End the session before deleting it');
     await this.db.delete(sessions).where(eq(sessions.id, sessionId));
     this.lanes.delete(sessionId);
-    this.out.sendRoom(row.workspaceId, sessionId, {
+    this.room(row, {
       type: 'session.deleted',
       workspaceId: row.workspaceId,
       sessionId,
@@ -945,9 +1068,7 @@ export class SessionService {
     touched: string[],
   ): Promise<void> {
     const row = await this.row(sessionId);
-    const role = await getRole(this.db, row.workspaceId, userId);
-    if (!role) throw notFound('Session not found');
-    if (!can(role, 'agent.prompt')) throw forbidden();
+    await this.authorizeSession(row, userId, 'agent.prompt');
     if (row.status !== 'active') throw conflict('This session has ended');
     const [me] = await this.db
       .select({ mode: sessionParticipants.mode, harness: sessionParticipants.harness })
@@ -1019,7 +1140,7 @@ export class SessionService {
             .onConflictDoNothing()
             .returning();
           if (created) {
-            this.sendApproval(row.workspaceId, this.toApproval(created));
+            this.sendApproval(row.workspaceId, this.toApproval(created), Boolean(row.projectId));
             this.events.session(sessionId, 'approval.requested', {
               laneUserId: userId,
               lane: await this.nameOf(userId),
@@ -1031,7 +1152,13 @@ export class SessionService {
             // An AI teammate called in with @ asks whoever called it, if they may answer.
             const asker =
               typeof e['askerId'] === 'string' && isUuid(e['askerId']) ? e['askerId'] : null;
-            const askerRole = asker ? await getRole(this.db, row.workspaceId, asker) : null;
+            let askerRole = null;
+            if (asker)
+              try {
+                askerRole = await this.authorizeSession(row, asker, 'approval.answer');
+              } catch {
+                askerRole = null;
+              }
             this.push.emit({
               kind: 'approval',
               sessionId,
@@ -1168,7 +1295,7 @@ export class SessionService {
             .onConflictDoNothing()
             .returning();
           if (created) {
-            this.out.sendRoom(row.workspaceId, sessionId, {
+            this.room(row, {
               type: 'outcome',
               workspaceId: row.workspaceId,
               outcome: this.toOutcome(created),
@@ -1327,12 +1454,17 @@ export class SessionService {
     }
   }
 
-  private sendApproval(workspaceId: string, approval: SessionApproval): void {
+  private sendApproval(
+    workspaceId: string,
+    approval: SessionApproval,
+    projectLinked = false,
+  ): void {
     this.out.sendRoom(
       workspaceId,
       approval.sessionId,
       { type: 'approval', approval },
       approval.laneUserId,
+      projectLinked,
     );
   }
 
@@ -1344,6 +1476,7 @@ export class SessionService {
     requestId: string,
     approved: boolean,
     by: string,
+    projectLinked = false,
   ): Promise<SessionApproval | null> {
     const [row] = await this.db
       .update(sessionApprovals)
@@ -1359,7 +1492,7 @@ export class SessionService {
       .returning();
     if (!row) return null;
     const approval = { ...this.toApproval(row), answeredByName: await this.nameOf(by) };
-    this.sendApproval(workspaceId, approval);
+    this.sendApproval(workspaceId, approval, projectLinked);
     return approval;
   }
 
@@ -1385,7 +1518,7 @@ export class SessionService {
           eq(sessionParticipants.userId, laneUserId),
         ),
       );
-    await authorizeLane(this.db, row.workspaceId, userId, 'approval.answer', {
+    await this.authorizeSessionLane(row, userId, 'approval.answer', {
       userId: laneUserId,
       hostId: lane?.hostId ?? null,
     });
@@ -1397,6 +1530,7 @@ export class SessionService {
       requestId,
       approved,
       userId,
+      Boolean(row.projectId),
     );
     if (!settled) throw conflict('Someone already answered this');
     // Who let an agent do something (or didn't) is part of the session's story.
@@ -1427,10 +1561,10 @@ export class SessionService {
       .returning();
     if (expired.length === 0) return;
     const [s] = await this.db
-      .select({ w: sessions.workspaceId })
+      .select({ w: sessions.workspaceId, projectId: sessions.projectId })
       .from(sessions)
       .where(eq(sessions.id, sessionId));
-    for (const a of expired) this.sendApproval(s!.w, this.toApproval(a));
+    for (const a of expired) this.sendApproval(s!.w, this.toApproval(a), Boolean(s!.projectId));
   }
 
   // ---------- activity ----------
@@ -1505,7 +1639,7 @@ export class SessionService {
       detail,
       createdAt: created!.createdAt.toISOString(),
     };
-    this.out.sendRoom(row.workspaceId, row.id, {
+    this.room(row, {
       type: 'activity',
       workspaceId: row.workspaceId,
       activity,
@@ -1569,7 +1703,7 @@ export class SessionService {
    */
   async replay(sessionId: string, userId: string): Promise<ReplayEvent[]> {
     const row = await this.row(sessionId);
-    await authorize(this.db, row.workspaceId, userId, 'transcript.view');
+    await this.authorizeSession(row, userId, 'transcript.view');
     const names = new Map<string, string>();
     const nameOf = async (id: string | null) => {
       if (!id) return null;

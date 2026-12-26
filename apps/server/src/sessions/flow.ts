@@ -8,7 +8,7 @@ import type {
 } from '@kovan/shared';
 import { NO_PUSH, type PushSink } from '../push/service.js';
 import { and, asc, eq, inArray, ne } from 'drizzle-orm';
-import { authorize, authorizeLane, getRole } from '../authz.js';
+import { getRole } from '../authz.js';
 import type { Encryptor } from '../crypto.js';
 import type { Db } from '../db/client.js';
 import {
@@ -32,6 +32,7 @@ export interface FlowBroadcast {
     sessionId: string,
     message: ServerMessage,
     alsoUserId?: string,
+    excludeWorkspaceSubscribers?: boolean,
   ): void;
   sendUser(userId: string, message: ServerMessage): void;
   isOnline(userId: string): boolean;
@@ -86,14 +87,18 @@ export class FlowService {
 
   /** Every lock in a workspace's live sessions, for agents' team context. */
   async workspaceLocks(workspaceId: string, userId: string): Promise<PathLock[]> {
-    await authorize(this.db, workspaceId, userId, 'session.view');
+    await this.sessions.workspaceAccess(workspaceId, userId);
     const rows = await this.db
-      .select({ l: pathLocks, name: users.name })
+      .select({ l: pathLocks, name: users.name, projectId: sessions.projectId })
       .from(pathLocks)
       .innerJoin(sessions, eq(sessions.id, pathLocks.sessionId))
       .innerJoin(users, eq(users.id, pathLocks.userId))
       .where(and(eq(sessions.workspaceId, workspaceId), eq(sessions.status, 'active')));
-    return rows.map(({ l, name }) => ({
+    const visible = [];
+    for (const row of rows)
+      if (!row.projectId || (await this.sessions.projectAccess(row.projectId, userId)))
+        visible.push(row);
+    return visible.map(({ l, name }) => ({
       sessionId: l.sessionId,
       path: l.path,
       userId: l.userId,
@@ -104,7 +109,7 @@ export class FlowService {
 
   async lock(sessionId: string, userId: string, path: string): Promise<PathLock[]> {
     const row = await this.sessions.row(sessionId);
-    await authorize(this.db, row.workspaceId, userId, 'session.join');
+    await this.sessions.authorizeSession(row, userId, 'session.join');
     if (row.status !== 'active') throw conflict('This session has ended');
     const clean = path.trim().replace(/^\.\//, '');
     if (!clean || clean.startsWith('/') || clean.includes('..'))
@@ -129,7 +134,7 @@ export class FlowService {
 
   async unlock(sessionId: string, userId: string, path: string): Promise<PathLock[]> {
     const row = await this.sessions.row(sessionId);
-    const role = await authorize(this.db, row.workspaceId, userId, 'session.join');
+    const role = await this.sessions.authorizeSession(row, userId, 'session.join');
     const [lock] = await this.db
       .select()
       .from(pathLocks)
@@ -173,7 +178,7 @@ export class FlowService {
         ),
       );
     // Giving another person's agent work spends their account: the workspace says who may.
-    await authorizeLane(this.db, row.workspaceId, fromUserId, 'agent.steer', {
+    await this.sessions.authorizeSessionLane(row, fromUserId, 'agent.steer', {
       userId: laneUserId,
       hostId: lane?.hostId ?? null,
     });
@@ -227,7 +232,13 @@ export class FlowService {
     const session = await this.sessions.row(row.sessionId);
     const handoff = this.toHandoff(row);
     const message: ServerMessage = { type: 'handoff', workspaceId: session.workspaceId, handoff };
-    this.out.sendRoom(session.workspaceId, row.sessionId, message, row.fromUserId);
+    this.out.sendRoom(
+      session.workspaceId,
+      row.sessionId,
+      message,
+      row.fromUserId,
+      Boolean(session.projectId),
+    );
     this.out.sendUser(row.toUserId, message);
     return handoff;
   }
@@ -268,7 +279,7 @@ export class FlowService {
    */
   async takeover(sessionId: string, takerId: string, laneUserId: string): Promise<Handoff> {
     const row = await this.sessions.row(sessionId);
-    await authorize(this.db, row.workspaceId, takerId, 'agent.takeover');
+    await this.sessions.authorizeSession(row, takerId, 'agent.takeover');
     if (row.status !== 'active') throw conflict('This session has ended');
     if (takerId === laneUserId) throw badRequest("That's your own lane");
     const [lane] = await this.db
@@ -345,9 +356,16 @@ export class FlowService {
     context: HandoffContext,
   ): Promise<Handoff> {
     const row = await this.sessions.row(sessionId);
-    await authorize(this.db, row.workspaceId, ownerId, 'session.join');
-    if (!isUuid(toUserId) || !(await getRole(this.db, row.workspaceId, toUserId)))
-      throw badRequest('That person is not in this workspace');
+    await this.sessions.authorizeSession(row, ownerId, 'session.join');
+    const targetAllowed = row.projectId
+      ? isUuid(toUserId) && (await this.sessions.projectAccess(row.projectId, toUserId))
+      : isUuid(toUserId) && Boolean(await getRole(this.db, row.workspaceId, toUserId));
+    if (!targetAllowed)
+      throw badRequest(
+        row.projectId
+          ? 'That person is not in this project'
+          : 'That person is not in this workspace',
+      );
     if (toUserId === ownerId) throw badRequest("It's already yours");
     let created: HandoffRow | undefined;
     try {
@@ -501,9 +519,9 @@ export class FlowService {
     workspaceId: string,
     userId: string,
   ): Promise<{ handoffs: Handoff[]; outcomes: Outcome[] }> {
-    await authorize(this.db, workspaceId, userId, 'session.view');
+    await this.sessions.workspaceAccess(workspaceId, userId);
     const open = await this.db
-      .select({ h: handoffs })
+      .select({ h: handoffs, projectId: sessions.projectId })
       .from(handoffs)
       .innerJoin(sessions, eq(sessions.id, handoffs.sessionId))
       .where(
@@ -514,7 +532,7 @@ export class FlowService {
         ),
       );
     const unknown = await this.db
-      .select({ o: outcomes })
+      .select({ o: outcomes, projectId: sessions.projectId })
       .from(outcomes)
       .innerJoin(sessions, eq(sessions.id, outcomes.sessionId))
       .where(
@@ -524,9 +542,17 @@ export class FlowService {
           eq(outcomes.status, 'unknown'),
         ),
       );
+    const visibleOpen = [];
+    for (const row of open)
+      if (!row.projectId || (await this.sessions.projectAccess(row.projectId, userId)))
+        visibleOpen.push(row);
+    const visibleUnknown = [];
+    for (const row of unknown)
+      if (!row.projectId || (await this.sessions.projectAccess(row.projectId, userId)))
+        visibleUnknown.push(row);
     return {
-      handoffs: open.map((r) => this.toHandoff(r.h)),
-      outcomes: unknown.map((r) => this.sessions.toOutcome(r.o)),
+      handoffs: visibleOpen.map((r) => this.toHandoff(r.h)),
+      outcomes: visibleUnknown.map((r) => this.sessions.toOutcome(r.o)),
     };
   }
 
@@ -542,18 +568,24 @@ export class FlowService {
     const [row] = await this.db.select().from(outcomes).where(eq(outcomes.id, id));
     if (!row) throw notFound('Not found');
     const session = await this.sessions.row(row.sessionId);
-    await authorize(this.db, session.workspaceId, userId, 'approval.answer');
+    await this.sessions.authorizeSession(session, userId, 'approval.answer');
     const [updated] = await this.db
       .update(outcomes)
       .set({ status, recordedBy: userId })
       .where(eq(outcomes.id, id))
       .returning();
     const outcome = this.sessions.toOutcome(updated!);
-    this.out.sendRoom(session.workspaceId, session.id, {
-      type: 'outcome',
-      workspaceId: session.workspaceId,
-      outcome,
-    });
+    this.out.sendRoom(
+      session.workspaceId,
+      session.id,
+      {
+        type: 'outcome',
+        workspaceId: session.workspaceId,
+        outcome,
+      },
+      undefined,
+      Boolean(session.projectId),
+    );
     await this.sessions.activity(
       session,
       userId,

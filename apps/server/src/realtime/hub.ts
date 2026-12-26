@@ -306,8 +306,8 @@ export class Hub {
    * Numbers a workspace change and keeps it a while, so an app that reconnects gets what it
    * missed in order. Returns the text to send (with `seq`).
    */
-  private record(workspaceId: string, message: ServerMessage): string {
-    if (NOT_JOURNALED.has(message.type)) return JSON.stringify(message);
+  private record(workspaceId: string, message: ServerMessage, writeJournal = true): string {
+    if (!writeJournal || NOT_JOURNALED.has(message.type)) return JSON.stringify(message);
     const journal = this.journals.get(workspaceId) ?? { seq: 0, items: [] };
     this.journals.set(workspaceId, journal);
     const seq = ++journal.seq;
@@ -367,11 +367,12 @@ export class Hub {
     sessionId: string,
     message: ServerMessage,
     alsoUserId?: string,
+    excludeWorkspaceSubscribers = false,
   ): void {
-    const text = this.record(workspaceId, message);
+    const text = this.record(workspaceId, message, !excludeWorkspaceSubscribers);
     for (const conn of this.connections) {
       if (
-        conn.subscriptions.has(workspaceId) ||
+        (!excludeWorkspaceSubscribers && conn.subscriptions.has(workspaceId)) ||
         conn.sessions.has(sessionId) ||
         (alsoUserId && conn.user?.id === alsoUserId)
       )
@@ -414,6 +415,12 @@ export class Hub {
   signOutUser(userId: string): void {
     for (const conn of this.connections)
       if (conn.user?.id === userId) conn.socket.close(CLOSE.unauthorized, 'Account deleted');
+  }
+
+  /** Stops one live session view, for example after project participation is revoked. */
+  dropSession(userId: string, sessionId: string): void {
+    for (const conn of this.connections)
+      if (conn.user?.id === userId) conn.sessions.delete(sessionId);
   }
 
   /** Stops sending a workspace to someone who lost access to it. */

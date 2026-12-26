@@ -5,6 +5,7 @@ import {
   type ActivityKind,
   type TaskState,
   can,
+  isFullOrgRole,
   type AddStepsSchema,
   type Comment,
   type CommentAnchor,
@@ -27,6 +28,9 @@ import type { Db } from '../db/client.js';
 import {
   comments,
   memories,
+  orgMembers,
+  projectParticipants,
+  projects,
   planSteps,
   stepOffers,
   users,
@@ -34,7 +38,7 @@ import {
 } from '../db/schema.js';
 import { badRequest, conflict, forbidden, notFound } from '../errors.js';
 import { redactText } from '../sessions/redact.js';
-import type { SessionService } from '../sessions/service.js';
+import type { SessionService, SessionRow } from '../sessions/service.js';
 import { memberKind } from '../users.js';
 
 type StepRow = typeof planSteps.$inferSelect;
@@ -43,7 +47,13 @@ type MemoryRow = typeof memories.$inferSelect;
 
 export interface CollabBroadcast {
   sendWorkspace(workspaceId: string, message: ServerMessage): void;
-  sendRoom(workspaceId: string, sessionId: string, message: ServerMessage): void;
+  sendRoom(
+    workspaceId: string,
+    sessionId: string,
+    message: ServerMessage,
+    alsoUserId?: string,
+    excludeWorkspaceSubscribers?: boolean,
+  ): void;
 }
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
@@ -146,7 +156,7 @@ export class CollabService {
 
   async plan(sessionId: string, userId: string): Promise<Plan> {
     const session = await this.sessions.row(sessionId);
-    await authorize(this.db, session.workspaceId, userId, 'plan.view');
+    await this.sessions.authorizeSession(session, userId, 'plan.view');
     return this.loadPlan(sessionId);
   }
 
@@ -154,26 +164,42 @@ export class CollabService {
   async changed(sessionId: string): Promise<Plan> {
     const session = await this.sessions.row(sessionId);
     const plan = await this.loadPlan(sessionId);
-    this.out.sendRoom(session.workspaceId, sessionId, {
-      type: 'plan',
-      workspaceId: session.workspaceId,
-      plan,
-    });
+    this.out.sendRoom(
+      session.workspaceId,
+      sessionId,
+      {
+        type: 'plan',
+        workspaceId: session.workspaceId,
+        plan,
+      },
+      undefined,
+      Boolean(session.projectId),
+    );
     await this.sessions.announce(sessionId); // the card's progress
     return plan;
   }
 
-  private async step(stepId: string): Promise<{ step: StepRow; workspaceId: string }> {
+  private async step(
+    stepId: string,
+  ): Promise<{ step: StepRow; workspaceId: string; session: SessionRow }> {
     if (!isUuid(stepId)) throw notFound('Step not found');
     const [step] = await this.db.select().from(planSteps).where(eq(planSteps.id, stepId));
     if (!step) throw notFound('Step not found');
     const session = await this.sessions.row(step.sessionId);
-    return { step, workspaceId: session.workspaceId };
+    return { step, workspaceId: session.workspaceId, session };
   }
 
-  private async assertMember(workspaceId: string, userId: string): Promise<void> {
-    if (!isUuid(userId) || !(await getRole(this.db, workspaceId, userId)))
-      throw badRequest('That person is not in this workspace');
+  private async assertAssignable(session: SessionRow, userId: string): Promise<void> {
+    if (!isUuid(userId)) throw badRequest('That person is not in this project');
+    const allowed = session.projectId
+      ? await this.sessions.projectAccess(session.projectId, userId)
+      : Boolean(await getRole(this.db, session.workspaceId, userId));
+    if (!allowed)
+      throw badRequest(
+        session.projectId
+          ? 'That person is not in this project'
+          : 'That person is not in this workspace',
+      );
   }
 
   async addSteps(
@@ -182,10 +208,9 @@ export class CollabService {
     input: z.infer<typeof AddStepsSchema>,
   ): Promise<Plan> {
     const session = await this.sessions.row(sessionId);
-    await authorize(this.db, session.workspaceId, userId, 'plan.manage');
+    await this.sessions.authorizeSession(session, userId, 'plan.manage');
     if (session.status !== 'active') throw conflict('This session has ended');
-    for (const s of input.steps)
-      if (s.ownerId) await this.assertMember(session.workspaceId, s.ownerId);
+    for (const s of input.steps) if (s.ownerId) await this.assertAssignable(session, s.ownerId);
     const problem = graphProblem(
       input.steps.map((s, i) => ({ key: String(i), dependsOn: s.after.map(String) })),
     );
@@ -265,9 +290,8 @@ export class CollabService {
     userId: string,
     patch: z.infer<typeof UpdateStepSchema>,
   ): Promise<Plan> {
-    const { step, workspaceId } = await this.step(stepId);
-    const role = await getRole(this.db, workspaceId, userId);
-    if (!role) throw notFound('Step not found');
+    const { step, workspaceId, session } = await this.step(stepId);
+    const role = await this.sessions.authorizeSession(session, userId, 'plan.view');
     const editing =
       patch.title !== undefined || patch.detail !== undefined || patch.position !== undefined;
     // Owners move their own step along (no agent needed); editors manage the whole plan.
@@ -337,8 +361,8 @@ export class CollabService {
    * any approval); the first answer stands. The machine running the work sees it in the plan.
    */
   async answerApproval(stepId: string, userId: string, approve: boolean): Promise<Plan> {
-    const { step, workspaceId } = await this.step(stepId);
-    await authorize(this.db, workspaceId, userId, 'approval.answer');
+    const { step, session } = await this.step(stepId);
+    await this.sessions.authorizeSession(session, userId, 'approval.answer');
     const [answered] = await this.db
       .update(planSteps)
       .set({
@@ -366,17 +390,17 @@ export class CollabService {
   }
 
   async deleteStep(stepId: string, userId: string): Promise<Plan> {
-    const { step, workspaceId } = await this.step(stepId);
-    await authorize(this.db, workspaceId, userId, 'plan.manage');
+    const { step, session } = await this.step(stepId);
+    await this.sessions.authorizeSession(session, userId, 'plan.manage');
     await this.db.delete(planSteps).where(eq(planSteps.id, stepId));
     return this.changed(step.sessionId);
   }
 
   /** An editor gives a step to someone (or to nobody). */
   async assign(stepId: string, userId: string, to: string | null): Promise<Plan> {
-    const { step, workspaceId } = await this.step(stepId);
-    await authorize(this.db, workspaceId, userId, 'work.assign');
-    if (to) await this.assertMember(workspaceId, to);
+    const { step, session } = await this.step(stepId);
+    await this.sessions.authorizeSession(session, userId, 'work.assign');
+    if (to) await this.assertAssignable(session, to);
     await this.db
       .update(planSteps)
       .set({ ownerId: to, updatedAt: new Date() })
@@ -387,8 +411,8 @@ export class CollabService {
 
   /** The owner hands a step back; it is free for anyone again. */
   async release(stepId: string, userId: string): Promise<Plan> {
-    const { step, workspaceId } = await this.step(stepId);
-    await authorize(this.db, workspaceId, userId, 'work.handBack');
+    const { step, session } = await this.step(stepId);
+    await this.sessions.authorizeSession(session, userId, 'work.handBack');
     if (step.ownerId !== userId) throw forbidden('Only the owner can hand a step back');
     await this.db
       .update(planSteps)
@@ -411,7 +435,7 @@ export class CollabService {
     stepIds: string[],
   ): Promise<{ plan: Plan; transferred: string[]; requested: string[] }> {
     const session = await this.sessions.row(sessionId);
-    await authorize(this.db, session.workspaceId, userId, 'work.claim');
+    await this.sessions.authorizeSession(session, userId, 'work.claim');
     const steps = await this.db
       .select()
       .from(planSteps)
@@ -480,8 +504,8 @@ export class CollabService {
 
   /** An agent claims a free step for its person; owned steps stay with their owner. */
   async claim(stepId: string, userId: string): Promise<Plan> {
-    const { step, workspaceId } = await this.step(stepId);
-    await authorize(this.db, workspaceId, userId, 'work.claim');
+    const { step, session } = await this.step(stepId);
+    await this.sessions.authorizeSession(session, userId, 'work.claim');
     if (step.ownerId && step.ownerId !== userId) {
       const [owner] = await this.db
         .select({ name: users.name })
@@ -537,6 +561,19 @@ export class CollabService {
 
   private async sendComment(row: CommentRow): Promise<Comment> {
     const [comment] = await this.toComments([row]);
+    if (row.sessionId) {
+      const session = await this.sessions.row(row.sessionId);
+      if (session.projectId) {
+        this.out.sendRoom(
+          row.workspaceId,
+          row.sessionId,
+          { type: 'comment', comment: comment! },
+          undefined,
+          true,
+        );
+        return comment!;
+      }
+    }
     this.out.sendWorkspace(row.workspaceId, { type: 'comment', comment: comment! });
     return comment!;
   }
@@ -546,7 +583,13 @@ export class CollabService {
     userId: string,
     filter: { sessionId?: string | undefined; path?: string | undefined },
   ): Promise<Comment[]> {
-    await authorize(this.db, workspaceId, userId, 'session.view');
+    if (filter.sessionId) {
+      const session = await this.sessions.row(filter.sessionId);
+      if (session.workspaceId !== workspaceId) throw notFound('Session not found');
+      await this.sessions.authorizeSession(session, userId, 'session.view');
+    } else {
+      await authorize(this.db, workspaceId, userId, 'session.view');
+    }
     const rows = await this.db
       .select()
       .from(comments)
@@ -559,7 +602,23 @@ export class CollabService {
       )
       .orderBy(asc(comments.createdAt))
       .limit(1000);
-    return this.toComments(rows);
+    const visible = [];
+    const sessionAccess = new Map<string, boolean>();
+    for (const row of rows) {
+      if (!row.sessionId) {
+        visible.push(row);
+        continue;
+      }
+      let allowed = sessionAccess.get(row.sessionId);
+      if (allowed === undefined) {
+        const session = await this.sessions.row(row.sessionId);
+        allowed =
+          !session.projectId || (await this.sessions.projectAccess(session.projectId, userId));
+        sessionAccess.set(row.sessionId, allowed);
+      }
+      if (allowed) visible.push(row);
+    }
+    return this.toComments(visible);
   }
 
   async createComment(
@@ -567,30 +626,33 @@ export class CollabService {
     userId: string,
     input: z.infer<typeof CreateCommentSchema>,
   ): Promise<Comment> {
-    await authorize(
-      this.db,
-      workspaceId,
-      userId,
-      input.kind === 'suggestion' ? 'suggestion.create' : 'comment.create',
-    );
-    if (input.sessionId) {
-      const session = await this.sessions.row(input.sessionId);
-      if (session.workspaceId !== workspaceId)
-        throw badRequest('That session is in another workspace');
-    }
+    const action = input.kind === 'suggestion' ? 'suggestion.create' : 'comment.create';
+    let sessionId = input.sessionId;
     if (input.parentId) {
       const [parent] = await this.db
-        .select({ w: comments.workspaceId })
+        .select({ w: comments.workspaceId, sessionId: comments.sessionId })
         .from(comments)
         .where(eq(comments.id, input.parentId));
       if (parent?.w !== workspaceId) throw badRequest('Reply to a comment in this workspace');
+      // Replies belong to the same conversation as their parent; older clients omit the id.
+      if (!sessionId) sessionId = parent.sessionId;
+      if (parent.sessionId !== sessionId)
+        throw badRequest('Reply to a comment in this conversation');
+    }
+    if (sessionId) {
+      const session = await this.sessions.row(sessionId);
+      if (session.workspaceId !== workspaceId)
+        throw badRequest('That session is in another workspace');
+      await this.sessions.authorizeSession(session, userId, action);
+    } else {
+      await authorize(this.db, workspaceId, userId, action);
     }
     const anchor = input.anchor;
     const [row] = await this.db
       .insert(comments)
       .values({
         workspaceId,
-        sessionId: input.sessionId,
+        sessionId,
         parentId: input.parentId,
         anchor,
         path: anchor.kind === 'file' || anchor.kind === 'hunk' ? anchor.path : null,
@@ -612,11 +674,39 @@ export class CollabService {
    */
   private async mentioned(comment: Comment, authorId: string): Promise<void> {
     if (!comment.sessionId || !comment.body.includes('@')) return;
-    const people = await this.db
-      .select({ id: users.id, name: users.name, kind: users.kind })
-      .from(workspaceMembers)
-      .innerJoin(users, eq(users.id, workspaceMembers.userId))
-      .where(eq(workspaceMembers.workspaceId, comment.workspaceId));
+    const session = await this.sessions.row(comment.sessionId);
+    let people: { id: string; name: string; kind: (typeof users.$inferSelect)['kind'] }[];
+    if (!session.projectId) {
+      people = await this.db
+        .select({ id: users.id, name: users.name, kind: users.kind })
+        .from(workspaceMembers)
+        .innerJoin(users, eq(users.id, workspaceMembers.userId))
+        .where(eq(workspaceMembers.workspaceId, comment.workspaceId));
+    } else {
+      const [project] = await this.db
+        .select({ orgId: projects.orgId })
+        .from(projects)
+        .where(eq(projects.id, session.projectId));
+      const explicit = await this.db
+        .select({ id: users.id, name: users.name, kind: users.kind })
+        .from(projectParticipants)
+        .innerJoin(users, eq(users.id, projectParticipants.userId))
+        .where(eq(projectParticipants.projectId, session.projectId));
+      const fullOrg = project
+        ? await this.db
+            .select({ id: users.id, name: users.name, kind: users.kind, role: orgMembers.role })
+            .from(orgMembers)
+            .innerJoin(users, eq(users.id, orgMembers.userId))
+            .where(eq(orgMembers.orgId, project.orgId))
+        : [];
+      const byId = new Map<
+        string,
+        { id: string; name: string; kind: (typeof users.$inferSelect)['kind'] }
+      >();
+      for (const person of explicit) byId.set(person.id, person);
+      for (const person of fullOrg) if (isFullOrgRole(person.role)) byId.set(person.id, person);
+      people = [...byId.values()];
+    }
     const humans = people.filter((p) => p.kind === 'human' && p.id !== authorId);
     for (const person of mentionedPeople(comment.body, humans))
       this.push.emit({
@@ -636,8 +726,13 @@ export class CollabService {
     if (!isUuid(commentId)) throw notFound('Comment not found');
     const [row] = await this.db.select().from(comments).where(eq(comments.id, commentId));
     if (!row) throw notFound('Comment not found');
-    const role = await getRole(this.db, row.workspaceId, userId);
-    if (!role) throw notFound('Comment not found');
+    const role = row.sessionId
+      ? await this.sessions.authorizeSession(
+          await this.sessions.row(row.sessionId),
+          userId,
+          'session.view',
+        )
+      : await authorize(this.db, row.workspaceId, userId, 'session.view');
     if (patch.body !== undefined && row.authorId !== userId)
       throw forbidden('Only the author can edit a comment');
     if ((patch.status !== undefined || patch.prompted) && role === 'viewer') throw forbidden();
@@ -668,8 +763,31 @@ export class CollabService {
 
   private async sendMemory(row: MemoryRow): Promise<Memory> {
     const memory = await this.memoryWithAuthor(row);
+    if (row.sessionId) {
+      const session = await this.sessions.row(row.sessionId);
+      if (session.projectId) {
+        this.out.sendRoom(
+          row.workspaceId,
+          row.sessionId,
+          { type: 'memory', memory },
+          undefined,
+          true,
+        );
+        return memory;
+      }
+    }
     this.out.sendWorkspace(row.workspaceId, { type: 'memory', memory });
     return memory;
+  }
+
+  private async authorizeMemoryRow(
+    row: MemoryRow,
+    userId: string,
+    action: 'memory.view' | 'memory.edit',
+  ) {
+    if (row.sessionId)
+      return this.sessions.authorizeSession(await this.sessions.row(row.sessionId), userId, action);
+    return authorize(this.db, row.workspaceId, userId, action);
   }
 
   async listMemories(
@@ -677,7 +795,7 @@ export class CollabService {
     userId: string,
     status: 'live' | 'retired' | 'all',
   ): Promise<Memory[]> {
-    await authorize(this.db, workspaceId, userId, 'memory.view');
+    await this.sessions.workspaceAccess(workspaceId, userId);
     const rows = await this.db
       .select({ m: memories, authorName: users.name })
       .from(memories)
@@ -694,7 +812,23 @@ export class CollabService {
       )
       .orderBy(desc(memories.updatedAt))
       .limit(500);
-    return rows.map((r) => toMemory(r.m, r.authorName));
+    const visible = [];
+    const sessionAccess = new Map<string, boolean>();
+    for (const row of rows) {
+      if (!row.m.sessionId) {
+        visible.push(row);
+        continue;
+      }
+      let allowed = sessionAccess.get(row.m.sessionId);
+      if (allowed === undefined) {
+        const session = await this.sessions.row(row.m.sessionId);
+        allowed =
+          !session.projectId || (await this.sessions.projectAccess(session.projectId, userId));
+        sessionAccess.set(row.m.sessionId, allowed);
+      }
+      if (allowed) visible.push(row);
+    }
+    return visible.map((r) => toMemory(r.m, r.authorName));
   }
 
   async createMemory(
@@ -702,7 +836,14 @@ export class CollabService {
     userId: string,
     input: z.infer<typeof CreateMemorySchema>,
   ): Promise<Memory> {
-    await authorize(this.db, workspaceId, userId, 'memory.edit');
+    if (input.sessionId) {
+      const session = await this.sessions.row(input.sessionId);
+      if (session.workspaceId !== workspaceId)
+        throw badRequest('That session is in another workspace');
+      await this.sessions.authorizeSession(session, userId, 'memory.edit');
+    } else {
+      await authorize(this.db, workspaceId, userId, 'memory.edit');
+    }
     if (input.replacesId) {
       const [old] = await this.db
         .update(memories)
@@ -816,7 +957,7 @@ export class CollabService {
     patch: z.infer<typeof UpdateMemorySchema>,
   ): Promise<Memory> {
     const row = await this.memory(id);
-    await authorize(this.db, row.workspaceId, userId, 'memory.edit');
+    await this.authorizeMemoryRow(row, userId, 'memory.edit');
     const repinned = patch.snippet !== undefined;
     const { clearConflicts, ...fields } = patch;
     const settled = clearConflicts === true || patch.status === 'retired';
@@ -838,7 +979,7 @@ export class CollabService {
   /** The code a note points at moved or changed (noticed on someone's machine). */
   async flagMemory(id: string, userId: string, reason: string): Promise<Memory> {
     const row = await this.memory(id);
-    await authorize(this.db, row.workspaceId, userId, 'memory.view');
+    await this.authorizeMemoryRow(row, userId, 'memory.view');
     if (row.status !== 'active') return this.memoryWithAuthor(row);
     const [updated] = await this.db
       .update(memories)

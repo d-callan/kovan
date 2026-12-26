@@ -1,5 +1,4 @@
 import {
-  can,
   canMoveSubagent,
   type SessionPr,
   type Subagent,
@@ -9,7 +8,6 @@ import {
 } from '@kovan/shared';
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { z } from 'zod';
-import { authorize, getRole } from '../authz.js';
 import type { Db } from '../db/client.js';
 import { sessionParticipants, sessions, subagents } from '../db/schema.js';
 import { conflict, forbidden, notFound, tooMany } from '../errors.js';
@@ -58,7 +56,14 @@ export class SubagentService {
 
   private async send(workspaceId: string, row: SubagentRow): Promise<Subagent> {
     const subagent = await this.toSubagent(row);
-    this.out.sendRoom(workspaceId, row.sessionId, { type: 'subagent', workspaceId, subagent });
+    const session = await this.sessions.row(row.sessionId);
+    this.out.sendRoom(
+      workspaceId,
+      row.sessionId,
+      { type: 'subagent', workspaceId, subagent },
+      undefined,
+      Boolean(session.projectId),
+    );
     return subagent;
   }
 
@@ -73,7 +78,11 @@ export class SubagentService {
       .innerJoin(sessions, eq(sessions.id, subagents.sessionId))
       .where(eq(subagents.id, id));
     if (!found) throw notFound('Subagent not found');
-    await authorize(this.db, found.workspaceId, userId, 'session.view');
+    await this.sessions.authorizeSession(
+      await this.sessions.row(found.s.sessionId),
+      userId,
+      'session.view',
+    );
     // Only the machine running it reports on it.
     if (found.s.parentUserId !== userId) throw forbidden('Only its parent lane can update it');
     return { row: found.s, workspaceId: found.workspaceId };
@@ -95,9 +104,7 @@ export class SubagentService {
     input: z.infer<typeof StartSubagentSchema>,
   ): Promise<{ subagent: Subagent; existing: boolean }> {
     const row = await this.sessions.row(sessionId);
-    const role = await getRole(this.db, row.workspaceId, userId);
-    if (!role) throw notFound('Session not found');
-    if (!can(role, 'agent.prompt')) throw forbidden();
+    await this.sessions.authorizeSession(row, userId, 'agent.prompt');
     if (row.status !== 'active') throw conflict('This session has ended');
     const [me] = await this.db
       .select({ mode: sessionParticipants.mode })
@@ -250,7 +257,7 @@ export class SubagentService {
     diff: string | null,
   ): Promise<void> {
     const row = await this.sessions.row(sessionId);
-    await authorize(this.db, row.workspaceId, userId, 'session.join');
+    await this.sessions.authorizeSession(row, userId, 'session.join');
     if (row.prState === pr.state && row.prUrl === pr.url) return;
     await this.db
       .update(sessions)

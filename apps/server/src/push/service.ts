@@ -1,5 +1,6 @@
 import {
   can,
+  isFullOrgRole,
   LOCALES,
   mayActOnLane,
   pickLocale,
@@ -8,11 +9,15 @@ import {
   redact,
   type PushData,
   type PushKind,
+  type Role,
 } from '@kovan/shared';
 import { and, eq, gt, inArray, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import {
   authSessions,
+  orgMembers,
+  projectParticipants,
+  projects,
   pushDevices,
   sessionParticipants,
   sessions,
@@ -91,7 +96,6 @@ export interface PushOut {
   isActive(userId: string): boolean;
 }
 
-const usd = (n: number) => `$${n < 1 ? n.toFixed(4) : n.toFixed(2)}`;
 const short = (text: string, max: number) =>
   text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 
@@ -156,16 +160,47 @@ export class PushService {
   ): Promise<Notice | null> {
     if ((event.kind !== 'approval' && event.kind !== 'task') || !main) return null;
     const [row] = await this.db
-      .select({ workspaceId: sessions.workspaceId, othersAgents: workspaces.othersAgents })
+      .select({
+        workspaceId: sessions.workspaceId,
+        projectId: sessions.projectId,
+        othersAgents: workspaces.othersAgents,
+      })
       .from(sessions)
       .innerJoin(workspaces, eq(workspaces.id, sessions.workspaceId))
       .where(eq(sessions.id, event.sessionId));
     if (!row) return null;
-    const members = await this.db
-      .select({ userId: workspaceMembers.userId, role: workspaceMembers.role })
-      .from(workspaceMembers)
-      .innerJoin(users, eq(users.id, workspaceMembers.userId))
-      .where(and(eq(workspaceMembers.workspaceId, row.workspaceId), eq(users.kind, 'human')));
+    let members: { userId: string; role: Role }[];
+    if (row.projectId) {
+      const [project] = await this.db
+        .select({ orgId: projects.orgId })
+        .from(projects)
+        .where(eq(projects.id, row.projectId));
+      const explicit = await this.db
+        .select({ userId: projectParticipants.userId, role: projectParticipants.role })
+        .from(projectParticipants)
+        .innerJoin(users, eq(users.id, projectParticipants.userId))
+        .where(and(eq(projectParticipants.projectId, row.projectId), eq(users.kind, 'human')));
+      const fullOrg = project
+        ? await this.db
+            .select({ userId: orgMembers.userId, role: orgMembers.role })
+            .from(orgMembers)
+            .innerJoin(users, eq(users.id, orgMembers.userId))
+            .where(and(eq(orgMembers.orgId, project.orgId), eq(users.kind, 'human')))
+        : [];
+      const byId = new Map<string, Role>();
+      for (const member of fullOrg)
+        if (isFullOrgRole(member.role))
+          byId.set(member.userId, member.role === 'member' ? 'editor' : 'owner');
+      for (const participant of explicit)
+        byId.set(participant.userId, participant.role === 'owner' ? 'owner' : 'editor');
+      members = [...byId.entries()].map(([userId, role]) => ({ userId, role }));
+    } else {
+      members = await this.db
+        .select({ userId: workspaceMembers.userId, role: workspaceMembers.role })
+        .from(workspaceMembers)
+        .innerJoin(users, eq(users.id, workspaceMembers.userId))
+        .where(and(eq(workspaceMembers.workspaceId, row.workspaceId), eq(users.kind, 'human')));
+    }
     const already = new Set(main.userIds);
     let to: string[];
     if (event.kind === 'approval') {
