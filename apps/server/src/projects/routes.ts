@@ -1,6 +1,7 @@
 import {
   CreateProjectInviteSchema,
   CreateProjectSchema,
+  PostProjectMessageSchema,
   UpdateProjectSchema,
   type ProjectInvite,
 } from '@kovan/shared';
@@ -57,13 +58,32 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext): vo
   app.get('/api/projects/:id/home', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = ProjectParams.parse(req.params);
-    const [project, participants, sessionList, activity] = await Promise.all([
+    const [project, participants, sessionList, activity, messages] = await Promise.all([
       ctx.projects.get(id, user.id),
       ctx.projects.participants(id, user.id),
       ctx.sessions.listProject(id, user.id),
       ctx.sessions.listProjectActivity(id, user.id),
+      ctx.projects.listMessages(id, user.id, 100),
     ]);
-    return { project, participants, sessions: sessionList, activity };
+    return { project, participants, sessions: sessionList, activity, messages };
+  });
+
+  // The project's durable conversation: everyone with project access reads and speaks.
+  app.get('/api/projects/:id/messages', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = ProjectParams.parse(req.params);
+    return { messages: await ctx.projects.listMessages(id, user.id) };
+  });
+
+  app.post('/api/projects/:id/messages', async (req, reply) => {
+    const user = await requireUser(ctx, req);
+    const { id } = ProjectParams.parse(req.params);
+    const body = PostProjectMessageSchema.parse(req.body);
+    const message = await ctx.projects.postMessage(id, user.id, body.body);
+    const access = await ctx.projects.require(id, user.id);
+    // Project-filtered workspace fanout: exactly the people who may see this project.
+    ctx.hub.sendProject(access.project.workspaceId, id, { type: 'project.message', message });
+    return reply.code(201).send({ message });
   });
 
   app.patch('/api/projects/:id', async (req) => {

@@ -1,4 +1,11 @@
-import type { Activity, Project, ProjectParticipant, Session } from '@kovan/shared';
+import type {
+  Activity,
+  Project,
+  ProjectMessage,
+  ProjectParticipant,
+  ServerMessage,
+  Session,
+} from '@kovan/shared';
 import type { HttpMethod } from '../../../shared/api';
 import { api } from './api';
 import { getState, setState } from '../store';
@@ -16,6 +23,7 @@ interface HomeResponse {
   participants: ProjectParticipant[];
   sessions: Session[];
   activity: Activity[];
+  messages: ProjectMessage[];
 }
 
 /** Projects of every visible workspace, for grouping the sidebar. Same trigger as the board. */
@@ -48,6 +56,7 @@ export async function openProject(projectId: string): Promise<void> {
       participants: [],
       sessions: [],
       activity: [],
+      messages: [],
       error: null,
     },
   });
@@ -73,4 +82,22 @@ export async function reloadProjectHome(projectId: string): Promise<void> {
       },
     });
   }
+}
+
+/** Speaks in the open project's conversation; the stream itself arrives over realtime. */
+export async function postProjectMessage(projectId: string, body: string): Promise<void> {
+  await request('POST', `/api/projects/${projectId}/messages`, { body });
+}
+
+/** Live conversation: a message for the open project appends; anything else refreshes nothing. */
+function handleProjectRealtime(message: ServerMessage): void {
+  if (message.type !== 'project.message') return;
+  const home = getState().projectHome;
+  if (!home || home.projectId !== message.message.projectId) return;
+  if (home.messages.some((m) => m.id === message.message.id)) return;
+  setState({ projectHome: { ...home, messages: [...home.messages, message.message] } });
+}
+
+export function initProjects(): void {
+  api.on('brain:message', handleProjectRealtime);
 }

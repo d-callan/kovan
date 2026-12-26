@@ -309,6 +309,125 @@ describe('project collaborator invitations', () => {
     );
   });
 
+  it('runs the project conversation: project people read and post, others cannot', async () => {
+    expect(
+      (await api(collaborator.token, 'GET', `/api/projects/${projectId}/messages`)).status,
+    ).toBe(200);
+    const posted = await api(collaborator.token, 'POST', `/api/projects/${projectId}/messages`, {
+      body: 'Should the first milestone be ingestion or the alignment dashboard?',
+    });
+    expect(posted.status).toBe(201);
+    expect(posted.body.message).toMatchObject({
+      projectId,
+      userId: collaborator.id,
+      body: 'Should the first milestone be ingestion or the alignment dashboard?',
+    });
+    const reply = await api(fullMember.token, 'POST', `/api/projects/${projectId}/messages`, {
+      body: 'Ingestion first: the dashboard is meaningless without data.',
+    });
+    expect(reply.status).toBe(201);
+
+    const list = await api(fullMember.token, 'GET', `/api/projects/${projectId}/messages`);
+    expect(list.status).toBe(200);
+    const bodies = (list.body.messages as { body: string; name: string }[]).map((m) => m.body);
+    expect(bodies).toEqual([
+      'Should the first milestone be ingestion or the alignment dashboard?',
+      'Ingestion first: the dashboard is meaningless without data.',
+    ]);
+    expect((list.body.messages as { name: string }[])[0]!.name).toBe('Collaborator');
+
+    // Empty messages are rejected; outsiders cannot read or post at all.
+    expect(
+      (await api(collaborator.token, 'POST', `/api/projects/${projectId}/messages`, { body: '  ' }))
+        .status,
+    ).toBe(400);
+    expect((await api(outsider.token, 'GET', `/api/projects/${projectId}/messages`)).status).toBe(
+      404,
+    );
+    expect(
+      (await api(outsider.token, 'POST', `/api/projects/${projectId}/messages`, { body: 'hello' }))
+        .status,
+    ).toBe(404);
+  });
+
+  it('fans project conversation messages out per workspace subscriber access', async () => {
+    const legacyUser = await login('conv-legacy', '9', 'conv-legacy@example.com');
+    await api(alice.token, 'POST', `/api/workspaces/${workspaceId}/invites`, {
+      githubLogin: 'conv-legacy',
+      role: 'editor',
+    });
+
+    const legacyWatcher = await connect(h, legacyUser.token);
+    await legacyWatcher.waitFor((m) => m.type === 'welcome');
+    legacyWatcher.send({ type: 'subscribe', workspaceId });
+    const legacySub = await legacyWatcher.waitFor<{ type: string; epoch: string; seq: number }>(
+      (m) => m.type === 'subscribed',
+    );
+
+    const fullWatcher = await connect(h, fullMember.token);
+    await fullWatcher.waitFor((m) => m.type === 'welcome');
+    fullWatcher.send({ type: 'subscribe', workspaceId });
+    const fullSub = await fullWatcher.waitFor<{ type: string; epoch: string; seq: number }>(
+      (m) => m.type === 'subscribed',
+    );
+
+    const collabWatcher = await connect(h, collaborator.token);
+    await collabWatcher.waitFor((m) => m.type === 'welcome');
+    collabWatcher.send({ type: 'subscribe', workspaceId });
+    const collaboratorSub = await collabWatcher.waitFor<{
+      type: string;
+      epoch: string;
+      seq: number;
+    }>((m) => m.type === 'subscribed');
+
+    legacyWatcher.messages.length = 0;
+    fullWatcher.messages.length = 0;
+    collabWatcher.messages.length = 0;
+
+    const posted = await api(collaborator.token, 'POST', `/api/projects/${projectId}/messages`, {
+      body: 'Realtime check: does everyone who should see this see it?',
+    });
+    expect(posted.status).toBe(201);
+
+    // Collaborator and full member receive it through their workspace subscriptions…
+    const collabGot = await collabWatcher.waitFor<{ type: string }>(
+      (m) => m.type === 'project.message',
+    );
+    expect(collabGot.type).toBe('project.message');
+    const fullGot = await fullWatcher.waitFor<{ type: string }>(
+      (m) => m.type === 'project.message',
+    );
+    expect(fullGot.type).toBe('project.message');
+
+    // …the legacy-only member never does.
+    await new Promise((r) => setTimeout(r, 300));
+    expect(
+      legacyWatcher.messages.some((m) => (m as { type: string }).type === 'project.message'),
+    ).toBe(false);
+
+    // Reconnect catch-up applies the same filtering: full member replays it, legacy does not.
+    for (const [token, since, expectMessage] of [
+      [legacyUser.token, legacySub, false],
+      [fullMember.token, fullSub, true],
+      [collaborator.token, collaboratorSub, true],
+    ] as const) {
+      const replay = await connect(h, token);
+      await replay.waitFor((m) => m.type === 'welcome');
+      replay.send({ type: 'subscribe', workspaceId, since });
+      await replay.waitFor((m) => m.type === 'subscribed');
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(
+        replay.messages.some((m) => (m as { type: string }).type === 'project.message'),
+        `conversation replay for ${token}`,
+      ).toBe(expectMessage);
+      replay.close();
+    }
+
+    legacyWatcher.close();
+    fullWatcher.close();
+    collabWatcher.close();
+  });
+
   it('centralizes project authorization across session collaboration surfaces', async () => {
     const legacyUser = await login('project-surface-legacy', '7', 'surface-legacy@example.com');
     await api(alice.token, 'POST', `/api/workspaces/${workspaceId}/invites`, {

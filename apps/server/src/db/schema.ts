@@ -317,6 +317,23 @@ export const projectParticipants = pgTable(
   ],
 );
 
+/** The project's durable conversation: planning discussion, decisions and critique, before and around tasks. */
+export const projectMessages = pgTable(
+  'project_messages',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    body: text('body').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('project_messages_project').on(t.projectId, t.createdAt)],
+);
+
 /** Expiring, revocable links that make someone an explicit participant in one project only. */
 export const projectInvites = pgTable(
   'project_invites',

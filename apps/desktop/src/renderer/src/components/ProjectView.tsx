@@ -1,7 +1,10 @@
 import { t } from '../i18n';
 import { ArrowLeft, Plus, Users } from 'lucide-react';
 import { openNewSession, openSession, sessionState } from '../services/sessions';
+import { postProjectMessage } from '../services/projects';
 import { reloadProjectHome } from '../services/projects';
+import { useState } from 'react';
+import { reportError } from '../store';
 import { showView, useStore } from '../store';
 import { Avatar } from './ui';
 
@@ -94,6 +97,16 @@ export function ProjectView() {
       </div>
 
       <section className="project-section">
+        <h2 className="settings-subhead">{t('Conversation')}</h2>
+        <p className="setting-desc">
+          {t(
+            "The project's durable discussion: ideas, plans and decisions, before and around its tasks.",
+          )}
+        </p>
+        <ProjectConversation projectId={home.projectId} />
+      </section>
+
+      <section className="project-section">
         <h2 className="settings-subhead">{t('Activity')}</h2>
         {home.activity.length === 0 && (
           <p className="setting-desc">{t('Nothing has happened in this project yet.')}</p>
@@ -109,6 +122,64 @@ export function ProjectView() {
           ))}
         </div>
       </section>
+    </div>
+  );
+}
+
+/** The project's durable discussion stream, with a composer at the bottom. */
+function ProjectConversation({ projectId }: { projectId: string }) {
+  const messages = useStore((s) => s.projectHome?.messages ?? []);
+  const me = useStore((s) => s.user?.id);
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState(false);
+  const post = () => {
+    const body = draft.trim();
+    if (!body || busy) return;
+    setBusy(true);
+    postProjectMessage(projectId, body)
+      .then(() => setDraft(''))
+      .catch(reportError)
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div className="project-conversation">
+      {messages.length === 0 && (
+        <p className="setting-desc">
+          {t('Nothing said yet. What is this project trying to find out?')}
+        </p>
+      )}
+      {messages.map((m) => (
+        <div key={m.id} className={`project-message ${m.userId === me ? 'own' : ''}`}>
+          <Avatar name={m.name} />
+          <div className="project-message-body">
+            <div className="small muted">
+              {m.name} · {new Date(m.createdAt).toLocaleString()}
+            </div>
+            <div className="project-message-text">{m.body}</div>
+          </div>
+        </div>
+      ))}
+      <div className="project-composer">
+        <textarea
+          className="input project-composer-input"
+          placeholder={t('Discuss the idea, the plan, what to build first…')}
+          value={draft}
+          rows={2}
+          maxLength={10000}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) post();
+          }}
+        />
+        <button
+          type="button"
+          className="btn btn-primary btn-sm"
+          disabled={busy || !draft.trim()}
+          onClick={post}
+        >
+          {t('Post')}
+        </button>
+      </div>
     </div>
   );
 }

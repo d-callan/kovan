@@ -6,6 +6,7 @@ import { App } from './App';
 import { api } from './services/api';
 import { initAgent, loadExternalAgents, loadModels, loadProviders } from './services/agent';
 import { initCollab } from './services/collab';
+import { initProjects } from './services/projects';
 import { initLiveAgents } from './services/liveAgents';
 import { initFlow } from './services/flow';
 import { initSync } from './services/sync';
@@ -59,6 +60,7 @@ async function boot(): Promise<void> {
   await Promise.all([initTeam(), loadProviders()]);
   initSessions();
   initCollab();
+  initProjects();
   initLiveAgents();
   initFlow();
   initSync();

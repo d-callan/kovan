@@ -10,12 +10,14 @@ import {
 } from '@kovan/shared';
 import { and, eq, isNull, ne, sql } from 'drizzle-orm';
 import type { z } from 'zod';
+import type { ProjectMessage } from '@kovan/shared';
 import { randomToken, sha256 } from '../crypto.js';
 import type { Db } from '../db/client.js';
 import {
   orgMembers,
   orgs,
   projectInvites,
+  projectMessages,
   projectParticipants,
   projects,
   users,
@@ -112,6 +114,46 @@ export class Projects {
         'Only a project owner or an organization administrator can manage this project.',
       );
     return access;
+  }
+
+  /** The project's durable conversation, oldest first. */
+  async listMessages(projectId: string, userId: string, limit = 200): Promise<ProjectMessage[]> {
+    await this.require(projectId, userId);
+    const rows = await this.db
+      .select({
+        id: projectMessages.id,
+        projectId: projectMessages.projectId,
+        userId: users.id,
+        name: users.name,
+        avatarUrl: users.avatarUrl,
+        body: projectMessages.body,
+        createdAt: projectMessages.createdAt,
+      })
+      .from(projectMessages)
+      .innerJoin(users, eq(users.id, projectMessages.userId))
+      .where(eq(projectMessages.projectId, projectId))
+      .orderBy(projectMessages.createdAt)
+      .limit(limit);
+    return rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() }));
+  }
+
+  /** Posts to the project's conversation; everyone with project access may speak. */
+  async postMessage(projectId: string, userId: string, body: string): Promise<ProjectMessage> {
+    await this.require(projectId, userId);
+    const [row] = await this.db
+      .insert(projectMessages)
+      .values({ projectId, userId, body })
+      .returning();
+    const [author] = await this.db.select().from(users).where(eq(users.id, userId));
+    return {
+      id: row!.id,
+      projectId,
+      userId,
+      name: author!.name,
+      avatarUrl: author!.avatarUrl,
+      body: row!.body,
+      createdAt: row!.createdAt.toISOString(),
+    };
   }
 
   /** Projects across an organization visible to this caller. */

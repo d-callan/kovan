@@ -6969,3 +6969,38 @@ button.conflict-open {
   color: var(--fg);
   font-weight: 600;
 }
+
+.project-conversation {
+  max-width: 720px;
+}
+
+.project-message {
+  display: flex;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.project-message-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.project-message-text {
+  white-space: pre-wrap;
+  font-size: 13px;
+  margin-top: 2px;
+}
+
+.project-composer {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  margin-top: 10px;
+}
+
+.project-composer-input {
+  flex: 1;
+  resize: vertical;
+  font-family: inherit;
+}

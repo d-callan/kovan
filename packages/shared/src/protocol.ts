@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { ProjectMessage } from './projects.js';
 import { OrgRoleSchema } from './org.js';
 import { RoleSchema } from './roles.js';
 import type { Activity, Comment, Handoff, Memory, Outcome, Plan } from './collab.js';
@@ -517,6 +518,8 @@ export type ServerMessage =
   | { type: 'approval'; approval: SessionApproval }
   | { type: 'plan'; workspaceId: string; plan: Plan }
   | { type: 'comment'; comment: Comment }
+  /** A message in a project's durable conversation. */
+  | { type: 'project.message'; message: ProjectMessage }
   | { type: 'memory'; memory: Memory }
   | { type: 'activity'; workspaceId: string; activity: Activity }
   | {

@@ -25,6 +25,7 @@ import type {
   Org,
   Project,
   ProjectParticipant,
+  ProjectMessage,
   PresenceEntry,
   Session,
   SessionApproval,
@@ -117,6 +118,8 @@ export interface ProjectHome {
   participants: ProjectParticipant[];
   sessions: Session[];
   activity: Activity[];
+  /** The project's durable conversation, oldest first. */
+  messages: ProjectMessage[];
   error: string | null;
 }
 

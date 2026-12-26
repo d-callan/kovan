@@ -462,6 +462,22 @@ export class Hub {
   }
 
   /**
+   * A project-scoped artifact that belongs to no session (the project conversation): journaled in
+   * workspace order, delivered to workspace subscribers who currently have access to the project.
+   */
+  sendProject(workspaceId: string, projectId: string, message: ServerMessage): void {
+    const text = this.record(workspaceId, message, true, projectId);
+    void this.enqueueFanout(workspaceId, async () => {
+      await Promise.all(
+        [...this.connections].map(async (conn) => {
+          if (!conn.user || !conn.subscriptions.has(workspaceId)) return;
+          if (await this.projectVisible(projectId, conn.user.id)) this.sendText(conn, text);
+        }),
+      );
+    });
+  }
+
+  /**
    * Once to each machine following the workspace or the session (or the given person's).
    * Project-linked room events are journaled in workspace order, but workspace subscribers
    * receive them only when they currently have access to that project.

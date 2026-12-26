@@ -56,6 +56,21 @@ export const ProjectParticipantSchema = z.object({
 });
 export type ProjectParticipant = z.infer<typeof ProjectParticipantSchema>;
 
+export const ProjectMessageSchema = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  userId: z.string(),
+  name: z.string(),
+  avatarUrl: z.string().nullable(),
+  body: z.string(),
+  createdAt: z.string(),
+});
+export type ProjectMessage = z.infer<typeof ProjectMessageSchema>;
+
+export const PostProjectMessageSchema = z.object({
+  body: z.string().trim().min(1).max(10_000),
+});
+
 export const ProjectInviteSchema = z.object({
   id: z.string(),
   projectId: z.string(),
