@@ -818,7 +818,7 @@ Remaining access-control work:
 
 - Extend project-aware authorization as project conversations, specs/documents, proposals, usage records, credentials, repository metadata, issues, pull requests, and task artifacts are introduced.
 - Audit remaining workspace integration/event-stream authorization as project-scoped artifacts begin appearing outside sessions.
-- Add explicit product warnings for machine/dispatch API keys: they are owner-scoped remote-execution credentials even when represented as ordinary integration keys.
+- ~~Add explicit product warnings for machine/dispatch API keys~~ — done: the desktop integrations surfaces now describe dispatch/control/machine scopes as remote-execution credentials, warn inline when execution scopes are selected for a new key, flag execution-capable keys in the key list, and repeat the warning in the copy-the-key panel. Remaining design work: consider narrower connector-only credentials.
 - Add or maintain negative tests for every new protected artifact type, including websocket subscriptions, reconnect journals, cross-organization repository metadata, service keys, and collaborator/full-member/outsider matrices.
 - Decide how workspace/repository administration permissions differ from project visibility before the repository model refactor.
 
@@ -970,7 +970,7 @@ This review reflects the branch after the project-session authorization and mach
 
 ### Code-health findings
 
-- **High-priority security/product risk:** machine/dispatch API keys are owner-scoped remote-execution credentials. The implementation correctly ties them to their creator, but the product does not yet make that power obvious. Add scope warnings before broad hosted use, and consider narrower connector-only credentials.
+- **Security/product risk (partly mitigated):** machine/dispatch API keys are owner-scoped remote-execution credentials. The implementation correctly ties them to their creator, and the desktop key-management UI now makes that power explicit (scope descriptions, creation-time warnings, key-list flags). Remaining: consider narrower connector-only credentials so a machine connector does not need a key with broad workspace authority.
 - **High-priority correctness risk:** repository and credential authorization are still workspace-era concepts. Git relay/repository metadata need repository-scoped authorization and cross-organization negative tests during the repository refactor.
 - **Medium-priority consistency risk:** organization/project access now coexists with legacy workspace membership. This is a deliberate bridge, but every new route should use centralized project-aware authorization rather than copying legacy workspace checks.
 - **Medium-priority connector risk:** process identity and lane completion are correlated rather than strongly verified. A connector-local process id helps, but crash-after-claim, duplicate connector, machine sleep, and checkout-conflict behavior still need integration tests.
@@ -982,7 +982,7 @@ This review reflects the branch after the project-session authorization and mach
 
 The branch is **not yet ready** for a real hosted lab pilot. The largest blockers, in order, are:
 
-1. explicit machine/API-key execution-scope warnings and connector credential design;
+1. connector credential narrowing (execution-scope UI warnings are done);
 2. machine recovery/reassignment/offline policy;
 3. repository-scoped credential and metadata authorization;
 4. real credentialed external-harness smoke verification;
@@ -1105,8 +1105,7 @@ Finish the broader authorization boundary before expanding UI:
 1. Project-scope or explicitly exclude future specs/conversations, usage records, credentials, and repository metadata; do not let them bypass project isolation. Project-linked memory entries are already filtered, but the long-term project memory model is still undecided.
 2. Add negative tests for remaining artifact types, especially cross-organization repository/credential metadata and future project artifacts.
 3. Keep machine dispatch authorization independent from project visibility.
-4. Make machine/dispatch API-key execution scope and risk explicit in product UI.
-5. Design the final project-centric workspace/organization activity feed rather than treating the current legacy/project bridge as the end state.
+4. Design the final project-centric workspace/organization activity feed rather than treating the current legacy/project bridge as the end state.
 
 ### Slice 2 — harden first-class connector assignments
 

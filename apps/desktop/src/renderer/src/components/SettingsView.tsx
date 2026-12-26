@@ -133,6 +133,7 @@ import {
 import { formatCost, MODES } from './AgentPanel';
 import { forgetRecent } from '../services/workspace';
 import { loadAgentSpend, setAgentMonthlyLimit } from '../services/agents';
+import { canExecute } from '../services/apiKeyRisk';
 import { GithubMark } from './Logo';
 import { ModelsPage } from './ModelsPage';
 import { ArenaView } from './ArenaView';
@@ -1147,6 +1148,9 @@ function Organization() {
             those made later too. Machines registered here can work in every workspace whose
             repository they hold, but personal machines still run only their owner&apos;s work.
             Usually what you want; Settings → Workspaces has the same for one workspace only.
+            Because they span every workspace, organization keys with dispatch, control or machine
+            scopes are remote-execution credentials for your whole organization — treat them like
+            passwords to your computers.
           </p>
           <h3 className="settings-subhead">API keys</h3>
           <ApiKeyList key={`org-keys-${org.id}`} base={integrationsOf({ orgId: org.id })} />
@@ -3612,10 +3616,10 @@ function AgentLimitRow({ workspace }: { workspace: Workspace }) {
 }
 
 const SCOPE_TEXT: Record<ApiKeyScope, string> = {
-  read: 'Read sessions, plans and agent work',
-  dispatch: 'Start sessions and delegate work',
-  control: 'Stop, steer and reassign running work',
-  machine: 'Be a machine that runs agents',
+  read: 'Read sessions, plans and agent work — never causes anything to run',
+  dispatch: 'Start sessions: agents that run code on machines',
+  control: 'Steer, stop and retry running work',
+  machine: 'Register machines that execute assigned instructions and push to repositories',
 };
 
 function lastUsed(iso: string | null): string {
@@ -3668,7 +3672,9 @@ function IntegrationsGroup({ owned }: { owned: Workspace[] }) {
       <h3 className="settings-subhead">API keys</h3>
       <p className="setting-desc">
         For other systems that start and follow work here. A key acts as its own member, so it keeps
-        working when people leave; it can never change members or workspace settings.
+        working when people leave; it can never change members or workspace settings. Keys with
+        dispatch, control or machine scopes are remote-execution credentials — treat them like
+        passwords to your computers.
       </p>
       <ApiKeyList key={`keys-${workspace.id}`} base={base} />
       <h3 className="settings-subhead">Machines</h3>
@@ -4031,7 +4037,9 @@ function ApiKeyList({ base }: { base: string }) {
   const [keys, setKeys] = useState<ApiKey[] | null>(null);
   const [name, setName] = useState('');
   const [scopes, setScopes] = useState<ApiKeyScope[]>(['read']);
-  const [made, setMade] = useState<{ name: string; token: string } | null>(null);
+  const [made, setMade] = useState<{ name: string; token: string; executable: boolean } | null>(
+    null,
+  );
   const [copied, setCopied] = useState(false);
   const [confirm, setConfirm] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -4049,7 +4057,7 @@ function ApiKeyList({ base }: { base: string }) {
     setError(null);
     try {
       const out = await createApiKey(base, name.trim(), scopes);
-      setMade({ name: out.key.name, token: out.token });
+      setMade({ name: out.key.name, token: out.token, executable: canExecute(scopes) });
       setCopied(false);
       setName('');
       setScopes(['read']);
@@ -4092,6 +4100,12 @@ function ApiKeyList({ base }: { base: string }) {
           <span className="small muted">
             Send it as <span className="mono">Authorization: Bearer kv_live_…</span>
           </span>
+          {made.executable && (
+            <span className="small danger-text">
+              This key can drive code execution on machines. Store it in a secret manager — never in
+              code, tickets or chat.
+            </span>
+          )}
         </div>
       )}
       {keys?.length === 0 && <p className="setting-desc">No keys yet.</p>}
@@ -4099,7 +4113,7 @@ function ApiKeyList({ base }: { base: string }) {
         <Row
           key={k.id}
           title={k.name}
-          desc={`${k.prefix} · ${k.scopes.join(', ')} · made by ${k.createdByName ?? 'someone who left'} · ${lastUsed(k.lastUsedAt)}`}
+          desc={`${k.prefix} · ${k.scopes.join(', ')} · made by ${k.createdByName ?? 'someone who left'} · ${lastUsed(k.lastUsedAt)}${canExecute(k.scopes) ? ' · remote-execution credential' : ''}`}
         >
           {confirm === k.id ? (
             <>
@@ -4140,6 +4154,15 @@ function ApiKeyList({ base }: { base: string }) {
               </span>
             </label>
           ))}
+          {canExecute(scopes) && (
+            <p className="setting-desc danger-text">
+              With {scopes.filter((x) => x !== 'read').join(' + ')} this key is a remote-control
+              credential: whoever holds it can drive work that runs code on real machines and push
+              to repositories through Kovan, acting as its own member with the access of your
+              workspaces. It keeps working when people leave, so store it in a secret manager and
+              revoke it at once if it may have leaked.
+            </p>
+          )}
           <button
             className="btn btn-sm btn-primary"
             disabled={busy || !name.trim() || scopes.length === 0}
