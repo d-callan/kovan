@@ -9,6 +9,7 @@ import { ChangesView } from '../../components/ChangesView';
 import { Composer } from '../../components/Composer';
 import { KeyboardScreen } from '../../components/KeyboardScreen';
 import { LaneControls } from '../../components/LaneControls';
+import { MachineRunRow } from '../../components/MachineRunRow';
 import { LaneView } from '../../components/LaneView';
 import { TaskList } from '../../components/TaskList';
 import { Avatar, ConnectionBar, Segmented, T } from '../../components/ui';
@@ -126,6 +127,7 @@ export default function SessionScreen() {
               </T>
             )}
           </View>
+          {session.machine && <MachineRunRow session={session} />}
           <Segmented value={tab} options={tabs} onChange={setTab} />
         </View>
         {tab === 'lanes' && (

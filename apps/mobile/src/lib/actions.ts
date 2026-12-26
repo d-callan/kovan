@@ -78,6 +78,24 @@ export function useActions() {
           () => api('POST', '/api/desk', { action: { kind: 'prompt', sessionId, text } }),
           t('Sent to your desktop…'),
         ),
+      /** Asks the owning machine connector to retry failed or stalled work. */
+      machineRetry: (sessionId: string) =>
+        run(
+          () => api('POST', `/api/sessions/${sessionId}/machine-retry`),
+          t('Asked the machine to try again.'),
+        ),
+      /** Asks the owning machine connector to stop the machine run. */
+      machineCancel: (sessionId: string) =>
+        run(
+          () => api('POST', `/api/sessions/${sessionId}/machine-cancel`),
+          t('Asked the machine to stop.'),
+        ),
+      /** Moves stalled or failed work to another of your machines. */
+      machineReassign: (sessionId: string, machineId: string) =>
+        run(
+          () => api('POST', `/api/sessions/${sessionId}/machine-reassign`, { machine: machineId }),
+          t('Moved the work to its new machine.'),
+        ),
       /** An AI teammate gets a lane in the session, run by your desktop on your key. */
       addTeammate: (sessionId: string, agentId: string, name: string) =>
         run(
