@@ -543,6 +543,41 @@ export class SessionService {
     return this.views(visibleRows);
   }
 
+  /** Every session of one project, newest first, once the caller may see the project at all. */
+  async listProject(projectId: string, userId: string): Promise<Session[]> {
+    if (!(await this.projectAccess(projectId, userId))) throw notFound('Project not found');
+    const rows = await this.db
+      .select()
+      .from(sessions)
+      .where(eq(sessions.projectId, projectId))
+      .orderBy(desc(sessions.updatedAt))
+      .limit(200);
+    return this.views(rows);
+  }
+
+  /** Recent activity across all of one project's sessions, newest first, for the project home. */
+  async listProjectActivity(projectId: string, userId: string, limit = 50): Promise<Activity[]> {
+    if (!(await this.projectAccess(projectId, userId))) throw notFound('Project not found');
+    const rows = await this.db
+      .select({ a: activities, name: users.name })
+      .from(activities)
+      .innerJoin(sessions, eq(sessions.id, activities.sessionId))
+      .leftJoin(users, eq(users.id, activities.actorId))
+      .where(eq(sessions.projectId, projectId))
+      .orderBy(desc(activities.createdAt))
+      .limit(limit);
+    return rows.map(({ a, name }) => ({
+      id: a.id,
+      sessionId: a.sessionId,
+      actorId: a.actorId,
+      actorName: name,
+      kind: a.kind as ActivityKind,
+      text: a.text,
+      detail: a.detail,
+      createdAt: a.createdAt.toISOString(),
+    }));
+  }
+
   private toApproval(row: typeof sessionApprovals.$inferSelect): SessionApproval {
     return {
       sessionId: row.sessionId,

@@ -53,6 +53,19 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext): vo
     return { project: await ctx.projects.get(id, user.id) };
   });
 
+  // The project home in one call: what it is, who's in it, its sessions and what's happened.
+  app.get('/api/projects/:id/home', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = ProjectParams.parse(req.params);
+    const [project, participants, sessionList, activity] = await Promise.all([
+      ctx.projects.get(id, user.id),
+      ctx.projects.participants(id, user.id),
+      ctx.sessions.listProject(id, user.id),
+      ctx.sessions.listProjectActivity(id, user.id),
+    ]);
+    return { project, participants, sessions: sessionList, activity };
+  });
+
   app.patch('/api/projects/:id', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = ProjectParams.parse(req.params);

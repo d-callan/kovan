@@ -255,6 +255,60 @@ describe('project collaborator invitations', () => {
     ).toBe(200);
   });
 
+  it('serves the project home to project people only: detail, participants, sessions, activity', async () => {
+    const first = await api(collaborator.token, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+      projectId,
+      title: 'Home session one',
+      branch: 'kovan/home-one',
+    });
+    const second = await api(fullMember.token, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+      projectId,
+      title: 'Home session two',
+      branch: 'kovan/home-two',
+    });
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    // Something happening in a project session is project activity.
+    await api(collaborator.token, 'POST', `/api/sessions/${first.body.session.id}/join`, {
+      mode: 'watch',
+    });
+
+    const home = await api(collaborator.token, 'GET', `/api/projects/${projectId}/home`);
+    expect(home.status).toBe(200);
+    expect(home.body.project).toMatchObject({ id: projectId, name: 'Cryo-EM analysis' });
+    expect(home.body.participants.length).toBeGreaterThan(0);
+    const homeSessions = home.body.sessions as { id: string; projectId: string }[];
+    expect(homeSessions.map((x) => x.id)).toEqual(
+      expect.arrayContaining([first.body.session.id, second.body.session.id]),
+    );
+    expect(homeSessions.every((x) => x.projectId === projectId)).toBe(true);
+    // Unlinked workspace sessions never appear in the project home.
+    const legacy = await api(alice.token, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+      title: 'Unlinked home-test session',
+      branch: 'kovan/unlinked-home',
+    });
+    expect(legacy.status).toBe(200);
+    expect(homeSessions.map((x) => x.id)).not.toContain(legacy.body.session.id);
+    const kinds = (home.body.activity as { sessionId: string; kind: string }[]).filter(
+      (a) => a.sessionId === first.body.session.id,
+    );
+    expect(kinds.length).toBeGreaterThan(0);
+
+    // Full members read the same home; outsiders and legacy-only members do not.
+    expect((await api(fullMember.token, 'GET', `/api/projects/${projectId}/home`)).status).toBe(
+      200,
+    );
+    expect((await api(outsider.token, 'GET', `/api/projects/${projectId}/home`)).status).toBe(404);
+    const legacyOnly = await login('legacy-only', '8', 'legacy-only@example.com');
+    await api(alice.token, 'POST', `/api/workspaces/${workspaceId}/invites`, {
+      githubLogin: 'legacy-only',
+      role: 'editor',
+    });
+    expect((await api(legacyOnly.token, 'GET', `/api/projects/${projectId}/home`)).status).toBe(
+      404,
+    );
+  });
+
   it('centralizes project authorization across session collaboration surfaces', async () => {
     const legacyUser = await login('project-surface-legacy', '7', 'surface-legacy@example.com');
     await api(alice.token, 'POST', `/api/workspaces/${workspaceId}/invites`, {

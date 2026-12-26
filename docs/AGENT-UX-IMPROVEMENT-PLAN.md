@@ -1125,10 +1125,29 @@ First-class `machine_runs` records, atomic claiming, connector execution, lease 
 
 ### Slice 4 — project/task refactor and planning artifacts
 
-1. Rename/refactor sessions to tasks under projects.
-2. Move lanes/runs/events/transcripts/comments/usage/machine assignments with them.
-3. Implement project chat/spec/proposals/tasks.
-4. Establish migration discipline before real users create data.
+Scoped into ordered, individually committable increments (design review 2025, after realtime fanout and machine recovery landed):
+
+**Design decisions**
+
+1. **Evolution, not a parallel object.** The current session is already the durable-ish work object people discuss, comment on, and attach artifacts to; `machine_runs` and lanes/turns/transcripts are the execution state hanging off it. "Task" is therefore the _evolution_ of today's session — not a new object beside it. The rename is user-facing vocabulary first, then API/schema last, when everything already behaves like a task.
+2. **Every task belongs to a project.** Nullable `projectId` was a bridge. A workspace gets a default project so small workspaces stay zero-friction; existing sessions migrate into it. After that, project isolation is total and the legacy-workspace authorization bridge can shrink.
+3. **Project conversation is one durable stream per project to start**, not threaded forums. It reuses the session-comment/mention patterns (realtime fanout is already project-aware) but is a new table: project conversations survive tasks and must not vanish with them. Threading/proposals can layer on later as explicit decision records.
+4. **Spec is one living markdown document per project to start**, versioned, editable by participants, readable by agents. Separate multi-document support is a later expansion, not a v1 requirement.
+5. **Execution state stays put.** Lanes, turns, transcripts, and machine runs remain attached to the task. No separate run object yet — `machine_runs` already is one.
+6. **Migration discipline before real data.** No more destructive reset migrations once any real lab data exists; migrations are tested in CI against the prior schema.
+
+**Increments**
+
+1. **4.1 Project home foundation** — server: one project-scoped aggregation endpoint (detail + participants + its sessions + recent activity), authorized per project. Desktop: a project page as the navigation entry point where everything project-scoped will live.
+2. **4.2 Project conversations** — durable project-scoped discussion stream: table, realtime delivery through the project-aware fanout, mention support so AI teammates can critique plans (principle 7), desktop surface in the project home, phone read/post.
+3. **4.3 Project spec** — one living versioned markdown spec per project: table with revision history, edit surface, agents can read it as context.
+4. **4.4 Tasks require projects** — default project per workspace + data migration, `projectId` required for new sessions, session-creation UX picks a project, shrink legacy-workspace authorization paths accordingly.
+5. **4.5 Durable task lifecycle** — task states beyond execution (draft/ready/active/review/done/archived) so a task is durable work, not an execution instance; execution becomes one phase.
+6. **4.6 Vocabulary and API rename** — user-facing session→task everywhere, then API/schema rename as the final cutover (no backward-compat adapters, per the standing rule).
+7. **4.7 Migration discipline** — CI migration validation; destructive resets forbidden once real data exists. (Do early if a hosted pilot approaches.)
+8. **4.8 Proposals/decisions** — explicit decision records in project conversations, only if the plain stream proves insufficient.
+
+Sequencing note: discovery workstreams (Slice 5) are essentially _projects without a workspace/repository_, so 4.2/4.3 build the exact infrastructure discovery needs — conversation, notes/spec fragments, agent critique. Do not start Slice 5 before 4.2.
 
 ### Slice 5 — early discovery/exploration workstreams
 
