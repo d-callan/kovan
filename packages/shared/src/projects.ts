@@ -14,6 +14,8 @@ export const ProjectSchema = z.object({
   createdBy: z.string().nullable(),
   createdAt: z.string(),
   archivedAt: z.string().nullable(),
+  /** planning: the plan is being shaped; implementation: approved tasks execute. */
+  mode: z.enum(['planning', 'implementation']),
   access: ProjectAccessSchema,
   /** Project owners and organization owner/admins may manage participants and invitations. */
   canManage: z.boolean(),
@@ -87,6 +89,16 @@ export const SaveProjectPlanSchema = z.object({
   baseRevision: z.number().int().min(0),
   body: z.string().max(200_000),
 });
+
+/** Graduation state: which owner-role participants must approve, and who already has. */
+export const ProjectGraduationSchema = z.object({
+  projectId: z.string(),
+  required: z.array(z.object({ userId: z.string(), name: z.string() })),
+  approved: z.array(z.object({ userId: z.string(), name: z.string() })),
+  /** True once every required approver has approved — at which point the project has graduated. */
+  complete: z.boolean(),
+});
+export type ProjectGraduation = z.infer<typeof ProjectGraduationSchema>;
 
 export const ProjectInviteSchema = z.object({
   id: z.string(),

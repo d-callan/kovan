@@ -5,6 +5,7 @@ import {
   type OrgRole,
   type Project,
   type ProjectAccess,
+  type ProjectGraduation,
   type ProjectMessage,
   type ProjectPlan,
   type ProjectParticipant,
@@ -17,6 +18,7 @@ import type { Db } from '../db/client.js';
 import {
   orgMembers,
   orgs,
+  projectGraduationApprovals,
   projectInvites,
   projectMessages,
   projectParticipants,
@@ -71,6 +73,7 @@ export class Projects {
       createdBy: row.createdBy,
       createdAt: row.createdAt.toISOString(),
       archivedAt: row.archivedAt?.toISOString() ?? null,
+      mode: row.mode,
       access,
       canManage,
     };
@@ -116,6 +119,85 @@ export class Projects {
         'Only a project owner or an organization administrator can manage this project.',
       );
     return access;
+  }
+
+  /**
+   * Graduation state: the project owner/creator approves by default — and since ownership is
+   * manageable per project, the owner role IS the stakeholder list: a project that needs more
+   * sign-off adds the stakeholders as owners. Org members without ownership cannot approve.
+   */
+  async graduation(projectId: string, userId: string): Promise<ProjectGraduation> {
+    await this.require(projectId, userId);
+    const owners = await this.db
+      .select({ userId: users.id, name: users.name })
+      .from(projectParticipants)
+      .innerJoin(users, eq(users.id, projectParticipants.userId))
+      .where(
+        and(eq(projectParticipants.projectId, projectId), eq(projectParticipants.role, 'owner')),
+      );
+    const approved = await this.db
+      .select({ userId: users.id, name: users.name })
+      .from(projectGraduationApprovals)
+      .innerJoin(users, eq(users.id, projectGraduationApprovals.userId))
+      .where(eq(projectGraduationApprovals.projectId, projectId));
+    const ownerIds = new Set(owners.map((o) => o.userId));
+    const validApproved = approved.filter((a) => ownerIds.has(a.userId));
+    return {
+      projectId,
+      required: owners,
+      approved: validApproved,
+      complete: owners.length > 0 && validApproved.length >= owners.length,
+    };
+  }
+
+  /**
+   * Records the caller's approval; when every owner-participant has approved, the project
+   * graduates to implementation mode. Returns whether the mode changed.
+   */
+  async approveGraduation(projectId: string, userId: string): Promise<boolean> {
+    const access = await this.require(projectId, userId);
+    if (access.project.mode === 'implementation') return false;
+    if (access.participant?.role !== 'owner')
+      throw forbidden(
+        'Graduation approval belongs to the project owners. Ask one of them to approve, or to make you an owner.',
+      );
+    await this.db
+      .insert(projectGraduationApprovals)
+      .values({ projectId, userId })
+      .onConflictDoNothing();
+    const state = await this.graduation(projectId, userId);
+    if (!state.complete) return false;
+    await this.db
+      .update(projects)
+      .set({ mode: 'implementation' })
+      .where(eq(projects.id, projectId));
+    return true;
+  }
+
+  /** Takes back the caller's approval, while the project is still planning. */
+  async rescindGraduation(projectId: string, userId: string): Promise<void> {
+    const access = await this.require(projectId, userId);
+    if (access.project.mode === 'implementation')
+      throw conflict('The project already graduated; return it to planning instead.');
+    await this.db
+      .delete(projectGraduationApprovals)
+      .where(
+        and(
+          eq(projectGraduationApprovals.projectId, projectId),
+          eq(projectGraduationApprovals.userId, userId),
+        ),
+      );
+  }
+
+  /** Returns the project to planning mode (owner action), clearing all approvals. */
+  async returnToPlanning(projectId: string, userId: string): Promise<void> {
+    const access = await this.require(projectId, userId);
+    if (access.participant?.role !== 'owner')
+      throw forbidden('Only a project owner can return the project to planning.');
+    await this.db.update(projects).set({ mode: 'planning' }).where(eq(projects.id, projectId));
+    await this.db
+      .delete(projectGraduationApprovals)
+      .where(eq(projectGraduationApprovals.projectId, projectId));
   }
 
   /** The project's living plan document: its current revision, or revision 0 when never written. */

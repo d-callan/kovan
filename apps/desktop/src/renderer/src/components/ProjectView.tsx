@@ -1,7 +1,13 @@
 import { t } from '../i18n';
 import { ArrowLeft, Plus, Users } from 'lucide-react';
 import { openNewSession, openSession, sessionState } from '../services/sessions';
-import { postProjectMessage, saveProjectPlan } from '../services/projects';
+import {
+  approveGraduation,
+  postProjectMessage,
+  rescindGraduation,
+  returnToPlanning,
+  saveProjectPlan,
+} from '../services/projects';
 import { reloadProjectHome } from '../services/projects';
 import { useState } from 'react';
 import { reportError } from '../store';
@@ -203,6 +209,9 @@ function ProjectPlanSection({ projectId }: { projectId: string }) {
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const graduation = useStore((s) => s.projectHome?.graduation ?? null);
+  const project = useStore((s) => s.projectHome?.project ?? null);
+  const meId = useStore((s) => s.user?.id);
   if (!plan) return null;
   const start = () => {
     setDraft(plan.body);
@@ -218,9 +227,19 @@ function ProjectPlanSection({ projectId }: { projectId: string }) {
       .catch((e) => setError(e instanceof Error ? e.message : String(e)))
       .finally(() => setBusy(false));
   };
+  const bar = (
+    <GraduationBar
+      projectId={projectId}
+      mode={project?.mode ?? 'planning'}
+      access={project?.access ?? null}
+      graduation={graduation}
+      meId={meId ?? null}
+    />
+  );
   if (editing)
     return (
       <div className="project-plan-editor">
+        {bar}
         <textarea
           className="input project-plan-textarea"
           value={draft}
@@ -245,6 +264,7 @@ function ProjectPlanSection({ projectId }: { projectId: string }) {
     );
   return (
     <div className="project-plan">
+      {bar}
       {plan.body ? (
         <div className="project-plan-body">
           <Markdown text={plan.body} />
@@ -265,6 +285,89 @@ function ProjectPlanSection({ projectId }: { projectId: string }) {
           </span>
         )}
       </div>
+    </div>
+  );
+}
+
+/**
+ * Where the project stands: planning until the owner-participants approve the plan, implementation
+ * after. Owners approve or take their approval back; anyone sees honestly whose approval is missing.
+ */
+function GraduationBar({
+  projectId,
+  mode,
+  access,
+  graduation,
+  meId,
+}: {
+  projectId: string;
+  mode: 'planning' | 'implementation';
+  access: string | null;
+  graduation: {
+    required: { userId: string; name: string }[];
+    approved: { userId: string; name: string }[];
+  } | null;
+  meId: string | null;
+}) {
+  const [busy, setBusy] = useState(false);
+  if (mode === 'implementation')
+    return (
+      <div className="project-graduation-bar">
+        <span className="small">
+          {t('Implementation mode: the plan is approved and tasks execute.')}
+        </span>
+        {access === 'owner' && (
+          <button
+            className="btn btn-sm btn-ghost"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              returnToPlanning(projectId)
+                .catch(reportError)
+                .finally(() => setBusy(false));
+            }}
+          >
+            {t('Return to planning')}
+          </button>
+        )}
+      </div>
+    );
+  const approvedIds = new Set((graduation?.approved ?? []).map((a) => a.userId));
+  const missing = (graduation?.required ?? []).filter((r) => !approvedIds.has(r.userId));
+  const mineApproved = meId ? approvedIds.has(meId) : false;
+  const mine = access === 'owner';
+  const act = (fn: (id: string) => Promise<void>) => {
+    setBusy(true);
+    fn(projectId)
+      .catch(reportError)
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div className="project-graduation-bar">
+      <span className="small">
+        {missing.length === 0
+          ? t('Every owner approved; graduating…')
+          : t('Planning mode: graduates when every project owner approves the plan.')}
+        {missing.length > 0 && ` ${t('Waiting on')} ${missing.map((m) => m.name).join(', ')}.`}
+      </span>
+      {mine &&
+        (mineApproved ? (
+          <button
+            className="btn btn-sm btn-ghost"
+            disabled={busy}
+            onClick={() => act(rescindGraduation)}
+          >
+            {t('Take my approval back')}
+          </button>
+        ) : (
+          <button
+            className="btn btn-sm btn-primary"
+            disabled={busy}
+            onClick={() => act(approveGraduation)}
+          >
+            {t('Approve the plan')}
+          </button>
+        ))}
     </div>
   );
 }

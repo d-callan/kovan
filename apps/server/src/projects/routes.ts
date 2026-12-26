@@ -59,15 +59,70 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext): vo
   app.get('/api/projects/:id/home', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = ProjectParams.parse(req.params);
-    const [project, participants, sessionList, activity, messages, plan] = await Promise.all([
-      ctx.projects.get(id, user.id),
-      ctx.projects.participants(id, user.id),
-      ctx.sessions.listProject(id, user.id),
-      ctx.sessions.listProjectActivity(id, user.id),
-      ctx.projects.listMessages(id, user.id, 100),
-      ctx.projects.getPlan(id, user.id),
-    ]);
-    return { project, participants, sessions: sessionList, activity, messages, plan };
+    const [project, participants, sessionList, activity, messages, plan, graduation] =
+      await Promise.all([
+        ctx.projects.get(id, user.id),
+        ctx.projects.participants(id, user.id),
+        ctx.sessions.listProject(id, user.id),
+        ctx.sessions.listProjectActivity(id, user.id),
+        ctx.projects.listMessages(id, user.id, 100),
+        ctx.projects.getPlan(id, user.id),
+        ctx.projects.graduation(id, user.id),
+      ]);
+    return { project, participants, sessions: sessionList, activity, messages, plan, graduation };
+  });
+
+  // Graduation: owner-participants approve the plan; unanimity flips the project to implementation.
+  app.get('/api/projects/:id/graduation', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = ProjectParams.parse(req.params);
+    return { graduation: await ctx.projects.graduation(id, user.id) };
+  });
+
+  app.post('/api/projects/:id/graduation-approval', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = ProjectParams.parse(req.params);
+    const graduated = await ctx.projects.approveGraduation(id, user.id);
+    const access = await ctx.projects.require(id, user.id);
+    ctx.hub.sendProject(access.project.workspaceId, id, {
+      type: 'project.graduation',
+      projectId: id,
+    });
+    if (graduated) {
+      await ctx.audit.record({
+        orgId: access.project.orgId,
+        workspaceId: access.project.workspaceId,
+        actor: user,
+        action: 'project.graduated',
+        target: access.project.name,
+        req,
+      });
+    }
+    return { graduation: await ctx.projects.graduation(id, user.id), graduated };
+  });
+
+  app.delete('/api/projects/:id/graduation-approval', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = ProjectParams.parse(req.params);
+    await ctx.projects.rescindGraduation(id, user.id);
+    const access = await ctx.projects.require(id, user.id);
+    ctx.hub.sendProject(access.project.workspaceId, id, {
+      type: 'project.graduation',
+      projectId: id,
+    });
+    return { graduation: await ctx.projects.graduation(id, user.id) };
+  });
+
+  app.post('/api/projects/:id/return-to-planning', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = ProjectParams.parse(req.params);
+    await ctx.projects.returnToPlanning(id, user.id);
+    const access = await ctx.projects.require(id, user.id);
+    ctx.hub.sendProject(access.project.workspaceId, id, {
+      type: 'project.graduation',
+      projectId: id,
+    });
+    return { project: await ctx.projects.get(id, user.id) };
   });
 
   // The project's living plan document: read by everyone with access, written revision by revision.

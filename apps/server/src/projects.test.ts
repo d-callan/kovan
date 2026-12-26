@@ -476,6 +476,63 @@ describe('project collaborator invitations', () => {
     ).toBe(404);
   });
 
+  it('graduates the project to implementation when every owner approves the plan', async () => {
+    // The project starts in planning mode; its creator (the full member) is its owner.
+    const home = await api(fullMember.token, 'GET', `/api/projects/${projectId}/home`);
+    expect(home.body.project.mode).toBe('planning');
+    expect(home.body.graduation.required.map((r: { userId: string }) => r.userId)).toEqual([
+      fullMember.id,
+    ]);
+    expect(home.body.graduation.complete).toBe(false);
+
+    // Participants without the owner role cannot approve; outsiders cannot even read the state.
+    const collabApprove = await api(
+      collaborator.token,
+      'POST',
+      `/api/projects/${projectId}/graduation-approval`,
+    );
+    expect(collabApprove.status).toBe(403);
+    expect((await api(outsider.token, 'GET', `/api/projects/${projectId}/graduation`)).status).toBe(
+      404,
+    );
+
+    // The single owner approves: with unanimity the project graduates immediately.
+    const approved = await api(
+      fullMember.token,
+      'POST',
+      `/api/projects/${projectId}/graduation-approval`,
+    );
+    expect(approved.status).toBe(200);
+    expect(approved.body.graduated).toBe(true);
+    expect(approved.body.graduation.complete).toBe(true);
+    const after = await api(fullMember.token, 'GET', `/api/projects/${projectId}`);
+    expect(after.body.project.mode).toBe('implementation');
+
+    // Approving again is a no-op; rescinding after graduation is rejected honestly.
+    const again = await api(
+      fullMember.token,
+      'POST',
+      `/api/projects/${projectId}/graduation-approval`,
+    );
+    expect(again.body.graduated).toBe(false);
+    expect(
+      (await api(fullMember.token, 'DELETE', `/api/projects/${projectId}/graduation-approval`))
+        .status,
+    ).toBe(409);
+
+    // An owner can return the project to planning; approvals reset for the next round.
+    const back = await api(
+      fullMember.token,
+      'POST',
+      `/api/projects/${projectId}/return-to-planning`,
+    );
+    expect(back.status).toBe(200);
+    expect(back.body.project.mode).toBe('planning');
+    const reset = await api(fullMember.token, 'GET', `/api/projects/${projectId}/graduation`);
+    expect(reset.body.graduation.approved).toEqual([]);
+    expect(reset.body.graduation.complete).toBe(false);
+  });
+
   it('centralizes project authorization across session collaboration surfaces', async () => {
     const legacyUser = await login('project-surface-legacy', '7', 'surface-legacy@example.com');
     await api(alice.token, 'POST', `/api/workspaces/${workspaceId}/invites`, {

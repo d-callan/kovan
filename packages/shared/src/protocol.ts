@@ -522,6 +522,8 @@ export type ServerMessage =
   | { type: 'project.message'; message: ProjectMessage }
   /** The project's plan document gained a revision. */
   | { type: 'project.plan'; projectId: string; revision: number }
+  /** The project's graduation state or mode changed. */
+  | { type: 'project.graduation'; projectId: string }
   | { type: 'memory'; memory: Memory }
   | { type: 'activity'; workspaceId: string; activity: Activity }
   | {

@@ -291,6 +291,10 @@ export const projects = pgTable(
     name: text('name').notNull(),
     summary: text('summary').notNull().default(''),
     color: text('color'),
+    /** planning: the plan is being shaped; implementation: approved tasks execute. */
+    mode: text('mode', { enum: ['planning', 'implementation'] })
+      .notNull()
+      .default('planning'),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     createdAt: createdAt(),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
@@ -333,6 +337,21 @@ export const projectMessages = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index('project_messages_project').on(t.projectId, t.createdAt)],
+);
+
+/** Owner-role participants' approvals to graduate the project from planning to implementation. */
+export const projectGraduationApprovals = pgTable(
+  'project_graduation_approvals',
+  {
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.userId] })],
 );
 
 /**

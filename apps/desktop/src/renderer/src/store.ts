@@ -27,6 +27,7 @@ import type {
   ProjectParticipant,
   ProjectMessage,
   ProjectPlan,
+  ProjectGraduation,
   PresenceEntry,
   Session,
   SessionApproval,
@@ -123,6 +124,8 @@ export interface ProjectHome {
   messages: ProjectMessage[];
   /** The living plan document: its body and the revision the view is based on. */
   plan: ProjectPlan | null;
+  /** Which owner-participants must approve graduation, and who already has. */
+  graduation: ProjectGraduation | null;
   error: string | null;
 }
 

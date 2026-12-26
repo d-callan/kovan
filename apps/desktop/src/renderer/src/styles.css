@@ -7027,3 +7027,15 @@ button.conflict-open {
   gap: 10px;
   margin-top: 8px;
 }
+
+.project-graduation-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin-bottom: 10px;
+  max-width: 720px;
+}

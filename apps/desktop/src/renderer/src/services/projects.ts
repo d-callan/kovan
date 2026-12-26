@@ -4,6 +4,7 @@ import type {
   ProjectMessage,
   ProjectParticipant,
   ProjectPlan,
+  ProjectGraduation,
   ServerMessage,
   Session,
 } from '@kovan/shared';
@@ -26,6 +27,7 @@ interface HomeResponse {
   activity: Activity[];
   messages: ProjectMessage[];
   plan: ProjectPlan;
+  graduation: ProjectGraduation;
 }
 
 /** Projects of every visible workspace, for grouping the sidebar. Same trigger as the board. */
@@ -60,6 +62,7 @@ export async function openProject(projectId: string): Promise<void> {
       activity: [],
       messages: [],
       plan: null,
+      graduation: null,
       error: null,
     },
   });
@@ -108,7 +111,30 @@ export async function postProjectMessage(projectId: string, body: string): Promi
 }
 
 /** Live conversation: a message for the open project appends; anything else refreshes nothing. */
+/** Approves graduation as an owner-participant; unanimity flips the project to implementation. */
+export async function approveGraduation(projectId: string): Promise<void> {
+  await request('POST', `/api/projects/${projectId}/graduation-approval`);
+  await reloadProjectHome(projectId);
+}
+
+/** Takes the caller's graduation approval back while the project is still planning. */
+export async function rescindGraduation(projectId: string): Promise<void> {
+  await request('DELETE', `/api/projects/${projectId}/graduation-approval`);
+  await reloadProjectHome(projectId);
+}
+
+/** Returns the project to planning mode, clearing all approvals (owner action). */
+export async function returnToPlanning(projectId: string): Promise<void> {
+  await request('POST', `/api/projects/${projectId}/return-to-planning`);
+  await reloadProjectHome(projectId);
+}
+
 function handleProjectRealtime(message: ServerMessage): void {
+  if (message.type === 'project.graduation') {
+    const openHome = getState().projectHome;
+    if (openHome?.projectId === message.projectId) void reloadProjectHome(openHome.projectId);
+    return;
+  }
   if (message.type === 'project.plan') {
     const open = getState().projectHome;
     // A newer revision landed elsewhere: reload so the view never edits a silently stale base.
