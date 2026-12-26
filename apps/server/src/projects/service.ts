@@ -434,6 +434,18 @@ export class Projects {
       throw conflict('This invite has expired. Ask for a new one.');
     if (invite.acceptedAt && invite.acceptedBy !== userId)
       throw conflict('Someone already joined with this invite. Ask for a new one.');
+    const [person] = await this.db.select().from(users).where(eq(users.id, userId));
+    if (!person) throw notFound('User not found');
+    if (
+      invite.githubLogin &&
+      person.githubLogin?.toLowerCase() !== invite.githubLogin.toLowerCase()
+    )
+      throw forbidden('This invitation is for a different GitHub account.');
+    if (
+      invite.email &&
+      (!person.emailVerifiedAt || person.email?.toLowerCase() !== invite.email.toLowerCase())
+    )
+      throw forbidden('This invitation is for a different verified email address.');
     const [project] = await this.db
       .select()
       .from(projects)

@@ -173,6 +173,17 @@ describe('project collaborator invitations', () => {
     expect(again.status).toBe(200);
   });
 
+  it('does not let a different verified account accept an email invitation', async () => {
+    const invited = await api(fullMember.token, 'POST', `/api/projects/${projectId}/invites`, {
+      email: 'project-recipient@example.com',
+    });
+    const wrongToken = new URL(invited.body.invite.link as string).searchParams.get('t')!;
+    const accepted = await api(outsider.token, 'POST', '/api/project-invites/accept', {
+      token: wrongToken,
+    });
+    expect(accepted.status).toBe(403);
+  });
+
   it('does not let collaborators manage invitations or enumerate organization members through projects', async () => {
     const participants = await api(
       collaborator.token,

@@ -828,7 +828,7 @@ This is now the critical path and is required before a hosted lab pilot. It shou
 - Add first-owner/admin bootstrap and invitation/approval flows for full members.
 - Introduce organization membership classes: owner/admin, full member, guest/collaborator.
 - Introduce the minimal first-class project entity needed for membership/invitation authorization, even before the full task refactor.
-- Implement expiring, revocable project invitations for collaborators without making them full organization members; record inviter and acceptance.
+- Implement expiring, revocable, recipient-bound project invitations for collaborators without making them full organization members; record inviter and acceptance.
 - Give full organization members implicit project visibility.
 - Restrict collaborators to explicitly invited projects.
 - Restrict organization directory visibility for collaborators.
