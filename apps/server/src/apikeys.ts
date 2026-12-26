@@ -30,6 +30,7 @@ const WRITES: Record<string, ApiKeyScope[]> = {
   'POST /api/machine-runs/:id/claim': ['machine'],
   'POST /api/machine-runs/:id/report': ['machine'],
   'POST /api/sessions/:id/machine-retry': ['control'],
+  'POST /api/sessions/:id/machine-reassign': ['control'],
   'POST /api/sessions/:id/machine-cancel': ['control'],
   'PUT /api/sessions/:id/changes': ['machine'],
   // Git through Kovan: fetching is reading, pushing is a machine's work.

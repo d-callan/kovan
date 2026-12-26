@@ -61,6 +61,16 @@ export async function retryMachineRun(sessionId: string): Promise<void> {
   }
 }
 
+/** Moves stalled or failed assigned work to another of the owner's machines. */
+export async function reassignMachineRun(sessionId: string, machineId: string): Promise<void> {
+  try {
+    await request('POST', `/api/sessions/${sessionId}/machine-reassign`, { machine: machineId });
+    toast('Moved the work to its new machine.');
+  } catch (error) {
+    reportError(error);
+  }
+}
+
 /** Asks the owning machine connector to stop assigned work. */
 export async function cancelMachineRun(sessionId: string): Promise<void> {
   try {

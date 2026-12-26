@@ -1,4 +1,11 @@
-import { can, mayActOnLane, type LaneEvent, type Participant, type Session } from '@kovan/shared';
+import {
+  can,
+  mayActOnLane,
+  type LaneEvent,
+  type Machine,
+  type Participant,
+  type Session,
+} from '@kovan/shared';
 import { t } from '../i18n';
 import {
   ArrowLeft,
@@ -46,6 +53,7 @@ import {
   openSession,
   cancelMachineRun,
   openSessionCheckout,
+  reassignMachineRun,
   retryMachineRun,
   sessionState,
   watchSession,
@@ -59,7 +67,7 @@ import { openWorkspace } from '../services/workspace';
 import { ReplayView } from './ReplayView';
 import { SessionFiles } from '../fileOpener';
 import { TaskGraph } from './TaskGraph';
-import { workspaceMode } from '../services/team';
+import { loadMachines, workspaceMode } from '../services/team';
 import { laneRoute, type Subagent } from '@kovan/shared';
 import { addAiToSession } from '../services/agents';
 import { PlanPanel } from './PlanPanel';
@@ -86,7 +94,9 @@ function machineRunText(session: Session): string {
   if (run.status === 'succeeded')
     return `Completed${run.endedAt ? ` ${new Date(run.endedAt).toLocaleString()}` : ''}`;
   if (session.machineOnline === false)
-    return 'Machine offline: the connector may have crashed or gone to sleep';
+    return run.status === 'queued'
+      ? 'Queued: the machine is offline and picks this up when it wakes'
+      : 'Machine offline: the connector may have crashed or gone to sleep';
   if (run.cancellationRequestedAt) return 'Cancellation requested; waiting for the connector';
   if ((run.status === 'running' || run.status === 'claimed') && !run.active)
     return run.status === 'running'
@@ -552,6 +562,9 @@ function SessionTab({ session }: { session: Session }) {
   const presence = useStore((s) => s.presence[session.workspaceId] ?? NONE_LIST);
   const role = useStore((s) => s.teamWorkspaces.find((w) => w.id === session.workspaceId)?.role);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const [moveTargets, setMoveTargets] = useState<Machine[] | null>(null);
+  const [moveTarget, setMoveTarget] = useState('');
   const canDelete = Boolean(
     role && (can(role, 'session.delete') || session.createdBy === user?.id),
   );
@@ -744,6 +757,61 @@ function SessionTab({ session }: { session: Session }) {
                 Retry on this machine
               </button>
             )}
+            {canRetryMachineRun(session) &&
+              (moving ? (
+                <div className="machine-move">
+                  {moveTargets === null ? (
+                    <span className="muted small">Loading your machines…</span>
+                  ) : moveTargets.length === 0 ? (
+                    <span className="muted small">No other machine of yours is here.</span>
+                  ) : (
+                    <>
+                      <select
+                        className="select"
+                        value={moveTarget}
+                        onChange={(e) => setMoveTarget(e.target.value)}
+                      >
+                        {moveTargets.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name}
+                            {m.online ? '' : ' (offline — queues)'}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        className="btn btn-sm btn-primary"
+                        disabled={!moveTarget}
+                        onClick={() => {
+                          setMoving(false);
+                          void reassignMachineRun(session.id, moveTarget);
+                        }}
+                      >
+                        Move here
+                      </button>
+                    </>
+                  )}
+                  <button className="btn btn-sm" onClick={() => setMoving(false)}>
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  className="btn btn-sm"
+                  onClick={() => {
+                    setMoving(true);
+                    setMoveTargets(null);
+                    void loadMachines(`/api/workspaces/${session.workspaceId}`)
+                      .then((list) => {
+                        const others = list.filter((m) => m.id !== session.machine?.id);
+                        setMoveTargets(others);
+                        setMoveTarget(others[0]?.id ?? '');
+                      })
+                      .catch(() => setMoveTargets([]));
+                  }}
+                >
+                  Move to another machine
+                </button>
+              ))}
             {canCancelMachineRun(session) && (
               <button className="btn btn-sm" onClick={() => void cancelMachineRun(session.id)}>
                 Cancel machine run

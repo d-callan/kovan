@@ -73,6 +73,16 @@ export function registerMachineRoutes(app: FastifyInstance, ctx: AppContext): vo
     return { session: await sessions.announce(id) };
   });
 
+  app.post('/api/sessions/:id/machine-reassign', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const { machine } = z.object({ machine: z.string().uuid() }).parse(req.body);
+    const row = await sessions.visible(id, user.id);
+    await sessions.authorizeSession(row, user.id, 'session.start');
+    await machines.reassign(id, user.id, machine);
+    return { session: await sessions.announce(id) };
+  });
+
   app.post('/api/sessions/:id/machine-cancel', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);

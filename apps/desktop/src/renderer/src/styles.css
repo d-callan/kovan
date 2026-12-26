@@ -6459,6 +6459,13 @@ button.conflict-open {
   min-width: 280px;
 }
 
+.machine-move {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  margin-top: 6px;
+}
+
 .settings-subhead {
   margin: 18px 0 2px;
   font-size: 13px;

@@ -151,7 +151,7 @@ describe('machines', () => {
     expect((await api(alice, 'DELETE', `/api/orgs/${orgId}/machines/${id}`)).status).toBe(200);
   });
 
-  it('take work by id or "auto", within their slots and only when online', async () => {
+  it('take work by id or "auto", within their slots, queueing when machines are offline', async () => {
     const pi = (await machinesNow()).find((m) => m.name === 'pi')!;
     // A session without a machine is a desktop's, as before.
     expect((await start('Desktop')).body.session).toMatchObject({ machine: null });
@@ -186,19 +186,36 @@ describe('machines', () => {
     ).body.machine;
     expect((await start('Second', 'auto')).body.session.machine.name).toBe('mac');
 
-    // Three missed reports: offline, and not chosen.
+    // Free every slot, then let both machines miss three reports: offline. Work queues
+    // instead of failing — an explicit choice waits for that machine, and "auto" falls back
+    // to the least busy offline one when nothing online is free.
+    await endAll();
     await h.ctx.db
       .update(machines)
       .set({ lastSeenAt: new Date(Date.now() - ONLINE_MS - 1000) })
       .where(eq(machines.id, mac.id));
     expect((await machinesNow()).find((m) => m.name === 'mac')!.online).toBe(false);
     const offline = await start('Third', mac.id);
-    expect(offline.status).toBe(409);
-    expect(offline.body.error.message).toMatch(/offline/);
-    const none = await start('Third', 'auto');
-    expect(none.status).toBe(409);
-    await api(macKey, 'POST', `/api/machines/${mac.id}/heartbeat`, {});
-    expect((await start('Third', 'auto')).body.session.machine.name).toBe('mac');
+    expect(offline.status).toBe(200);
+    expect(offline.body.session.machine).toEqual({ id: mac.id, name: 'mac' });
+
+    await h.ctx.db
+      .update(machines)
+      .set({ lastSeenAt: new Date(Date.now() - ONLINE_MS - 1000) })
+      .where(eq(machines.id, pi.id));
+    const queued = await start('Fourth', 'auto');
+    expect(queued.status).toBe(200);
+    // pi is empty (0 of 1) against mac's one queued run (1 of 2): the less loaded offline machine.
+    expect(queued.body.session.machine.name).toBe('pi');
+    // Sleeping machines hand out their backlog when the connector reports back.
+    const wakeMac = await api(macKey, 'POST', `/api/machines/${mac.id}/heartbeat`, {});
+    expect(wakeMac.body.runs.map((r: { sessionId: string }) => r.sessionId)).toEqual([
+      offline.body.session.id,
+    ]);
+    const wakePi = await api(piKey, 'POST', `/api/machines/${pi.id}/heartbeat`, {});
+    expect(wakePi.body.runs.map((r: { sessionId: string }) => r.sessionId)).toEqual([
+      queued.body.session.id,
+    ]);
 
     // Nobody outside the workspace learns anything about its machines.
     const outside = await start('Peek', 'auto', eve);
@@ -395,6 +412,98 @@ describe('machines', () => {
     expect(started!.data.machineId).toBe(s.machine.id);
   });
 
+  it("reassigns stalled work to another of the owner's machines", async () => {
+    await endAll();
+    const pi = (await machinesNow()).find((m) => m.name === 'pi')!;
+    const mac = (await machinesNow()).find((m) => m.name === 'mac')!;
+    await api(piKey, 'POST', `/api/machines/${pi.id}/heartbeat`, {});
+    await api(macKey, 'POST', `/api/machines/${mac.id}/heartbeat`, {});
+
+    const made = await start('Move me', pi.id);
+    expect(made.status).toBe(200);
+    const session = made.body.session;
+    const beat = await api(piKey, 'POST', `/api/machines/${pi.id}/heartbeat`, {});
+    const run = beat.body.runs[0];
+    await api(piKey, 'POST', `/api/machine-runs/${run.id}/claim`);
+    await api(piKey, 'POST', `/api/machine-runs/${run.id}/report`, {
+      outcome: 'started',
+      processId: 'lane-1',
+    });
+    await api(piKey, 'POST', `/api/machines/${pi.id}/heartbeat`, { activeRuns: [run.id] });
+    await api(piKey, 'PUT', `/api/sessions/${session.id}/checkout`, { path: '/home/pi/shop-wt' });
+
+    // Live leased work cannot be moved: cancel or wait first, so a lane is never duplicated.
+    expect(
+      (
+        await api(alice, 'POST', `/api/sessions/${session.id}/machine-reassign`, {
+          machine: mac.id,
+        })
+      ).status,
+    ).toBe(409);
+
+    // The pi crashes: its lease goes stale.
+    const expired = new Date(Date.now() - ONLINE_MS - 1000);
+    await h.ctx.db
+      .update(machineRuns)
+      .set({ startedAt: expired, runHeartbeatAt: expired })
+      .where(eq(machineRuns.id, run.id));
+
+    // Only the machine's owner can move its work.
+    expect(
+      (
+        await api(bob, 'POST', `/api/sessions/${session.id}/machine-reassign`, {
+          machine: mac.id,
+        })
+      ).status,
+    ).toBe(403);
+
+    const moved = await api(alice, 'POST', `/api/sessions/${session.id}/machine-reassign`, {
+      machine: mac.id,
+    });
+    expect(moved.status).toBe(200);
+    expect(moved.body.session.machine).toEqual({ id: mac.id, name: 'mac' });
+    expect(moved.body.session.worktreePath).toBeNull();
+    expect(moved.body.session.machineRun).toMatchObject({
+      machineId: mac.id,
+      status: 'queued',
+      attempt: 2,
+      processId: null,
+      error: null,
+    });
+
+    // The old machine no longer receives it; the new one does, instructions intact.
+    expect((await api(piKey, 'POST', `/api/machines/${pi.id}/heartbeat`, {})).body.runs).toEqual(
+      [],
+    );
+    const macBeat = await api(macKey, 'POST', `/api/machines/${mac.id}/heartbeat`, {});
+    expect(macBeat.body.runs).toHaveLength(1);
+    expect(macBeat.body.runs[0]).toMatchObject({
+      id: run.id,
+      status: 'queued',
+      attempt: 2,
+      instructions: 'Work on Move me.',
+    });
+
+    // A busy target refuses rather than oversubscribing its slots.
+    const filler = await start('Filler', pi.id);
+    expect(filler.status).toBe(200);
+    expect(
+      (
+        await api(alice, 'POST', `/api/sessions/${session.id}/machine-reassign`, {
+          machine: pi.id,
+        })
+      ).status,
+    ).toBe(409);
+    // Reassigning back to the same machine is a retry in place: the run already holds its slot.
+    expect(
+      (
+        await api(alice, 'POST', `/api/sessions/${session.id}/machine-reassign`, {
+          machine: mac.id,
+        })
+      ).status,
+    ).toBe(200);
+  });
+
   it('are personal: only their owner can see or dispatch work to them', async () => {
     await endAll();
     const laptop = (
@@ -426,11 +535,14 @@ describe('machines', () => {
     expect(own.body.session.machine).toEqual({ id: laptop.id, name: 'bob-laptop' });
     await api(bob, 'POST', `/api/sessions/${own.body.session.id}/end`, {});
 
-    // Auto never falls back to someone else's online personal machine, even when every machine
-    // Alice may use is offline.
+    // Auto queues on the owner's own offline machines, but never falls back to someone else's
+    // online personal machine, even when every machine Alice may use is offline.
     await h.ctx.db.update(machines).set({ lastSeenAt: new Date(Date.now() - ONLINE_MS - 1000) });
     await api(bob, 'POST', `/api/machines/${laptop.id}/heartbeat`, {});
-    expect((await start('Auto respects ownership', 'auto')).status).toBe(409);
+    const fallback = await start('Auto respects ownership', 'auto');
+    expect(fallback.status).toBe(200);
+    expect(['pi', 'mac']).toContain(fallback.body.session.machine.name);
+    await api(alice, 'POST', `/api/sessions/${fallback.body.session.id}/end`, {});
 
     // An ordinary member manages their own machine even though they cannot manage workspace settings.
     expect(

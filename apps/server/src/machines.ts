@@ -198,16 +198,19 @@ export class Machines {
   }
 
   /**
-   * Where new work in this workspace runs. A machine by id must be in the workspace, online
-   * and have a free slot; "auto" takes the least busy online machine that holds the
-   * workspace's repository (any machine when the workspace has no remote).
+   * Where new work in this workspace runs. A machine by id must be in the workspace and have
+   * a free slot; work for an offline machine queues until its connector reports back. "auto"
+   * takes the least busy online machine that holds the workspace's repository, falling back
+   * to the least busy offline one so phone-created work queues instead of failing when every
+   * machine is asleep. It fails only when no machine holds the repository or every slot is
+   * full — a stalled or dead run keeps its slot until the owner retries, reassigns or
+   * cancels it, so capacity is never silently oversubscribed.
    */
   async choose(workspaceId: string, userId: string, choice: string): Promise<string> {
     const list = await this.list(workspaceId, userId);
     if (choice !== 'auto') {
       const m = list.find((x) => x.id === choice);
       if (!m) throw notFound('Machine not found');
-      if (!m.online) throw conflict(`${m.name} is offline.`);
       if (m.running >= m.slots)
         throw conflict(`${m.name} is busy (${m.running} of ${m.slots} slots in use).`);
       return m.id;
@@ -219,20 +222,20 @@ export class Machines {
     const repo = ws?.repoUrl ?? null;
     const holding = list.filter((m) => !repo || m.repos.some((r) => r.remote === repo));
     const free = holding.filter((m) => m.online && m.running < m.slots);
-    if (free.length === 0)
+    const queueable = holding.filter((m) => m.running < m.slots);
+    const pool = free.length > 0 ? free : queueable;
+    if (pool.length === 0)
       throw conflict(
         holding.length === 0
           ? `No registered machine holds ${repo ?? 'this repository'}.`
-          : holding.some((m) => m.online)
-            ? 'Every machine that holds the repository is busy.'
-            : 'No machine that holds the repository is online.',
+          : 'Every machine that holds the repository is busy.',
       );
-    free.sort(
+    pool.sort(
       (a, b) =>
         a.running / a.slots - b.running / b.slots ||
         Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt),
     );
-    return free[0]!.id;
+    return pool[0]!.id;
   }
 
   /** Open run assignments for a machine: queued work, live work, and cancellation requests. */
@@ -347,6 +350,64 @@ export class Machines {
       })
       .where(eq(machineRuns.id, row.id))
       .returning();
+    return toMachineRun(updated!);
+  }
+
+  /**
+   * Moves assigned work to another of the owner's machines. Like retry, only when the run is
+   * not actively leased on a machine that is still reporting: live work must be cancelled
+   * first, so a lane is never silently duplicated. The run requeues on the target with a new
+   * attempt; the old machine's slot frees and its checkout path no longer applies.
+   */
+  async reassign(sessionId: string, userId: string, machineId: string): Promise<MachineRun> {
+    const [row] = await this.db
+      .select()
+      .from(machineRuns)
+      .where(eq(machineRuns.sessionId, sessionId));
+    if (!row) throw notFound('Machine assignment not found');
+    const [machine] = await this.db.select().from(machines).where(eq(machines.id, row.machineId));
+    if (!machine) throw notFound('Machine not found');
+    if ((await this.principalOf(userId)) !== machine.ownerId)
+      throw forbidden('Only the machine owner can reassign its assigned work.');
+    const online = Date.now() - machine.lastSeenAt.getTime() < ONLINE_MS;
+    if (machineRunLeaseActive(row) && online)
+      throw conflict('The machine run is still active; wait for it or cancel it first.');
+    if (row.status === 'succeeded') throw conflict('This machine run already finished.');
+    const [session] = await this.db
+      .select({ workspaceId: sessions.workspaceId })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId));
+    if (!session) throw notFound('Session not found');
+    const visible = await this.list(session.workspaceId, userId);
+    const target = visible.find((m) => m.id === machineId);
+    if (!target) throw notFound('Machine not found among your machines here.');
+    // The same machine is a retry in place: the run already holds its slot there.
+    if (target.id !== row.machineId && target.running >= target.slots)
+      throw conflict(`${target.name} is busy (${target.running} of ${target.slots} slots in use).`);
+    const now = new Date();
+    const [updated] = await this.db
+      .update(machineRuns)
+      .set({
+        machineId: target.id,
+        status: 'queued',
+        attempt: row.attempt + 1,
+        processId: null,
+        endReason: null,
+        error: null,
+        claimedBy: null,
+        claimedAt: null,
+        startedAt: null,
+        runHeartbeatAt: null,
+        cancellationRequestedAt: null,
+        endedAt: null,
+        updatedAt: now,
+      })
+      .where(eq(machineRuns.id, row.id))
+      .returning();
+    await this.db
+      .update(sessions)
+      .set({ machineId: target.id, worktreePath: null, updatedAt: now })
+      .where(eq(sessions.id, sessionId));
     return toMachineRun(updated!);
   }
 

@@ -246,7 +246,7 @@ The server-side ownership foundation and an initial desktop connector execution 
 This is close to the intended assignment architecture, but not production-complete. The missing pieces are:
 
 1. truthful model/account capability advertisement, so API and phone clients can choose among actual host-scoped configurations rather than inferring them;
-2. reassignment to another machine and automatic recovery policy; current recovery is explicit retry on the same machine;
+2. automatic recovery policy; reassignment to another machine is now explicit owner action, same-machine retry remains;
 3. explicit queued/offline behavior rather than refusing assignment creation whenever the machine is unavailable;
 4. complete status/event/diff streaming shaped for browser observation of laptop execution;
 5. lease-expiry sweeps for abandoned claims/runs beyond manual owner retry;
@@ -794,7 +794,7 @@ The following slices have landed and should be treated as constraints on subsequ
 - **Swarm removal:** server control plane, runner orchestration, desktop/mobile launch surfaces, shared read model, persistence tables/columns, push/activity contracts, and obsolete tests are removed. Direct AI teammates, mentions, direct lanes, machines, subagents, and learnings are preserved.
 - **Personal-machine server foundation:** owner-scoped machine registration/listing/removal, owner-only personal dispatch, connector metadata/heartbeats, and assigned-session offline detection are implemented server-side.
 - **Initial organization/project access:** organization membership classes, project participation/invitations, recipient-bound collaborator access, desktop organization/project management surfaces, and project-linked sessions are implemented. Project-linked session authorization is now centralized across lifecycle operations, transcripts/diffs/changes/replay/activity, lanes/steering/approvals, plans, subagents, locks/handoffs/outcomes, comments, machine retry/cancel/checkout, direct realtime subscriptions, push recipient selection, and user-visible event-stream filtering. Legacy workspace membership alone no longer opens those project-linked surfaces. Workspace-wide realtime fanout is now project-aware per recipient: authorized full organization members and explicit project participants receive project-linked session events through workspace subscriptions and reconnect journals, while legacy-only workspace members and outsiders do not. Desktop reconnects subscribe both legacy-member workspaces and workspaces containing visible projects. Unlinked legacy workspace artifacts and presence remain restricted to legacy workspace members during the bridge period. Project-linked memory entries are filtered and session-scoped, while the broader project memory/spec/chat model remains future work.
-- **First-class machine assignments:** the desktop connector registers, heartbeats, advertises capabilities, materializes assigned checkouts, executes requested harness/model instructions, reports start/failure, tracks completion from lane outcomes, maintains active-run leases, distinguishes stalled harnesses, and supports owner-initiated retry. Server session columns no longer carry this lifecycle state.
+- **First-class machine assignments:** the desktop connector registers, heartbeats, advertises capabilities, materializes assigned checkouts, executes requested harness/model instructions, reports start/failure, tracks completion from lane outcomes, maintains active-run leases, distinguishes stalled harnesses, supports owner-initiated retry and reassignment to another machine, and queues work for offline machines rather than refusing it. Server session columns no longer carry this lifecycle state.
 
 Validation snapshots: the machine-assignment slice passed server/desktop typechecks, server suite (205 tests), desktop suite (197 tests), shared tests (39), and machine/org integration tests. After the project-session authorization slice, the full server suite passed 39 files / 209 tests. The project-aware realtime fanout slice additionally covers desktop subscription discovery, filtered reconnect cursors, workspace-artifact isolation, presence isolation, and legacy-seat removal for project participants.
 
@@ -837,7 +837,7 @@ Implemented baseline:
 
 Remaining connector work:
 
-- Finish abandoned-claim recovery: lease sweeps should distinguish stale claims from active work, expose recoverable state, and support explicit reassignment rather than same-machine retry only.
+- Finish abandoned-claim recovery: lease sweeps should distinguish stale claims from active work and expose recoverable state. Explicit reassignment to another machine now exists alongside same-machine retry; what remains is any automatic sweep policy, which must reconcile connector-local lane state before re-queueing to avoid duplicate execution.
 - Decide offline assignment policy: queue work for a sleeping/offline machine or refuse it with a visible error; do not silently pretend execution started.
 - Add richer capability-aware machine selection and UX: pick harness/model/account-capable machines based on advertised capabilities rather than relying on first-fit/session defaults.
 - Make cancellation/reconnect races precise: duplicate connectors, process crashes after claim, machine sleep, checkout conflicts, and lane process identity need integration tests.
@@ -963,7 +963,7 @@ This review reflects the branch after the project-session authorization and mach
 2. **Workspace-wide realtime delivery is a bridge, not the final organization feed.** Project-linked session events now fan out per authorized recipient and reconnect journals use the same fresh checks. However, unlinked legacy workspace artifacts still require legacy workspace membership; full organization members who lack a legacy workspace seat do not receive those unrelated artifacts. This is deliberate isolation during the transition, but workspace/organization-level activity semantics still need a final project-centric design.
 3. **Machine completion is execution completion, not verified task success.** `turn_end` can mark a machine run ended; it does not prove tests passed, intent was satisfied, or the correct repository scope was respected.
 4. **The machine model is still session-centric.** `machine_runs` are one-per-session execution assignments with attempts folded into the same row. They are a useful bridge, but durable task/multi-repo execution will require reshaping payloads and perhaps separating assignment attempts/history more explicitly.
-5. **Recovery is explicit but narrow.** Owners can retry on the same machine and cancel work. There is no reassignment flow, abandoned-claim sweep, offline queueing policy, or rich capability-aware scheduling yet.
+5. **Recovery is explicit but still narrow.** Owners can retry on the same machine, cancel work, and now reassign stalled/failed/queued work to another of their machines. Offline machines accept queued work instead of refusing it, and `auto` falls back to the least-loaded offline machine when nothing online is free. There is no automatic abandoned-claim sweep or rich capability-aware scheduling yet; capacity stays bounded by slots, so dead runs hold their slot until the owner acts.
 6. **Shared/team machine execution is absent.** Personal machines are deliberately owner-only. Product copy or demo flows that imply a teammate’s machine can run another person’s work are inaccurate until shared-machine grants exist.
 7. **External harness breadth is unproven operationally.** Fake ACP tests and integration architecture are valuable, but they are not evidence of a successful credentialed Devin/Claude/Codex/Antigravity run. Approval mediation, model selection, spend reporting, stop behavior, and error visibility remain harness-specific verification items.
 8. **Billing removal is incomplete internally.** Normal desktop billing UX is gone, but server payment/managed-usage schema, services, routes, tests, and some dead translation/copy remain. This is acceptable only as staged legacy cleanup.
@@ -983,7 +983,7 @@ This review reflects the branch after the project-session authorization and mach
 The branch is **not yet ready** for a real hosted lab pilot. The largest blockers, in order, are:
 
 1. connector credential narrowing (execution-scope UI warnings are done);
-2. machine recovery/reassignment/offline policy;
+2. automatic machine-recovery sweep policy (manual retry/reassign/offline queueing are done);
 3. repository-scoped credential and metadata authorization;
 4. real credentialed external-harness smoke verification;
 5. project/task/spec/conversation model implementation;
@@ -1111,11 +1111,9 @@ Finish the broader authorization boundary before expanding UI:
 
 First-class `machine_runs` records, atomic claiming, connector execution, lease heartbeats, cancellation, owner retry, and truthful harness/model resolution now exist. Harden the loop before building more UI around it:
 
-1. Finish reconnect/crash recovery for abandoned claims, duplicate connectors, machine sleep, and checkout conflicts.
-2. Decide and implement offline queueing versus visible refusal.
-3. Add explicit reassignment rather than same-machine retry only.
-4. Expand host capability advertisement and use it for capability-aware machine choice without uploading account secrets.
-5. Prove the loop with one built-in and one external harness.
+1. Finish reconnect/crash recovery for abandoned claims, duplicate connectors, machine sleep, and checkout conflicts. (Explicit reassignment and offline queueing are done: offline machines accept queued work within free slots, `auto` falls back to the least-loaded offline machine, and owners can move stalled work to another machine. Remaining: automatic sweep policy and connector-side lane reconciliation. Known narrow race: a zombie lane on the old machine that finishes after its replacement has started can end the new attempt early, because lane completion does not yet carry run-attempt/process identity — fixing that is part of the process/run identity work.)
+2. Expand host capability advertisement and use it for capability-aware machine choice without uploading account secrets.
+3. Prove the loop with one built-in and one external harness.
 
 ### Slice 3 — real harness verification and billing cleanup
 
