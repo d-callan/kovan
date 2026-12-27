@@ -75,6 +75,18 @@ export const PostProjectMessageSchema = z.object({
   body: z.string().trim().min(1).max(10_000),
 });
 
+/** A decomposition batch: draft tasks only. They do not execute until a person makes them ready, picks one up, or delegates it. */
+export const CreateProjectTaskDraftsSchema = z.object({
+  tasks: z
+    .array(
+      z.object({
+        title: z.string().trim().min(1).max(120),
+      }),
+    )
+    .min(1)
+    .max(20),
+});
+
 export const ProjectPlanSchema = z.object({
   projectId: z.string(),
   /** The current revision number; 0 means no plan has ever been saved. */

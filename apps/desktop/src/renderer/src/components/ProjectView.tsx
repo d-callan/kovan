@@ -16,6 +16,7 @@ import {
 import {
   answerAgentRequest,
   approveGraduation,
+  createProjectTaskDrafts,
   postProjectMessage,
   rescindGraduation,
   returnToPlanning,
@@ -30,6 +31,7 @@ import { Avatar } from './ui';
 import { Markdown } from './Markdown';
 import { FileText, Pencil, X } from 'lucide-react';
 import { loadMachines } from '../services/team';
+import { seedTaskDrafts, taskTitles } from '../services/taskDrafts';
 import { DialogKeys } from './DialogKeys';
 
 const TASK_STATE_LABEL: Record<TaskLifecycleState, string> = {
@@ -188,6 +190,84 @@ function DelegateTaskDialog({
             disabled={busy || !instructions.trim() || machines === null || !usable}
           >
             {busy ? 'Delegating…' : 'Delegate and start'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/** Turns plan or proposal text into draft tasks. Drafts execute nothing until a person acts. */
+function TaskDraftsDialog({
+  projectId,
+  seed,
+  onClose,
+}: {
+  projectId: string;
+  seed: string;
+  onClose(): void;
+}) {
+  const [text, setText] = useState(seed);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const titles = taskTitles(text);
+  const tooLong = titles.some((title) => title.length > 120);
+  const submit = () => {
+    if (busy || titles.length === 0 || titles.length > 20 || tooLong) return;
+    setBusy(true);
+    setError(null);
+    createProjectTaskDrafts(projectId, titles)
+      .then(onClose)
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div className="overlay modal-overlay" onMouseDown={onClose}>
+      <form
+        className="modal dialog"
+        onMouseDown={(e) => e.stopPropagation()}
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <DialogKeys onClose={onClose} />
+        <div className="modal-head">
+          <h2 className="modal-title">Decompose into draft tasks</h2>
+          <p className="modal-desc">
+            One task per line. Paste an agent proposal or edit what the plan suggests. Drafts do not
+            run: make one ready, pick it up, or delegate it when the work is clear.
+          </p>
+          <button type="button" className="icon-btn modal-close" title="Close" onClick={onClose}>
+            <X size={15} />
+          </button>
+        </div>
+        <div className="dialog-body">
+          <textarea
+            className="input"
+            autoFocus
+            rows={10}
+            placeholder={'Map the data model\nSketch the import path\nAdd verification'}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+          <p className={`small ${titles.length > 20 || tooLong ? 'danger-text' : 'muted'}`}>
+            {titles.length} draft{titles.length === 1 ? '' : 's'}
+            {titles.length > 20 ? ' · at most 20' : ''}
+            {tooLong ? ' · each title may be at most 120 characters' : ''}
+          </p>
+          {error && <p className="setting-desc danger-text">{error}</p>}
+        </div>
+        <div className="dialog-foot">
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={busy || titles.length === 0 || titles.length > 20 || tooLong}
+          >
+            {busy ? 'Creating drafts…' : 'Create draft tasks'}
           </button>
         </div>
       </form>
@@ -448,6 +528,7 @@ function ProjectPlanSection({ projectId }: { projectId: string }) {
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [drafting, setDrafting] = useState(false);
   const graduation = useStore((s) => s.projectHome?.graduation ?? null);
   const project = useStore((s) => s.projectHome?.project ?? null);
   const meId = useStore((s) => s.user?.id);
@@ -517,6 +598,9 @@ function ProjectPlanSection({ projectId }: { projectId: string }) {
         <button className="btn btn-sm" onClick={start}>
           <Pencil size={12} /> {plan.body ? t('Edit plan') : t('Write the plan')}
         </button>
+        <button className="btn btn-sm" onClick={() => setDrafting(true)}>
+          {t('Decompose into tasks')}
+        </button>
         {plan.revision > 0 && (
           <span className="muted small">
             {t('Revision {n}', { n: plan.revision })}
@@ -524,6 +608,13 @@ function ProjectPlanSection({ projectId }: { projectId: string }) {
           </span>
         )}
       </div>
+      {drafting && (
+        <TaskDraftsDialog
+          projectId={projectId}
+          seed={seedTaskDrafts(plan.body)}
+          onClose={() => setDrafting(false)}
+        />
+      )}
     </div>
   );
 }

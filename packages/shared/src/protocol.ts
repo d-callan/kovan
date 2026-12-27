@@ -527,6 +527,8 @@ export type ServerMessage =
   | { type: 'project.plan'; projectId: string; revision: number }
   /** The project's graduation state or mode changed. */
   | { type: 'project.graduation'; projectId: string }
+  /** The project's task list changed outside an individual task update. */
+  | { type: 'project.tasks'; projectId: string }
   | { type: 'memory'; memory: Memory }
   | { type: 'activity'; workspaceId: string; activity: Activity }
   | {

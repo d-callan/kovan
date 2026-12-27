@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   machineRuns,
@@ -260,6 +260,52 @@ describe('project collaborator invitations', () => {
       (await api(collaborator.token, 'POST', `/api/sessions/${created.body.session.id}/end`, {}))
         .status,
     ).toBe(200);
+  });
+
+  it('creates draft task proposals in a batch without starting execution', async () => {
+    expect(
+      (
+        await api(outsider.token, 'POST', `/api/projects/${projectId}/task-drafts`, {
+          tasks: [{ title: 'Hidden work' }],
+        })
+      ).status,
+    ).toBe(404);
+
+    const created = await api(
+      collaborator.token,
+      'POST',
+      `/api/projects/${projectId}/task-drafts`,
+      {
+        tasks: [{ title: 'Map the data model' }, { title: 'Sketch the import path' }],
+      },
+    );
+    expect(created.status).toBe(201);
+    expect(created.body.sessions).toHaveLength(2);
+    expect(created.body.sessions.map((s: { title: string }) => s.title)).toEqual([
+      'Map the data model',
+      'Sketch the import path',
+    ]);
+    for (const task of created.body.sessions) {
+      expect(task).toMatchObject({
+        projectId,
+        kind: 'task',
+        taskState: 'draft',
+        status: 'active',
+        machine: null,
+        machineRun: null,
+      });
+      expect(task.participants).toEqual([]);
+    }
+    const runs = await h.ctx.db
+      .select({ id: machineRuns.id })
+      .from(machineRuns)
+      .where(
+        inArray(
+          machineRuns.sessionId,
+          created.body.sessions.map((s: { id: string }) => s.id),
+        ),
+      );
+    expect(runs).toEqual([]);
   });
 
   it('serves the project home to project people only: detail, participants, sessions, activity', async () => {

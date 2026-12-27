@@ -119,6 +119,14 @@ export async function postProjectMessage(projectId: string, body: string): Promi
   await request('POST', `/api/projects/${projectId}/messages`, { body });
 }
 
+/** Creates draft task proposals in one batch; none of them starts executing. */
+export async function createProjectTaskDrafts(projectId: string, titles: string[]): Promise<void> {
+  await request('POST', `/api/projects/${projectId}/task-drafts`, {
+    tasks: titles.map((title) => ({ title })),
+  });
+  await reloadProjectHome(projectId);
+}
+
 /** Moves a durable task through its lifecycle; execution state remains the session's own. */
 export async function setTaskLifecycle(
   projectId: string,
@@ -159,6 +167,11 @@ export async function answerAgentRequest(
 }
 
 function handleProjectRealtime(message: ServerMessage): void {
+  if (message.type === 'project.tasks') {
+    const open = getState().projectHome;
+    if (open?.projectId === message.projectId) void reloadProjectHome(open.projectId);
+    return;
+  }
   if (message.type === 'project.agent-request') {
     const open = getState().projectHome;
     if (open?.projectId === message.projectId) void reloadProjectHome(open.projectId);

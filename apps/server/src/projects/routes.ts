@@ -1,11 +1,13 @@
 import {
   CreateProjectInviteSchema,
   CreateProjectSchema,
+  CreateProjectTaskDraftsSchema,
   PostProjectMessageSchema,
   mentionedPeople,
   SaveProjectPlanSchema,
   UpdateProjectSchema,
   type ProjectInvite,
+  type Session,
 } from '@kovan/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -247,6 +249,47 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext): vo
       revision: plan.revision,
     });
     return { plan };
+  });
+
+  /**
+   * Decomposition creates draft tasks in one explicit batch. Drafts are proposals: no lane,
+   * machine, checkout, or machine run exists until a person makes one ready, picks it up,
+   * or delegates it.
+   */
+  app.post('/api/projects/:id/task-drafts', async (req, reply) => {
+    const user = await requireUser(ctx, req);
+    const { id } = ProjectParams.parse(req.params);
+    const body = CreateProjectTaskDraftsSchema.parse(req.body);
+    return ctx.idempotency.run(req, reply, `user:${user.id}`, async () => {
+      const access = await ctx.projects.require(id, user.id);
+      const created: Session[] = [];
+      for (const task of body.tasks)
+        created.push(
+          await ctx.sessions.create(access.project.workspaceId, user.id, {
+            projectId: id,
+            title: task.title,
+            branch: null,
+            taskState: 'draft',
+            issue: null,
+            instructions: null,
+            machineHarness: null,
+            machineModel: null,
+            machine: null,
+          }),
+        );
+      await audit.record({
+        orgId: access.project.orgId,
+        workspaceId: access.project.workspaceId,
+        actor: user,
+        action: 'project.tasks_drafted',
+        target: access.project.name,
+        meta: { count: created.length },
+        req,
+      });
+      ctx.hub.sendProject(access.project.workspaceId, id, { type: 'project.tasks', projectId: id });
+      void reply.code(201);
+      return { sessions: created };
+    });
   });
 
   // The project's durable conversation: everyone with project access reads and speaks.
