@@ -39,6 +39,7 @@ export const TR: Readonly<Record<string, string>> = {
   'Account removed: skipped': 'Hesap kaldırılmış: atlandı',
   Accounts: 'Hesaplar',
   Active: 'Etkin',
+  'Archive this draft?': 'Bu taslak arşivlensin mi?',
   Archived: 'Arşivlendi',
   Activity: 'Etkinlik',
   Adaptive: 'Uyarlanır',

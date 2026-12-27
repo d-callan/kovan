@@ -395,6 +395,65 @@ describe('sessions', () => {
     });
     expect(ready.status).toBe(200);
     expect(ready.body.session.taskState).toBe('ready');
+    expect(
+      (await api(alice, 'GET', `/api/sessions/${draft.id}/activity`)).body.activity.some(
+        (entry: { kind: string; text: string }) =>
+          entry.kind === 'task_lifecycle_changed' &&
+          entry.text === 'alice accepted the task proposal',
+      ),
+    ).toBe(true);
+
+    const closedDraft = (
+      await api(alice, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+        title: 'A closed draft task',
+        branch: 'kovan/closed-draft-task',
+        taskState: 'draft',
+      })
+    ).body.session as { id: string };
+    await api(alice, 'POST', `/api/sessions/${closedDraft.id}/end`, {});
+    const acceptedClosed = await api(alice, 'PATCH', `/api/sessions/${closedDraft.id}/task-state`, {
+      state: 'ready',
+    });
+    expect(acceptedClosed.status).toBe(200);
+    expect(acceptedClosed.body.session).toMatchObject({ taskState: 'ready', status: 'active' });
+    expect(acceptedClosed.body.session.endedAt).toBeNull();
+
+    const rejectedDraft = (
+      await api(alice, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+        title: 'A rejected draft task',
+        branch: 'kovan/rejected-draft-task',
+        taskState: 'draft',
+      })
+    ).body.session as { id: string };
+    const rejected = await api(alice, 'PATCH', `/api/sessions/${rejectedDraft.id}/task-state`, {
+      state: 'archived',
+    });
+    expect(rejected.status).toBe(200);
+    expect(rejected.body.session).toMatchObject({ taskState: 'archived', status: 'ended' });
+    expect(rejected.body.session.endedAt).toBeTruthy();
+    expect(
+      (
+        await api(alice, 'POST', `/api/sessions/${rejectedDraft.id}/join`, {
+          mode: 'join',
+          harness: 'kovan',
+          model: 'm',
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      (
+        await api(alice, 'PATCH', `/api/sessions/${rejectedDraft.id}/task-state`, {
+          state: 'ready',
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      (await api(alice, 'GET', `/api/sessions/${rejectedDraft.id}/activity`)).body.activity.some(
+        (entry: { kind: string; text: string }) =>
+          entry.kind === 'task_lifecycle_changed' &&
+          entry.text === 'alice rejected the task proposal',
+      ),
+    ).toBe(true);
 
     // A ready task can be created without a lane or delegated machine: it waits in the project
     // until a person picks it up or a later orchestration surface dispatches it.

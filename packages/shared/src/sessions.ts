@@ -19,10 +19,12 @@ export type TaskLifecycleState = z.infer<typeof TaskLifecycleStateSchema>;
 
 /**
  * Deliberate lifecycle moves. Review sits between active work and completion; archive is a
- * terminal visibility state for finished work, while done work can reopen into review honestly.
+ * terminal visibility state for finished or rejected work, while done work can reopen into
+ * review honestly. A draft can be archived directly because rejecting it is a review decision,
+ * not execution completion.
  */
 const TASK_LIFECYCLE_MOVES: Record<TaskLifecycleState, readonly TaskLifecycleState[]> = {
-  draft: ['ready'],
+  draft: ['ready', 'archived'],
   ready: ['draft', 'active'],
   active: ['ready', 'review'],
   review: ['active', 'done'],

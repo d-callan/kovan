@@ -6,7 +6,7 @@ import {
   type Session,
   type TaskLifecycleState,
 } from '@kovan/shared';
-import { ArrowLeft, Bot, Plus, Users } from 'lucide-react';
+import { ArrowLeft, Bot, Check, Plus, Users } from 'lucide-react';
 import {
   delegateMachineRun,
   openNewSession,
@@ -83,6 +83,45 @@ function TaskLifecycleSelect({ projectId, session }: { projectId: string; sessio
         </option>
       ))}
     </select>
+  );
+}
+
+function DraftReviewActions({ projectId, session }: { projectId: string; session: Session }) {
+  const [confirmReject, setConfirmReject] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const move = (state: TaskLifecycleState) => {
+    if (busy) return;
+    setBusy(true);
+    void setTaskLifecycle(projectId, session.id, state).catch((error) => {
+      setBusy(false);
+      reportError(error);
+    });
+  };
+  if (confirmReject)
+    return (
+      <>
+        <span className="muted small">{t('Archive this draft?')}</span>
+        <button
+          className="btn btn-sm btn-danger-ghost"
+          disabled={busy}
+          onClick={() => move('archived')}
+        >
+          <X size={12} /> {t('Reject')}
+        </button>
+        <button className="btn btn-sm" disabled={busy} onClick={() => setConfirmReject(false)}>
+          {t('Cancel')}
+        </button>
+      </>
+    );
+  return (
+    <>
+      <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => move('ready')}>
+        <Check size={12} /> {t('Accept')}
+      </button>
+      <button className="btn btn-sm" disabled={busy} onClick={() => setConfirmReject(true)}>
+        <X size={12} /> {t('Reject')}
+      </button>
+    </>
   );
 }
 
@@ -407,9 +446,12 @@ export function ProjectView() {
                         : t('ended')}
                   </span>
                 </button>
-                {s.kind === 'task' && (
-                  <TaskLifecycleSelect projectId={home.projectId} session={s} />
-                )}
+                {s.kind === 'task' &&
+                  (s.taskState === 'draft' ? (
+                    <DraftReviewActions projectId={home.projectId} session={s} />
+                  ) : (
+                    <TaskLifecycleSelect projectId={home.projectId} session={s} />
+                  ))}
                 {s.kind === 'task' &&
                   (s.taskState === 'draft' || s.taskState === 'ready') &&
                   !s.machine && (

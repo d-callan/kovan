@@ -1085,7 +1085,9 @@ export class SessionService {
   /**
    * Moves the durable task through its lifecycle. This is deliberately separate from ending
    * the execution room: review/done/archive are completion states, so the room must already
-   * have ended with its final diff; execution can resume by moving back to active.
+   * have ended with its final diff; execution can resume by moving back to active. Rejecting a
+   * draft is the one exception: no execution has begun, so archiving it closes its unused room
+   * without pretending there is a final diff.
    */
   async setTaskState(
     sessionId: string,
@@ -1098,29 +1100,43 @@ export class SessionService {
     if (row.taskState === state) return this.view(sessionId);
     if (!canMoveTaskLifecycle(row.taskState, state))
       throw conflict(`A ${row.taskState} task cannot move directly to ${state}.`);
-    if ((state === 'review' || state === 'done' || state === 'archived') && row.status !== 'ended')
+    const rejectingDraft = row.taskState === 'draft' && state === 'archived';
+    if (
+      (state === 'review' || state === 'done' || state === 'archived') &&
+      row.status !== 'ended' &&
+      !rejectingDraft
+    )
       throw conflict('End execution with its final diff before completing the task.');
     if (state === 'active' && (row.taskState === 'draft' || row.taskState === 'ready'))
       throw conflict('Pick the task up or delegate it; execution itself activates the work.');
-    const reopening = state === 'active' && row.status === 'ended';
+    const reopening =
+      row.status === 'ended' &&
+      (state === 'active' || (row.taskState === 'draft' && state === 'ready'));
+    const closingRejectedDraft = rejectingDraft && row.status !== 'ended';
+    const now = new Date();
     const [moved] = await this.db
       .update(sessions)
       .set({
         taskState: state,
         ...(reopening ? { status: 'active' as const, endedAt: null } : {}),
-        updatedAt: new Date(),
+        ...(closingRejectedDraft ? { status: 'ended' as const, endedAt: now } : {}),
+        updatedAt: now,
       })
       .where(and(eq(sessions.id, sessionId), eq(sessions.taskState, row.taskState)))
       .returning({ id: sessions.id });
     if (!moved)
       throw conflict('The task state changed while you were moving it; reload and try again.');
+    const actor = await this.nameOf(userId);
+    let summary = `${actor} moved the task to ${state}`;
+    if (reopening) summary = `${actor} reopened the task for active work`;
+    if (row.taskState === 'draft' && state === 'ready')
+      summary = `${actor} accepted the task proposal`;
+    if (rejectingDraft) summary = `${actor} rejected the task proposal`;
     await this.activity(
       row,
       userId,
       'task_lifecycle_changed',
-      reopening
-        ? `${await this.nameOf(userId)} reopened the task for active work`
-        : `${await this.nameOf(userId)} moved the task to ${state}`,
+      summary,
       `${row.taskState} → ${state}`,
     );
     return this.announce(sessionId);
