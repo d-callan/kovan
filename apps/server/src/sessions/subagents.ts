@@ -284,10 +284,9 @@ export class SubagentService {
         `PR #${pr.number} was merged`,
         'the session is complete',
       );
-      if (row.status === 'active') {
-        await this.sessions.end(sessionId, userId, { diff });
-        return;
-      }
+      if (row.status === 'active') await this.sessions.end(sessionId, userId, { diff });
+      await this.sessions.completeTask(sessionId);
+      return;
     }
     await this.sessions.announce(sessionId);
   }

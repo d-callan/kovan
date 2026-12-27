@@ -684,6 +684,129 @@ describe('project collaborator invitations', () => {
     const stream2 = await api(alice.token, 'GET', `/api/projects/${projectId}/messages`);
     expect((stream2.body.messages as unknown[]).length).toBe(countBefore);
 
+    // Server-side capture is the durable path: once the machine reports the run started,
+    // the lane's own turn events close it and post the reply even if the connector process
+    // never makes the explicit reply call (for example because the desktop restarted).
+    await api(alice.token, 'POST', `/api/projects/${projectId}/messages`, {
+      body: '@Skeptic please answer through the lane events.',
+    });
+    await new Promise((r) => setTimeout(r, 400));
+    const captureHandoff = (
+      await api(machineKey, 'POST', `/api/machines/${machine.body.machine.id}/heartbeat`, {
+        slots: 2,
+      })
+    ).body.runs as { id: string; status: string }[];
+    const captureRun = captureHandoff.find((r) => r.status === 'queued' || r.status === 'claimed');
+    expect(captureRun).toBeTruthy();
+    expect(
+      (await api(machineKey, 'POST', `/api/machine-runs/${captureRun!.id}/claim`)).status,
+    ).toBe(200);
+    expect(
+      (
+        await api(machineKey, 'POST', `/api/machine-runs/${captureRun!.id}/report`, {
+          outcome: 'started',
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (await api(alice.token, 'POST', `/api/sessions/${planning!.id}/join`, { mode: 'join' }))
+        .status,
+    ).toBe(200);
+    const laneSocket = await connect(h, alice.token);
+    await laneSocket.waitFor((m) => m.type === 'welcome');
+    laneSocket.send({ type: 'session.subscribe', sessionId: planning!.id });
+    await laneSocket.waitFor((m) => m.type === 'session.snapshot');
+    laneSocket.send({
+      type: 'lane.events',
+      sessionId: planning!.id,
+      events: [
+        { type: 'turn_start', turnId: 'capture-turn', model: 'default' },
+        { type: 'text', text: 'The lane itself carried this answer back.' },
+      ],
+    });
+    await laneSocket.waitFor((m) => m.type === 'lane.events');
+    // Even a server restart does not lose the answer: already-flushed transcript chunks are
+    // the fallback when the lane's in-memory accumulation is gone.
+    await h.ctx.sessions.flushAll();
+    (
+      h.ctx.sessions as unknown as { lanes: Map<string, Map<string, unknown>> }
+    ).lanes.clear();
+    laneSocket.send({
+      type: 'lane.events',
+      sessionId: planning!.id,
+      events: [{ type: 'turn_end', turnId: 'capture-turn', reason: 'done' }],
+    });
+    let captured: { body: string; userId: string } | undefined;
+    for (let i = 0; i < 20 && !captured; i++) {
+      const messages = await api(alice.token, 'GET', `/api/projects/${projectId}/messages`);
+      captured = (messages.body.messages as { body: string; userId: string }[]).find((m) =>
+        m.body.includes('lane itself carried this answer'),
+      );
+      if (!captured) await new Promise((r) => setTimeout(r, 100));
+    }
+    expect(captured).toBeTruthy();
+    const [closedCapture] = await h.ctx.db
+      .select()
+      .from(machineRuns)
+      .where(eq(machineRuns.id, captureRun!.id));
+    expect(closedCapture).toMatchObject({ status: 'succeeded', endReason: 'replied' });
+    // The connector's older explicit fallback now loses the race atomically: no duplicate post.
+    const fallback = await api(machineKey, 'POST', `/api/machine-runs/${captureRun!.id}/reply`, {
+      text: 'duplicate fallback',
+    });
+    expect(fallback.status).toBeLessThan(300);
+    expect(fallback.body.message).toBeNull();
+    laneSocket.close();
+
+    // A run that cannot start answers visibly instead of leaving the mention silent, and a
+    // duplicate failure report does not post that failure twice.
+    await api(alice.token, 'POST', `/api/projects/${projectId}/messages`, {
+      body: '@Skeptic this one cannot start.',
+    });
+    await new Promise((r) => setTimeout(r, 400));
+    const failedHandoff = (
+      await api(machineKey, 'POST', `/api/machines/${machine.body.machine.id}/heartbeat`, {
+        slots: 2,
+      })
+    ).body.runs as { id: string; status: string }[];
+    const failedRun = failedHandoff.find((r) => r.status === 'queued' || r.status === 'claimed');
+    expect(failedRun).toBeTruthy();
+    expect((await api(machineKey, 'POST', `/api/machine-runs/${failedRun!.id}/claim`)).status).toBe(
+      200,
+    );
+    expect(
+      (
+        await api(machineKey, 'POST', `/api/machine-runs/${failedRun!.id}/report`, {
+          outcome: 'failed',
+          error: 'the harness binary is missing',
+        })
+      ).status,
+    ).toBe(200);
+    let failureNotice: { body: string } | undefined;
+    for (let i = 0; i < 20 && !failureNotice; i++) {
+      const messages = await api(alice.token, 'GET', `/api/projects/${projectId}/messages`);
+      failureNotice = (messages.body.messages as { body: string }[]).find((m) =>
+        m.body.includes('could not start this planning run'),
+      );
+      if (!failureNotice) await new Promise((r) => setTimeout(r, 100));
+    }
+    expect(failureNotice?.body).toContain('the harness binary is missing');
+    const failuresBefore = (
+      await api(alice.token, 'GET', `/api/projects/${projectId}/messages`)
+    ).body.messages.filter((m: { body: string }) =>
+      m.body.includes('could not start this planning run'),
+    ).length;
+    await api(machineKey, 'POST', `/api/machine-runs/${failedRun!.id}/report`, {
+      outcome: 'failed',
+      error: 'the harness binary is missing',
+    });
+    const failuresAfter = (
+      await api(alice.token, 'GET', `/api/projects/${projectId}/messages`)
+    ).body.messages.filter((m: { body: string }) =>
+      m.body.includes('could not start this planning run'),
+    ).length;
+    expect(failuresAfter).toBe(failuresBefore);
+
     // The agent's reply never retriggered dispatch: no new runs appeared for it.
     const final = (
       await api(machineKey, 'POST', `/api/machines/${machine.body.machine.id}/heartbeat`, {

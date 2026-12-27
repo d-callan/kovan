@@ -5,6 +5,36 @@ export const MAX_SESSION_AGENTS = 20;
 
 export const SessionStatusSchema = z.enum(['active', 'ended']);
 
+/** The durable user-facing lifecycle of the task a session represents. */
+export const TASK_LIFECYCLE_STATES = [
+  'draft',
+  'ready',
+  'active',
+  'review',
+  'done',
+  'archived',
+] as const;
+export const TaskLifecycleStateSchema = z.enum(TASK_LIFECYCLE_STATES);
+export type TaskLifecycleState = z.infer<typeof TaskLifecycleStateSchema>;
+
+/**
+ * Deliberate lifecycle moves. Review sits between active work and completion; archive is a
+ * terminal visibility state for finished work, while done work can reopen into review honestly.
+ */
+const TASK_LIFECYCLE_MOVES: Record<TaskLifecycleState, readonly TaskLifecycleState[]> = {
+  draft: ['ready'],
+  ready: ['draft', 'active'],
+  active: ['ready', 'review'],
+  review: ['active', 'done'],
+  done: ['review', 'archived'],
+  archived: [],
+};
+
+/** Whether a durable task may move between lifecycle states (staying put is always allowed). */
+export function canMoveTaskLifecycle(from: TaskLifecycleState, to: TaskLifecycleState): boolean {
+  return from === to || TASK_LIFECYCLE_MOVES[from].includes(to);
+}
+
 /** What a lane's agent is doing right now. */
 /** waiting: an approval card; awaiting: stopped (usage limit, gone) until someone takes over. */
 export const LaneStateSchema = z.enum(['idle', 'running', 'waiting', 'awaiting']);
@@ -82,6 +112,8 @@ export const SessionSchema = z.object({
   title: z.string(),
   branch: z.string().nullable(),
   status: SessionStatusSchema,
+  /** The durable task lifecycle; `status` remains only the execution room's open/ended state. */
+  taskState: TaskLifecycleStateSchema,
   createdBy: z.string().nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -136,6 +168,11 @@ export const StartSessionSchema = z.object({
   title: z.string().trim().min(1).max(120),
   branch: z.string().trim().min(1).max(200).nullable(),
   /**
+   * New work is active by default because today's creation flow starts execution immediately.
+   * Planning/decomposition surfaces may deliberately create draft or ready tasks instead.
+   */
+  taskState: z.enum(['draft', 'ready', 'active']).default('active'),
+  /**
    * The issue to work on. Without a `url`, a GitHub workspace's issue page is used, e.g.
    * https://github.com/owner/repo/issues/12.
    */
@@ -173,6 +210,11 @@ export const EndSessionSchema = z.object({
   /** The final diff, from the machine that ends the session. */
   diff: z.string().max(400_000).nullable().default(null),
 });
+
+export const UpdateTaskLifecycleSchema = z.object({
+  state: TaskLifecycleStateSchema,
+});
+export type UpdateTaskLifecycle = z.infer<typeof UpdateTaskLifecycleSchema>;
 
 /** A machine's view of a live session's changes: everything since the base branch, new files too. */
 export const SessionChangesInputSchema = z.object({

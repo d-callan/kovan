@@ -302,6 +302,41 @@ describe('machine connector', () => {
     }
   });
 
+  it('restores reply capture for an in-flight planning run after a restart', async () => {
+    const requests: { method: string; path: string; body?: unknown }[] = [];
+    const checkout = vi.fn(async (_session: Session) => '/tmp/session-checkout');
+    const prompts: { session: Session; text: string; execution?: unknown }[] = [];
+    const state = { running: false, reply: null as string | null };
+    const run = {
+      ...makeRun(),
+      status: 'running' as const,
+      active: true,
+      startedAt: new Date().toISOString(),
+    };
+    const c = connector(requests, checkout, true, prompts, state, run);
+    const kind = session as { kind?: string };
+    kind.kind = 'planning';
+    try {
+      await c.tick();
+      expect(prompts).toEqual([]);
+      expect(requests.some((r) => r.path === '/api/machine-runs/r1/report')).toBe(false);
+
+      // The lane comes into view (or was already there), then finishes: capture resumes.
+      state.running = true;
+      await c.tick();
+      state.running = false;
+      state.reply = 'Recovered after the desktop restarted.';
+      await c.tick();
+      expect(requests).toContainEqual({
+        method: 'POST',
+        path: '/api/machine-runs/r1/reply',
+        body: { text: 'Recovered after the desktop restarted.' },
+      });
+    } finally {
+      kind.kind = 'task';
+    }
+  });
+
   it('never posts replies for ordinary task sessions', async () => {
     const requests: { method: string; path: string; body?: unknown }[] = [];
     const checkout = vi.fn(async (_session: Session) => '/tmp/session-checkout');

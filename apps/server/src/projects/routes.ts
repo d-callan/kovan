@@ -9,12 +9,18 @@ import {
 } from '@kovan/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { requireUser } from '../auth/guard.js';
 import type { AppContext } from '../context.js';
 import { t } from '../i18n/index.js';
 import { actionMail } from '../mail.js';
-import { aiAgents, machineRuns, sessions as sessionRows, users } from '../db/schema.js';
+import {
+  aiAgents,
+  machineRuns,
+  sessionParticipants,
+  sessions as sessionRows,
+  users,
+} from '../db/schema.js';
 
 const ProjectParams = z.object({ id: z.string().uuid() });
 const WorkspaceParams = z.object({ id: z.string().uuid() });
@@ -60,6 +66,16 @@ async function dispatchOne(
 ): Promise<void> {
   try {
     const sessionId = await ctx.projects.planningSession(projectId, sponsor.id, agent);
+    // The persona has a durable lane of its continuous planning session. Today's connector
+    // may still execute in the host's lane, but when it streams the persona's lane this is
+    // what authorizes that machine — and it makes the planning presence visible as itself.
+    await ctx.db
+      .insert(sessionParticipants)
+      .values({ sessionId, userId: agent.id, mode: 'join', hostId: sponsor.id })
+      .onConflictDoUpdate({
+        target: [sessionParticipants.sessionId, sessionParticipants.userId],
+        set: { mode: 'join', hostId: sponsor.id, leftAt: null },
+      });
     const access = await ctx.projects.require(projectId, sponsor.id);
     const machineId = await ctx.machines.choose(access.project.workspaceId, sponsor.id, 'auto');
     const context = await ctx.projects.planningContext(projectId);
@@ -79,9 +95,14 @@ async function dispatchOne(
     const [open] = await ctx.db
       .select()
       .from(machineRuns)
-      .where(eq(machineRuns.sessionId, sessionId))
+      .where(
+        and(
+          eq(machineRuns.sessionId, sessionId),
+          inArray(machineRuns.status, ['queued', 'claimed', 'running']),
+        ),
+      )
       .limit(1);
-    if (open && ['queued', 'claimed', 'running'].includes(open.status)) {
+    if (open) {
       await ctx.db
         .update(machineRuns)
         .set({ instructions, agentUserId: agent.id, updatedAt: new Date() })

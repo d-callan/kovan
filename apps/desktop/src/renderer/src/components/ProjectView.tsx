@@ -1,4 +1,10 @@
 import { t } from '../i18n';
+import {
+  TASK_LIFECYCLE_STATES,
+  canMoveTaskLifecycle,
+  type Session,
+  type TaskLifecycleState,
+} from '@kovan/shared';
 import { ArrowLeft, Bot, Plus, Users } from 'lucide-react';
 import { openNewSession, openSession, sessionState } from '../services/sessions';
 import {
@@ -9,6 +15,7 @@ import {
   returnToPlanning,
   saveProjectPlan,
   reloadProjectHome,
+  setTaskLifecycle,
 } from '../services/projects';
 import { useState } from 'react';
 import { reportError } from '../store';
@@ -16,6 +23,46 @@ import { showView, useStore } from '../store';
 import { Avatar } from './ui';
 import { Markdown } from './Markdown';
 import { FileText, Pencil } from 'lucide-react';
+
+const TASK_STATE_LABEL: Record<TaskLifecycleState, string> = {
+  draft: 'Draft',
+  ready: 'Ready',
+  active: 'Active',
+  review: 'Review',
+  done: 'Done',
+  archived: 'Archived',
+};
+
+/** Deliberate lifecycle control beside a project task row; execution itself stays in the room. */
+function TaskLifecycleSelect({ projectId, session }: { projectId: string; session: Session }) {
+  const choices = TASK_LIFECYCLE_STATES.filter(
+    (state) =>
+      canMoveTaskLifecycle(session.taskState, state) &&
+      // Completion states need the execution room's final diff, so they only become available
+      // after the room has ended (ending active work itself moves it into review).
+      (!['review', 'done', 'archived'].includes(state) || session.status === 'ended'),
+  );
+  if (choices.length <= 1)
+    return <span className="muted small">{t(TASK_STATE_LABEL[session.taskState])}</span>;
+  return (
+    <select
+      className="input lifecycle-select"
+      value={session.taskState}
+      aria-label={t('Task state')}
+      onChange={(e) => {
+        const state = e.target.value as TaskLifecycleState;
+        if (state === session.taskState) return;
+        void setTaskLifecycle(projectId, session.id, state).catch(reportError);
+      }}
+    >
+      {choices.map((state) => (
+        <option key={state} value={state}>
+          {t(TASK_STATE_LABEL[state])}
+        </option>
+      ))}
+    </select>
+  );
+}
 
 /**
  * A project's home: what it is, who is explicitly in it, its sessions and what has happened.
@@ -65,7 +112,10 @@ export function ProjectView() {
             <div key={r.id} className="project-request">
               <span className="project-request-text">
                 {r.mine
-                  ? t('{name} asks to borrow {agent}', { name: r.requesterName, agent: r.agentName })
+                  ? t('{name} asks to borrow {agent}', {
+                      name: r.requesterName,
+                      agent: r.agentName,
+                    })
                   : r.status === 'pending'
                     ? t('Waiting for the owner of {agent} to approve your request', {
                         agent: r.agentName,
@@ -109,17 +159,20 @@ export function ProjectView() {
             </p>
           )}
           {home.sessions.map((s) => (
-            <button
-              key={s.id}
-              className="project-session-row"
-              onClick={() => void openSession(s.id)}
-            >
-              <span className={`nav-dot state-${sessionState(s)}`} />
-              <span className="project-session-title">{s.title}</span>
-              <span className="muted small">
-                {s.status === 'active' ? t('active') : t('ended')}
-              </span>
-            </button>
+            <div key={s.id} className="project-session-item">
+              <button className="project-session-row" onClick={() => void openSession(s.id)}>
+                <span className={`nav-dot state-${sessionState(s)}`} />
+                <span className="project-session-title">{s.title}</span>
+                <span className="muted small">
+                  {s.kind === 'task'
+                    ? t(TASK_STATE_LABEL[s.taskState])
+                    : s.status === 'active'
+                      ? t('active')
+                      : t('ended')}
+                </span>
+              </button>
+              {s.kind === 'task' && <TaskLifecycleSelect projectId={home.projectId} session={s} />}
+            </div>
           ))}
         </section>
 

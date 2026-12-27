@@ -25,6 +25,8 @@ import { SessionService } from './sessions/service.js';
 import { AppleSignIn } from './auth/apple.js';
 import { Projects } from './projects/service.js';
 import { Organizations } from './organizations/service.js';
+import { eq } from 'drizzle-orm';
+import { projects as projectRows } from './db/schema.js';
 
 export interface StartOptions {
   mailer?: Mailer;
@@ -115,22 +117,32 @@ export async function createContext(config: Config, options: StartOptions = {}) 
   const eventSweep = setInterval(() => void events.sweep().catch(() => {}), 6 * 3_600_000);
   eventSweep.unref();
   const machines = new Machines(db);
-  const machineLeaseStates = new Map<string, boolean>();
-  let machineLeasePrimed = false;
+  const projects = new Projects(db);
+  sessions.planningNotice = async ({ projectId, agentUserId, body }) => {
+    const message = await projects.postMessage(projectId, agentUserId, body, {
+      skipAccessCheck: true,
+    });
+    const [project] = await db
+      .select({ workspaceId: projectRows.workspaceId })
+      .from(projectRows)
+      .where(eq(projectRows.id, projectId));
+    if (project)
+      hub.sendProject(project.workspaceId, projectId, { type: 'project.message', message });
+  };
   const sweepMachineLeases = async () => {
     try {
-      const states = await machines.leaseStates();
-      const current = new Set<string>();
-      for (const state of states) {
-        current.add(state.sessionId);
-        const previous = machineLeaseStates.get(state.sessionId);
-        machineLeaseStates.set(state.sessionId, state.active);
-        if (machineLeasePrimed && previous !== undefined && previous !== state.active)
-          await sessions.announce(state.sessionId);
+      for (const run of await machines.expireStaleRuns()) {
+        if (!run.cancellationRequestedAt && run.agentUserId) {
+          const session = await sessions.row(run.sessionId);
+          if (session.kind === 'planning')
+            await sessions.planningNotice({
+              projectId: session.projectId,
+              agentUserId: run.agentUserId,
+              body: `Kovan lost contact with the machine during this planning run: ${run.error ?? 'the machine stopped reporting'}`,
+            });
+        }
+        await sessions.announce(run.sessionId);
       }
-      for (const sessionId of machineLeaseStates.keys())
-        if (!current.has(sessionId)) machineLeaseStates.delete(sessionId);
-      machineLeasePrimed = true;
     } catch (error) {
       console.warn('Machine lease sweep:', error);
     }
@@ -138,7 +150,6 @@ export async function createContext(config: Config, options: StartOptions = {}) 
   const machineLeaseSweep = setInterval(() => void sweepMachineLeases(), 30_000);
   machineLeaseSweep.unref();
   void sweepMachineLeases();
-  const projects = new Projects(db);
   const organizations = new Organizations(db);
   const idempotency = new Idempotency(db);
   const idempotencySweep = setInterval(() => void idempotency.sweep().catch(() => {}), 3_600_000);

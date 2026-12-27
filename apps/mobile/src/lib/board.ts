@@ -24,7 +24,8 @@ export interface Board {
 
 export const EMPTY_BOARD: Board = { workspaces: [], sessions: {}, approvals: [], flow: {} };
 
-export type SessionState = 'running' | 'waiting' | 'awaiting' | 'review' | 'idle' | 'ended';
+export type SessionState =
+  'running' | 'waiting' | 'awaiting' | 'review' | 'idle' | 'ended' | 'draft' | 'ready' | 'done';
 
 /** A card's state in words, in the app's language. */
 export function stateLabel(state: SessionState): string {
@@ -36,21 +37,33 @@ export function stateLabel(state: SessionState): string {
     case 'awaiting':
       return t('Stopped: someone needs to take over');
     case 'review':
-      return t('Changes to review');
+      return t('Ready for review');
     case 'idle':
       return t('Nothing running');
     case 'ended':
       return t('Ended');
+    case 'draft':
+      return t('Draft');
+    case 'ready':
+      return t('Ready');
+    case 'done':
+      return t('Done');
   }
 }
 
 /** The card's one state, the same order of importance as the desktop board. */
 export function sessionState(session: Session): SessionState {
-  if (session.status === 'ended') return 'ended';
+  // The durable task lifecycle outranks a quiet/ended execution room; objective completion
+  // outranks everything. Execution urgency still leads while the task itself is unfinished.
+  if (session.taskState === 'done') return 'done';
+  if (session.taskState === 'archived') return 'ended';
   if (session.participants.some((p) => p.state === 'awaiting')) return 'awaiting';
   if (session.pendingApprovals > 0 || session.taskApprovals.length > 0) return 'waiting';
   // Delegated tasks count even when no person's lane does.
   if (session.running.length > 0 || session.tasks.running > 0) return 'running';
+  if (session.taskState === 'review') return 'review';
+  if (session.taskState === 'draft' || session.taskState === 'ready') return session.taskState;
+  if (session.status === 'ended') return 'ended';
   // Quiet, with work done: not the same as nothing happening.
   if (session.touchedFiles.length > 0 && !session.pr) return 'review';
   return 'idle';

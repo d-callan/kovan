@@ -109,8 +109,12 @@ const STATE_LABEL = {
   running: 'Working',
   waiting: 'Needs a yes',
   awaiting: 'Stopped: someone needs to take over',
+  review: 'Ready for review',
   idle: 'Nothing running',
   ended: 'Ended',
+  draft: 'Draft',
+  ready: 'Ready',
+  done: 'Done',
 } as const;
 
 function ago(iso: string): string {

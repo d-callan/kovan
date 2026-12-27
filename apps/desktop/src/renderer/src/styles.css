@@ -3774,10 +3774,20 @@ textarea.input {
   color: var(--ok-soft);
 }
 
-.state-waiting {
+.state-waiting,
+.state-ready {
   color: var(--warn);
 }
 
+.state-review {
+  color: #4dabf7;
+}
+
+.state-done {
+  color: var(--ok-soft);
+}
+
+.state-draft,
 .state-idle,
 .state-ended {
   color: var(--fg3);
@@ -6900,11 +6910,19 @@ button.conflict-open {
   margin-bottom: 20px;
 }
 
+.project-session-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
 .project-session-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -6912,7 +6930,14 @@ button.conflict-open {
   color: var(--fg);
   cursor: pointer;
   text-align: left;
-  margin-bottom: 6px;
+}
+
+.lifecycle-select {
+  width: auto;
+  min-width: 92px;
+  height: 32px;
+  padding: 0 8px;
+  font-size: 12px;
 }
 
 .project-session-row:hover {
@@ -6985,8 +7010,14 @@ button.conflict-open {
   margin-bottom: 6px;
   background: var(--bg2, transparent);
 }
-.project-request-text { font-size: 13px; }
-.project-request-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.project-request-text {
+  font-size: 13px;
+}
+.project-request-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
 
 .project-message {
   display: flex;

@@ -7,6 +7,7 @@ import {
   StartSessionSchema,
   StartSubagentSchema,
   UpdateSubagentSchema,
+  UpdateTaskLifecycleSchema,
 } from '@kovan/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -89,6 +90,13 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
     const user = await requireUser(ctx, req);
     const { id } = SessionParams.parse(req.params);
     return { session: await sessions.end(id, user.id, EndSessionSchema.parse(req.body ?? {})) };
+  });
+
+  app.patch('/api/sessions/:id/task-state', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = SessionParams.parse(req.params);
+    const body = UpdateTaskLifecycleSchema.parse(req.body);
+    return { session: await sessions.setTaskState(id, user.id, body.state) };
   });
 
   app.delete('/api/sessions/:id', async (req, reply) => {

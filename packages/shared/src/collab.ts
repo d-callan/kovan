@@ -265,6 +265,7 @@ export type ActivityKind =
   | 'task_waiting_for_approval'
   | 'task_approved'
   | 'task_rejected'
+  | 'task_lifecycle_changed'
   | 'approval_answered';
 
 /** One line of the session's activity feed ("Bob started a turn on his OpenAI subscription"). */

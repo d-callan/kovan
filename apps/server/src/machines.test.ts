@@ -227,6 +227,7 @@ describe('machines', () => {
     const made = await api(founder, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
       title: 'Instructed',
       branch: 'kovan/instructed',
+      taskState: 'draft',
       machine: 'auto',
       instructions: 'Fix the cart total and run its tests.',
       machineHarness: 'claude-code',
@@ -234,6 +235,7 @@ describe('machines', () => {
     });
     expect(made.status).toBe(200);
     const session = made.body.session;
+    expect(session.taskState).toBe('draft');
     const key = session.machine.name === 'pi' ? piKey : macKey;
     const wrongKey = key === piKey ? macKey : piKey;
 
@@ -270,6 +272,7 @@ describe('machines', () => {
     });
     expect(live.status).toBe(200);
     let view = (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session;
+    expect(view.taskState).toBe('active');
     expect(view.machineRun).toMatchObject({
       id: run.id,
       status: 'running',
@@ -345,6 +348,99 @@ describe('machines', () => {
     });
     const finished = await api(key, 'POST', `/api/machines/${session.machine.id}/heartbeat`, {});
     expect(finished.body.runs).toEqual([]);
+  });
+
+  it('expires abandoned leases without requeueing possibly-zombie work', async () => {
+    await endAll();
+    const made = await api(founder, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+      title: 'Abandoned lease',
+      branch: 'kovan/abandoned-lease',
+      machine: 'auto',
+      instructions: 'Work until the machine disappears.',
+    });
+    const session = made.body.session;
+    const key = session.machine.name === 'pi' ? piKey : macKey;
+    const beat = await api(key, 'POST', `/api/machines/${session.machine.id}/heartbeat`, {});
+    const run = beat.body.runs[0];
+    await api(key, 'POST', `/api/machine-runs/${run.id}/claim`);
+    await api(key, 'POST', `/api/machine-runs/${run.id}/report`, { outcome: 'started' });
+
+    const expiredAt = new Date(Date.now() - ONLINE_MS - 1000);
+    await h.ctx.db
+      .update(machineRuns)
+      .set({ startedAt: expiredAt, runHeartbeatAt: expiredAt })
+      .where(eq(machineRuns.id, run.id));
+    const expired = await h.ctx.machines.expireStaleRuns();
+    expect(expired.map((r) => r.id)).toContain(run.id);
+    const [closed] = await h.ctx.db.select().from(machineRuns).where(eq(machineRuns.id, run.id));
+    expect(closed).toMatchObject({ status: 'failed', endReason: 'lease_expired' });
+    // The sweep does not resurrect work by itself: a lane may still be a zombie on the lost
+    // machine. The owner explicitly retries once they have reconciled that machine.
+    expect(
+      (await api(key, 'POST', `/api/machines/${session.machine.id}/heartbeat`, {})).body.runs,
+    ).toEqual([]);
+
+    // Retrying review work explicitly reopens the ended room before the connector prompts it.
+    const ended = await api(alice, 'POST', `/api/sessions/${session.id}/end`, { diff: 'diff' });
+    expect(ended.body.session).toMatchObject({ status: 'ended', taskState: 'review' });
+    expect((await api(alice, 'POST', `/api/sessions/${session.id}/machine-retry`)).status).toBe(
+      200,
+    );
+    const reopened = (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session;
+    expect(reopened).toMatchObject({ status: 'active', taskState: 'active' });
+  });
+
+  it('ignores a zombie lane ending with the wrong process identity', async () => {
+    await endAll();
+    const made = await api(founder, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+      title: 'Process identity',
+      branch: 'kovan/process-identity',
+      machine: 'auto',
+      instructions: 'Finish only for the current attempt.',
+    });
+    const session = made.body.session;
+    const key = session.machine.name === 'pi' ? piKey : macKey;
+    const beat = await api(key, 'POST', `/api/machines/${session.machine.id}/heartbeat`, {});
+    const run = beat.body.runs[0];
+    await api(key, 'POST', `/api/machine-runs/${run.id}/claim`);
+    await api(key, 'POST', `/api/machine-runs/${run.id}/report`, {
+      outcome: 'started',
+      processId: 'new-lane',
+    });
+    await api(alice, 'POST', `/api/sessions/${session.id}/join`, { mode: 'join' });
+    const c = await connect(h, alice);
+    await c.waitFor((m) => m.type === 'welcome');
+
+    c.send({
+      type: 'lane.events',
+      sessionId: session.id,
+      events: [
+        { type: 'turn_start', turnId: 'old-turn', processId: 'old-lane' },
+        { type: 'turn_end', turnId: 'old-turn', reason: 'done', processId: 'old-lane' },
+      ],
+    });
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    let view = (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session;
+    expect(view.machineRun).toMatchObject({ status: 'running', processId: 'new-lane' });
+
+    c.send({
+      type: 'lane.events',
+      sessionId: session.id,
+      events: [
+        { type: 'turn_start', turnId: 'new-turn', processId: 'new-lane' },
+        { type: 'turn_end', turnId: 'new-turn', reason: 'done', processId: 'new-lane' },
+      ],
+    });
+    await expect
+      .poll(
+        async () =>
+          (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session.machineRun
+            ?.status,
+      )
+      .toBe('succeeded');
+    view = (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session;
+    expect(view.machineRun.endReason).toBe('done');
+    c.close();
   });
 
   it('delivers cancellation to live runs and records connector acknowledgement', async () => {

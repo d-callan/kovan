@@ -249,7 +249,13 @@ export interface AgentHost {
   /** Pushes a checkpoint snapshot of the checkout for a session lane (null without a remote). */
   snapshot(session: SessionLink, root: string): Promise<{ sha: string; ref: string } | null>;
   /** Sends a session lane's events to the team (Brain), with the files they changed. */
-  mirror(session: SessionLink, event: ConversationEvent, touched: string[], root: string): void;
+  mirror(
+    session: SessionLink,
+    event: ConversationEvent,
+    touched: string[],
+    root: string,
+    conversationId: string,
+  ): void;
   /** Shows a system notification when the window is in the background. */
   notify(title: string, body: string): void;
   isRepo(root: string): boolean;
@@ -1477,7 +1483,7 @@ export class AgentManager {
           p.startsWith(`${s.root}/`) ? p.slice(s.root.length + 1) : p,
         );
     }
-    this.host.mirror(s.session, forTeam(event, s.root), touched, s.root);
+    this.host.mirror(s.session, forTeam(event, s.root), touched, s.root, s.id);
   }
 
   /**

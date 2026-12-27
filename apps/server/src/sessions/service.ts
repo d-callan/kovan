@@ -17,9 +17,11 @@ import {
   type Session,
   type SessionApproval,
   type SessionChanges,
+  type TaskLifecycleState,
+  canMoveTaskLifecycle,
 } from '@kovan/shared';
 import { NO_PUSH, type PushSink } from '../push/service.js';
-import { and, asc, desc, eq, inArray, isNull, sql, sum } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, ne, sql, sum } from 'drizzle-orm';
 import type { z } from 'zod';
 import type {
   EndSessionSchema,
@@ -53,7 +55,7 @@ import {
   users,
   workspaces,
 } from '../db/schema.js';
-import { conflict, forbidden, notFound } from '../errors.js';
+import { badRequest, conflict, forbidden, notFound } from '../errors.js';
 import { redact, redactText } from './redact.js';
 import { ONLINE_MS, toMachineRun } from '../machines.js';
 
@@ -77,8 +79,25 @@ interface LaneLive {
   model: string | null;
   /** Events not yet written, in order. */
   buffer: LaneEvent[];
+  /** The agent text accumulated in the current turn, for server-side planning replies. */
+  replyText: string;
   /** The next chunk number; loaded from the database on first use. */
   nextSeq: number | null;
+}
+
+export interface PlanningNotice {
+  projectId: string;
+  agentUserId: string;
+  body: string;
+}
+
+export type PlanningNoticeSink = (notice: PlanningNotice) => Promise<void>;
+
+const NO_PLANNING_NOTICE: PlanningNoticeSink = async () => {};
+
+/** New desktops tag lane turn boundaries with their local conversation/process id. */
+function laneEventMatchesRun(run: { processId: string | null }, processId: string | null): boolean {
+  return !processId || !run.processId || run.processId === processId;
 }
 
 /** What the session service needs from the realtime hub. */
@@ -135,6 +154,8 @@ export class SessionService {
   push: PushSink = NO_PUSH;
   /** Where other systems hear what happened (webhooks, the event stream). */
   events: EventSink = NO_EVENTS;
+  /** Server-vouched planning-conversation notices, wired to Projects when the app is built. */
+  planningNotice: PlanningNoticeSink = NO_PLANNING_NOTICE;
 
   private readonly lanes = new Map<string, Map<string, LaneLive>>();
   private readonly locks = new Map<string, Promise<unknown>>();
@@ -184,7 +205,10 @@ export class SessionService {
     if (!byUser) this.lanes.set(sessionId, (byUser = new Map()));
     let lane = byUser.get(userId);
     if (!lane)
-      byUser.set(userId, (lane = { state: 'idle', model: null, buffer: [], nextSeq: null }));
+      byUser.set(
+        userId,
+        (lane = { state: 'idle', model: null, buffer: [], replyText: '', nextSeq: null }),
+      );
     return lane;
   }
 
@@ -434,7 +458,11 @@ export class SessionService {
       ).map((m) => [m.id, m]),
     );
     const runRows = ids.length
-      ? await this.db.select().from(machineRuns).where(inArray(machineRuns.sessionId, ids))
+      ? await this.db
+          .select()
+          .from(machineRuns)
+          .where(inArray(machineRuns.sessionId, ids))
+          .orderBy(machineRuns.createdAt)
       : [];
     const runsBySession = new Map(runRows.map((r) => [r.sessionId, r]));
     const hostNames = new Map<string, string>();
@@ -481,6 +509,7 @@ export class SessionService {
         title: r.title,
         branch: r.branch,
         status: r.status,
+        taskState: r.taskState,
         createdBy: r.createdBy,
         createdAt: r.createdAt.toISOString(),
         updatedAt: r.updatedAt.toISOString(),
@@ -548,7 +577,13 @@ export class SessionService {
     const rows = await this.db
       .select()
       .from(sessions)
-      .where(and(eq(sessions.workspaceId, workspaceId), eq(sessions.status, status)))
+      .where(
+        and(
+          eq(sessions.workspaceId, workspaceId),
+          eq(sessions.status, status),
+          ne(sessions.taskState, 'archived'),
+        ),
+      )
       .orderBy(desc(sessions.updatedAt))
       .limit(status === 'active' ? 200 : 100);
     const { legacy } = await this.workspaceAccess(workspaceId, userId);
@@ -574,7 +609,7 @@ export class SessionService {
     const rows = await this.db
       .select()
       .from(sessions)
-      .where(eq(sessions.projectId, projectId))
+      .where(and(eq(sessions.projectId, projectId), ne(sessions.taskState, 'archived')))
       .orderBy(desc(sessions.updatedAt))
       .limit(200);
     return this.views(rows);
@@ -858,6 +893,7 @@ export class SessionService {
         workspaceId,
         title: input.title,
         branch: input.branch,
+        taskState: input.taskState,
         createdBy: userId,
         issueNumber: input.issue?.number ?? null,
         issueUrl,
@@ -1046,6 +1082,75 @@ export class SessionService {
     }
   }
 
+  /**
+   * Moves the durable task through its lifecycle. This is deliberately separate from ending
+   * the execution room: review/done/archive are completion states, so the room must already
+   * have ended with its final diff; execution can resume by moving back to active.
+   */
+  async setTaskState(
+    sessionId: string,
+    userId: string,
+    state: TaskLifecycleState,
+  ): Promise<Session> {
+    const row = await this.row(sessionId);
+    await this.authorizeSession(row, userId, 'session.join');
+    if (row.kind !== 'task') throw badRequest('Planning presence has no task lifecycle');
+    if (row.taskState === state) return this.view(sessionId);
+    if (!canMoveTaskLifecycle(row.taskState, state))
+      throw conflict(`A ${row.taskState} task cannot move directly to ${state}.`);
+    if ((state === 'review' || state === 'done' || state === 'archived') && row.status !== 'ended')
+      throw conflict('End the execution session with its final diff before completing the task.');
+    const reopening = state === 'active' && row.status === 'ended';
+    const [moved] = await this.db
+      .update(sessions)
+      .set({
+        taskState: state,
+        ...(reopening ? { status: 'active' as const, endedAt: null } : {}),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(sessions.id, sessionId), eq(sessions.taskState, row.taskState)))
+      .returning({ id: sessions.id });
+    if (!moved)
+      throw conflict('The task state changed while you were moving it; reload and try again.');
+    await this.activity(
+      row,
+      userId,
+      'task_lifecycle_changed',
+      reopening
+        ? `${await this.nameOf(userId)} reopened the task for active work`
+        : `${await this.nameOf(userId)} moved the task to ${state}`,
+      `${row.taskState} → ${state}`,
+    );
+    return this.announce(sessionId);
+  }
+
+  /** Execution genuinely began, so unfinished preparatory/review work is active again. */
+  async executionStarted(sessionId: string): Promise<void> {
+    const row = await this.row(sessionId);
+    if (row.kind !== 'task') return;
+    // Conditional at the write itself: a person may close the task while the machine is
+    // reporting, and that deliberate completion must not be overwritten by the race.
+    await this.db
+      .update(sessions)
+      .set({
+        taskState: 'active',
+        ...(row.status === 'ended' ? { status: 'active' as const, endedAt: null } : {}),
+        updatedAt: new Date(),
+      })
+      .where(
+        and(eq(sessions.id, sessionId), inArray(sessions.taskState, ['draft', 'ready', 'review'])),
+      );
+  }
+
+  /** Objective completion (a merged pull request) closes the durable task. */
+  async completeTask(sessionId: string): Promise<void> {
+    await this.db
+      .update(sessions)
+      .set({ taskState: 'done', updatedAt: new Date() })
+      .where(and(eq(sessions.id, sessionId), ne(sessions.taskState, 'archived')));
+    await this.announce(sessionId);
+  }
+
   async end(sessionId: string, userId: string, input: EndInput): Promise<Session> {
     const row = await this.row(sessionId);
     await this.authorizeSession(row, userId, 'session.join');
@@ -1055,6 +1160,7 @@ export class SessionService {
       .update(sessions)
       .set({
         status: 'ended',
+        taskState: sql<TaskLifecycleState>`case when ${sessions.taskState} = 'active' then 'review' else ${sessions.taskState} end`,
         endedAt: new Date(),
         updatedAt: new Date(),
         finalDiffEnc: input.diff ? this.enc.encrypt(redact(input.diff)) : null,
@@ -1147,6 +1253,103 @@ export class SessionService {
     );
   }
 
+  /**
+   * Closes a mention-dispatched planning run from the lane's own turn events. Keeping this
+   * server-side makes the reply durable across connector restarts; the conditional update is
+   * the idempotence boundary, so a connector fallback delivery can never post a duplicate.
+   */
+  private async closePlanningRun(
+    row: SessionRow,
+    laneUserId: string,
+    reason: string,
+    replyText: string,
+    errorText: string | null,
+    processId: string | null,
+    turnId: string | null,
+  ): Promise<void> {
+    if (row.kind !== 'planning') return;
+    const [run] = await this.db
+      .select()
+      .from(machineRuns)
+      .where(
+        and(
+          eq(machineRuns.sessionId, row.id),
+          inArray(machineRuns.status, ['queued', 'claimed', 'running']),
+        ),
+      )
+      .limit(1);
+    if (!run) return;
+    // Today's connector executes planning instructions in the host person's lane; newer
+    // execution may stream the persona's own lane. Either is authoritative for this run.
+    const [machine] = await this.db
+      .select({ ownerId: machines.ownerId, userId: machines.userId })
+      .from(machines)
+      .where(eq(machines.id, run.machineId));
+    const laneMatches =
+      run.agentUserId === laneUserId ||
+      machine?.ownerId === laneUserId ||
+      machine?.userId === laneUserId;
+    if (!run.agentUserId || !laneMatches || !laneEventMatchesRun(run, processId)) return;
+    // The live lane normally has the whole turn in memory. After a server restart it does not,
+    // so fall back to the encrypted transcript chunks already flushed for that lane.
+    let text = replyText;
+    if (!text) {
+      const stored = await this.readChunks(row.id);
+      const events = stored.get(laneUserId) ?? [];
+      const turnStart = events.findLastIndex(
+        (e) => e.type === 'turn_start' && (!turnId || e['turnId'] === turnId),
+      );
+      // If the restart lost even this turn's start event, do not mistake the previous turn's
+      // reply for this answer: close visibly as reply-less instead.
+      text = events
+        .slice(turnStart < 0 ? events.length : turnStart + 1)
+        .flatMap((e) => (e.type === 'text' && typeof e['text'] === 'string' ? [e['text']] : []))
+        .join('')
+        .slice(0, 20_000);
+    }
+    const reply = text.trim();
+    const cancelled = Boolean(run.cancellationRequestedAt) || reason === 'stopped';
+    const failed = !cancelled && (reason === 'error' || reason === 'step_limit' || !reply);
+    const now = new Date();
+    const failure =
+      errorText?.trim() ||
+      (!reply
+        ? 'the turn ended without a reply'
+        : reason === 'step_limit'
+          ? 'the turn hit its step limit'
+          : `the turn ended because of ${reason}`);
+    const [closed] = await this.db
+      .update(machineRuns)
+      .set({
+        status: cancelled ? 'cancelled' : failed ? 'failed' : 'succeeded',
+        endReason: cancelled ? 'cancelled' : failed ? reason || 'failed' : 'replied',
+        error: cancelled ? null : failed ? failure.slice(0, 1000) : null,
+        startedAt: run.startedAt ?? now,
+        endedAt: now,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(machineRuns.id, run.id),
+          inArray(machineRuns.status, ['queued', 'claimed', 'running']),
+        ),
+      )
+      .returning();
+    if (!closed) return;
+    if (cancelled) return;
+    try {
+      await this.planningNotice({
+        projectId: row.projectId,
+        agentUserId: run.agentUserId,
+        body: failed
+          ? `Kovan could not complete this planning run: ${failure}`
+          : reply.slice(0, 20_000),
+      });
+    } catch (error) {
+      this.log(`planning run ${run.id} notice: ${String(error)}`);
+    }
+  }
+
   private async applyLaneEvents(
     sessionId: string,
     userId: string,
@@ -1178,11 +1381,15 @@ export class SessionService {
     let changed = false;
     let flush = lane.buffer.length >= FLUSH_EVENTS;
     for (const e of events) {
+      if (e.type === 'text' && typeof e['text'] === 'string')
+        lane.replyText = (lane.replyText + e['text']).slice(0, 20_000);
       switch (e.type) {
         case 'turn_start': {
           lane.state = 'running';
           lane.model = typeof e['model'] === 'string' ? e['model'] : lane.model;
+          lane.replyText = '';
           changed = true;
+          await this.executionStarted(sessionId);
           // A new turn in the lane: whatever it was waiting for is over.
           await this.db
             .update(sessionParticipants)
@@ -1445,6 +1652,15 @@ export class SessionService {
           flush = true;
           const reason = String(e['reason'] ?? 'done');
           this.push.emit({ kind: 'finished', sessionId, laneUserId: userId, reason });
+          await this.closePlanningRun(
+            row,
+            userId,
+            reason,
+            lane.replyText,
+            typeof e['error'] === 'string' ? e['error'] : null,
+            typeof e['processId'] === 'string' ? e['processId'] : null,
+            typeof e['turnId'] === 'string' ? e['turnId'] : null,
+          );
           if (reason === 'error' || reason === 'step_limit')
             this.events.session(sessionId, 'session.failed', {
               laneUserId: userId,
@@ -1456,13 +1672,22 @@ export class SessionService {
             const [run] = await this.db
               .select()
               .from(machineRuns)
-              .where(eq(machineRuns.sessionId, sessionId));
-            if (run && (run.status === 'claimed' || run.status === 'running')) {
+              .where(
+                and(
+                  eq(machineRuns.sessionId, sessionId),
+                  inArray(machineRuns.status, ['claimed', 'running']),
+                ),
+              )
+              .limit(1);
+            if (run) {
               const [machine] = await this.db
                 .select({ ownerId: machines.ownerId, userId: machines.userId })
                 .from(machines)
                 .where(eq(machines.id, run.machineId));
-              if (machine?.ownerId === userId || machine?.userId === userId) {
+              if (
+                (machine?.ownerId === userId || machine?.userId === userId) &&
+                laneEventMatchesRun(run, typeof e['processId'] === 'string' ? e['processId'] : null)
+              ) {
                 const finishedAt = new Date();
                 const cancelled = Boolean(run.cancellationRequestedAt) || reason === 'stopped';
                 const failed = !cancelled && (reason === 'error' || reason === 'step_limit');

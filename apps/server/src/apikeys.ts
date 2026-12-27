@@ -20,6 +20,7 @@ export const MAX_API_KEYS = 20;
 const WRITES: Record<string, ApiKeyScope[]> = {
   'POST /api/workspaces/:id/sessions': ['dispatch'],
   'POST /api/sessions/:id/end': ['control', 'machine'],
+  'PATCH /api/sessions/:id/task-state': ['control'],
   'POST /api/sessions/:id/steer': ['control'],
   'POST /api/plan-steps/:id/assign': ['control'],
   // A machine registers, reports in and does assigned work.

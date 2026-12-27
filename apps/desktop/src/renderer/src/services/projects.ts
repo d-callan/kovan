@@ -8,6 +8,7 @@ import type {
   ProjectAgentRequest,
   ServerMessage,
   Session,
+  TaskLifecycleState,
 } from '@kovan/shared';
 import type { HttpMethod } from '../../../shared/api';
 import { api } from './api';
@@ -76,7 +77,10 @@ export async function reloadProjectHome(projectId: string): Promise<void> {
   try {
     const [home, reqs] = await Promise.all([
       request<HomeResponse>('GET', `/api/projects/${projectId}/home`),
-      request<{ requests: ProjectAgentRequest[] }>('GET', `/api/projects/${projectId}/agent-requests`),
+      request<{ requests: ProjectAgentRequest[] }>(
+        'GET',
+        `/api/projects/${projectId}/agent-requests`,
+      ),
     ]);
     const current = getState().projectHome;
     if (current?.projectId !== projectId) return;
@@ -113,6 +117,16 @@ export async function saveProjectPlan(
 /** Speaks in the open project's conversation; the stream itself arrives over realtime. */
 export async function postProjectMessage(projectId: string, body: string): Promise<void> {
   await request('POST', `/api/projects/${projectId}/messages`, { body });
+}
+
+/** Moves a durable task through its lifecycle; execution state remains the session's own. */
+export async function setTaskLifecycle(
+  projectId: string,
+  sessionId: string,
+  state: TaskLifecycleState,
+): Promise<void> {
+  await request('PATCH', `/api/sessions/${sessionId}/task-state`, { state });
+  await reloadProjectHome(projectId);
 }
 
 /** Live conversation: a message for the open project appends; anything else refreshes nothing. */

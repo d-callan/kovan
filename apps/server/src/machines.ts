@@ -7,7 +7,7 @@ import {
   type MachineHeartbeatSchema,
   type RegisterMachineSchema,
 } from '@kovan/shared';
-import { and, eq, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { Db } from './db/client.js';
 import {
@@ -72,6 +72,13 @@ export function toMachineRun(row: MachineRunRow): MachineRun {
 }
 
 const repoKey = (remote: string) => normalizeRepoUrl(remote) ?? remote.trim();
+
+export interface MachineRunReport {
+  run: MachineRun;
+  /** Whether this call was the transition; duplicate reports don't retrigger side effects. */
+  changed: boolean;
+  agentUserId: string | null;
+}
 
 /**
  * Machines that run agents through an outbound connector. Each is owned by the person who
@@ -274,12 +281,12 @@ export class Machines {
     userId: string,
     outcome: 'started' | 'failed' | 'cancelled',
     input: { error?: string; processId?: string | null } = {},
-  ): Promise<MachineRun> {
+  ): Promise<MachineRunReport> {
     const [row] = await this.db.select().from(machineRuns).where(eq(machineRuns.id, runId));
     if (!row) throw notFound('Machine run not found');
     await this.own(row.machineId, userId);
     if (!OPEN_RUN_STATUSES.includes(row.status as (typeof OPEN_RUN_STATUSES)[number]))
-      return toMachineRun(row);
+      return { run: toMachineRun(row), changed: false, agentUserId: row.agentUserId };
     const now = new Date();
     const values =
       outcome === 'started'
@@ -311,9 +318,15 @@ export class Machines {
     const [updated] = await this.db
       .update(machineRuns)
       .set(values)
-      .where(eq(machineRuns.id, row.id))
+      .where(
+        and(
+          eq(machineRuns.id, row.id),
+          inArray(machineRuns.status, ['queued', 'claimed', 'running']),
+        ),
+      )
       .returning();
-    return toMachineRun(updated!);
+    if (!updated) return { run: toMachineRun(row), changed: false, agentUserId: row.agentUserId };
+    return { run: toMachineRun(updated), changed: true, agentUserId: row.agentUserId };
   }
 
   /**
@@ -346,10 +359,16 @@ export class Machines {
         endedAt: now,
         updatedAt: now,
       })
-      .where(eq(machineRuns.id, row.id))
+      .where(
+        and(
+          eq(machineRuns.id, row.id),
+          inArray(machineRuns.status, ['queued', 'claimed', 'running']),
+        ),
+      )
       .returning();
+    if (!updated) return null;
     return {
-      run: toMachineRun(updated!),
+      run: toMachineRun(updated),
       projectId: session.projectId,
       agentUserId: row.agentUserId,
     };
@@ -360,7 +379,9 @@ export class Machines {
     const [row] = await this.db
       .select()
       .from(machineRuns)
-      .where(eq(machineRuns.sessionId, sessionId));
+      .where(eq(machineRuns.sessionId, sessionId))
+      .orderBy(desc(machineRuns.createdAt))
+      .limit(1);
     if (!row) throw notFound('Machine assignment not found');
     const [machine] = await this.db.select().from(machines).where(eq(machines.id, row.machineId));
     if (!machine) throw notFound('Machine not found');
@@ -389,6 +410,18 @@ export class Machines {
       })
       .where(eq(machineRuns.id, row.id))
       .returning();
+    // Retrying is an explicit decision to execute again: reopen the durable task's room before
+    // the connector prompts it (lane joins are closed while the room is ended).
+    await this.db
+      .update(sessions)
+      .set({ status: 'active', taskState: 'active', endedAt: null, updatedAt: now })
+      .where(
+        and(
+          eq(sessions.id, sessionId),
+          eq(sessions.kind, 'task'),
+          inArray(sessions.taskState, ['draft', 'ready', 'active', 'review']),
+        ),
+      );
     return toMachineRun(updated!);
   }
 
@@ -402,7 +435,9 @@ export class Machines {
     const [row] = await this.db
       .select()
       .from(machineRuns)
-      .where(eq(machineRuns.sessionId, sessionId));
+      .where(eq(machineRuns.sessionId, sessionId))
+      .orderBy(desc(machineRuns.createdAt))
+      .limit(1);
     if (!row) throw notFound('Machine assignment not found');
     const [machine] = await this.db.select().from(machines).where(eq(machines.id, row.machineId));
     if (!machine) throw notFound('Machine not found');
@@ -447,6 +482,18 @@ export class Machines {
       .update(sessions)
       .set({ machineId: target.id, worktreePath: null, updatedAt: now })
       .where(eq(sessions.id, sessionId));
+    // Reassignment is likewise an explicit decision to execute again; reopen before the
+    // target connector prompts, since lane joins are closed while the room is ended.
+    await this.db
+      .update(sessions)
+      .set({ status: 'active', taskState: 'active', endedAt: null, updatedAt: now })
+      .where(
+        and(
+          eq(sessions.id, sessionId),
+          eq(sessions.kind, 'task'),
+          inArray(sessions.taskState, ['draft', 'ready', 'active', 'review']),
+        ),
+      );
     return toMachineRun(updated!);
   }
 
@@ -455,7 +502,9 @@ export class Machines {
     const [row] = await this.db
       .select()
       .from(machineRuns)
-      .where(eq(machineRuns.sessionId, sessionId));
+      .where(eq(machineRuns.sessionId, sessionId))
+      .orderBy(desc(machineRuns.createdAt))
+      .limit(1);
     if (!row) throw notFound('Machine assignment not found');
     const [machine] = await this.db.select().from(machines).where(eq(machines.id, row.machineId));
     if (!machine) throw notFound('Machine not found');
@@ -482,6 +531,42 @@ export class Machines {
       .where(eq(machineRuns.id, row.id))
       .returning();
     return toMachineRun(updated!);
+  }
+
+  /**
+   * Ends claimed/running assignments whose proof-of-life lease expired. The sweep deliberately
+   * does not requeue them: a zombie lane may still exist on the machine, and only the owner can
+   * retry/reassign after reconciling that. Closing the lease frees capacity and makes the loss
+   * visible instead of letting a dead run hold its slot forever.
+   */
+  async expireStaleRuns(): Promise<MachineRunRow[]> {
+    const rows = await this.db
+      .select()
+      .from(machineRuns)
+      .where(inArray(machineRuns.status, LIVE_RUN_STATUSES));
+    const expired: MachineRunRow[] = [];
+    for (const row of rows) {
+      if (machineRunLeaseActive(row)) continue;
+      const now = new Date();
+      const cancelled = Boolean(row.cancellationRequestedAt);
+      const [updated] = await this.db
+        .update(machineRuns)
+        .set({
+          status: cancelled ? 'cancelled' : 'failed',
+          endReason: cancelled ? 'cancelled' : 'lease_expired',
+          error: cancelled
+            ? null
+            : row.status === 'claimed'
+              ? 'The machine claimed this work but stopped reporting before it started.'
+              : 'The machine stopped reporting while this work was running.',
+          endedAt: now,
+          updatedAt: now,
+        })
+        .where(and(eq(machineRuns.id, row.id), inArray(machineRuns.status, ['claimed', 'running'])))
+        .returning();
+      if (updated) expired.push(updated);
+    }
+    return expired;
   }
 
   /** Current lease state for every unfinished machine run, for stall transition announcements. */
@@ -630,7 +715,12 @@ export class Machines {
       slots: r.slots,
       running: busy.find((b) => b.machineId === r.id)?.n ?? 0,
       // Older agentd versions don't say which agent works.
-      agents: r.agents.map((a) => ({ ...a, works: a.works ?? false, models: a.models ?? [], resume: a.resume ?? false })),
+      agents: r.agents.map((a) => ({
+        ...a,
+        works: a.works ?? false,
+        models: a.models ?? [],
+        resume: a.resume ?? false,
+      })),
       repos: r.repos,
       online: now - r.lastSeenAt.getTime() < ONLINE_MS,
       lastSeenAt: r.lastSeenAt.toISOString(),

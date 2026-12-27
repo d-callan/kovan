@@ -267,7 +267,9 @@ describe('sessions', () => {
     b.c.send({ ...answer, approved: true });
     const refused = await b.c.waitFor<Msg>((m) => m.type === 'error');
     expect(refused['code']).toBe('forbidden');
-    expect(String(refused['message'])).toMatch(/only .+ and the (workspace|project)'s owners answer for/);
+    expect(String(refused['message'])).toMatch(
+      /only .+ and the (workspace|project)'s owners answer for/,
+    );
 
     // The owner lets editors answer too: Bob (not even in the session) answers first.
     expect(
@@ -337,6 +339,56 @@ describe('sessions', () => {
       githubLogin: 'carol',
       role: 'viewer',
     });
+  });
+
+  it('tracks the durable task lifecycle separately from the execution room', async () => {
+    const s = await newSession('Lifecycle');
+    expect(s).toMatchObject({ status: 'active', taskState: 'active' });
+
+    // Completion states require the execution room to close with its final diff first.
+    expect(
+      (await api(alice, 'PATCH', `/api/sessions/${s.id}/task-state`, { state: 'review' })).status,
+    ).toBe(409);
+    const ended = await api(alice, 'POST', `/api/sessions/${s.id}/end`, {});
+    expect(ended.body.session).toMatchObject({ status: 'ended', taskState: 'review' });
+
+    // Review is the honest holding state; reopening the durable task reopens its execution room.
+    const reopened = await api(alice, 'PATCH', `/api/sessions/${s.id}/task-state`, {
+      state: 'active',
+    });
+    expect(reopened.status).toBe(200);
+    expect(reopened.body.session).toMatchObject({ status: 'active', taskState: 'active' });
+    expect(reopened.body.session.endedAt).toBeNull();
+    const endedAgain = await api(alice, 'POST', `/api/sessions/${s.id}/end`, {});
+    expect(endedAgain.body.session).toMatchObject({ status: 'ended', taskState: 'review' });
+
+    // People close or reopen the durable task deliberately.
+    expect(
+      (await api(alice, 'PATCH', `/api/sessions/${s.id}/task-state`, { state: 'done' })).status,
+    ).toBe(200);
+    expect(
+      (await api(alice, 'PATCH', `/api/sessions/${s.id}/task-state`, { state: 'archived' })).status,
+    ).toBe(200);
+    const history = await api(alice, 'GET', `/api/workspaces/${workspaceId}/sessions?status=ended`);
+    expect(history.body.sessions.map((x: { id: string }) => x.id)).not.toContain(s.id);
+
+    // Preparatory states can be created explicitly, but cannot skip the lifecycle.
+    const draft = (
+      await api(alice, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+        title: 'A draft task',
+        branch: 'kovan/draft-task',
+        taskState: 'draft',
+      })
+    ).body.session as { id: string; taskState: string };
+    expect(draft.taskState).toBe('draft');
+    expect(
+      (await api(alice, 'PATCH', `/api/sessions/${draft.id}/task-state`, { state: 'done' })).status,
+    ).toBe(409);
+    const ready = await api(alice, 'PATCH', `/api/sessions/${draft.id}/task-state`, {
+      state: 'ready',
+    });
+    expect(ready.status).toBe(200);
+    expect(ready.body.session.taskState).toBe('ready');
   });
 
   it('deletes an ended session for good, for an owner or the person who started it', async () => {

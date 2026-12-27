@@ -38,6 +38,7 @@ const session = (id: string, extra: Partial<Session> = {}): Session => ({
   title: `Session ${id}`,
   branch: null,
   status: 'active',
+  taskState: 'active',
   createdBy: 'alice',
   createdAt: '2026-10-15T08:00:00Z',
   updatedAt: '2026-10-15T08:00:00Z',
@@ -99,6 +100,10 @@ describe('the board', () => {
       ),
     ).toBe('awaiting');
     expect(sessionState(session('a', { status: 'ended' }))).toBe('ended');
+    expect(sessionState(session('a', { taskState: 'draft' }))).toBe('draft');
+    expect(sessionState(session('a', { taskState: 'ready' }))).toBe('ready');
+    expect(sessionState(session('a', { status: 'ended', taskState: 'review' }))).toBe('review');
+    expect(sessionState(session('a', { taskState: 'done' }))).toBe('done');
     // Delegated tasks count, and a quiet session with changes isn't "nothing happening".
     expect(sessionState(session('a', { touchedFiles: ['src/cart.js'] }))).toBe('review');
   });

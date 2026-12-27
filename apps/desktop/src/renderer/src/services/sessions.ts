@@ -655,11 +655,16 @@ export function harnessLine(session: Session): string {
 
 export function sessionState(
   session: Session,
-): 'running' | 'waiting' | 'awaiting' | 'idle' | 'ended' {
-  if (session.status === 'ended') return 'ended';
+): 'running' | 'waiting' | 'awaiting' | 'review' | 'idle' | 'ended' | 'draft' | 'ready' | 'done' {
+  // Objective completion outranks what happens to be running in an execution room.
+  if (session.taskState === 'done') return 'done';
+  if (session.taskState === 'archived') return 'ended';
   if (session.participants.some((p) => p.state === 'awaiting')) return 'awaiting';
   if (session.pendingApprovals > 0) return 'waiting';
   if (session.running.length > 0) return 'running';
+  if (session.taskState === 'review') return 'review';
+  if (session.taskState === 'draft' || session.taskState === 'ready') return session.taskState;
+  if (session.status === 'ended') return 'ended';
   return 'idle';
 }
 

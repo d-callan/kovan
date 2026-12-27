@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { requireUser } from './auth/guard.js';
 import { authorize } from './authz.js';
 import type { AppContext } from './context.js';
-import { projects } from './db/schema.js';
+import { projects, sessions as sessionRows } from './db/schema.js';
 
 const Ws = z.object({ id: z.string().uuid() });
 
@@ -58,10 +58,25 @@ export function registerMachineRoutes(app: FastifyInstance, ctx: AppContext): vo
         processId: z.string().max(200).nullable().optional(),
       })
       .parse(req.body);
-    const run = await machines.reportRun(id, user.id, body.outcome, {
+    const reported = await machines.reportRun(id, user.id, body.outcome, {
       ...(body.error !== undefined ? { error: body.error } : {}),
       ...(body.processId !== undefined ? { processId: body.processId } : {}),
     });
+    const run = reported.run;
+    if (reported.changed && body.outcome === 'started')
+      await sessions.executionStarted(run.sessionId);
+    if (reported.changed && body.outcome === 'failed' && reported.agentUserId) {
+      const [session] = await db
+        .select({ projectId: sessionRows.projectId, kind: sessionRows.kind })
+        .from(sessionRows)
+        .where(eq(sessionRows.id, run.sessionId));
+      if (session?.kind === 'planning')
+        await sessions.planningNotice({
+          projectId: session.projectId,
+          agentUserId: reported.agentUserId,
+          body: `Kovan could not start this planning run: ${run.error ?? 'the machine could not start the work'}`,
+        });
+    }
     await sessions.announce(run.sessionId);
     return { run };
   });

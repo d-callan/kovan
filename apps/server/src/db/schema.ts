@@ -507,6 +507,15 @@ export const sessions = pgTable(
     status: text('status', { enum: ['active', 'ended'] })
       .notNull()
       .default('active'),
+    /**
+     * The durable user-facing lifecycle of the task this session represents. `status` is only
+     * whether the execution room is open; the task outlives individual execution attempts.
+     */
+    taskState: text('task_state', {
+      enum: ['draft', 'ready', 'active', 'review', 'done', 'archived'],
+    })
+      .notNull()
+      .default('active'),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     /** Repo-relative paths agents changed, newest first (capped). */
     touchedFiles: jsonb('touched_files').$type<string[]>().notNull().default([]),
@@ -539,7 +548,10 @@ export const sessions = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
     endedAt: timestamp('ended_at', { withTimezone: true }),
   },
-  (t) => [index('sessions_workspace_status').on(t.workspaceId, t.status, t.updatedAt)],
+  (t) => [
+    index('sessions_workspace_status').on(t.workspaceId, t.status, t.updatedAt),
+    index('sessions_project_lifecycle').on(t.projectId, t.taskState, t.updatedAt),
+  ],
 );
 
 /** Who is in a session: with their own lane ("join") or watching, visibly ("watch"). */

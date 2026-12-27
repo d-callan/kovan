@@ -628,8 +628,14 @@ async function createWindow(folder: string | null = null): Promise<BrowserWindow
         `Kovan snapshot: ${me.name} in "${session.title}"`,
       );
     },
-    mirror: (session, event, touched, root) => {
-      if (brain.status().signedIn) brain.laneEvent(session.id, event, touched);
+    mirror: (session, event, touched, root, conversationId) => {
+      if (brain.status().signedIn) {
+        const tagged =
+          event.type === 'turn_start' || event.type === 'turn_end'
+            ? { ...event, processId: conversationId }
+            : event;
+        brain.laneEvent(session.id, tagged, touched);
+      }
       if (touched.length > 0 || event.type === 'turn_end') liveDiffs.changed(session.id, root);
     },
     notify: (title, body) => {

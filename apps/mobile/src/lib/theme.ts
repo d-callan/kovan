@@ -48,6 +48,9 @@ export const STATE_COLOR = {
   review: '#4dabf7',
   idle: colors.fg3,
   ended: colors.fg3,
+  draft: colors.fg3,
+  ready: colors.warn,
+  done: colors.okSoft,
 } as const;
 
 const PERSON_COLORS = ['#f06595', '#4dabf7', '#38d9a9', '#ffa94d', '#b197fc'];

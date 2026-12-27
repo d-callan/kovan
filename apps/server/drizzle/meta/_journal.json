@@ -428,6 +428,13 @@
       "when": 1760000061000,
       "tag": "0060_sessions_require_projects",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1760000062000,
+      "tag": "0061_durable_task_lifecycle",
+      "breakpoints": true
     }
   ]
 }

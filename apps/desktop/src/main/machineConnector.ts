@@ -55,10 +55,8 @@ export class MachineConnector {
 
   /**
    * Planning-dispatched runs awaiting their reply capture: session id → the run and whether
-   * the lane was seen mid-turn. A new run on the same session supersedes the older one —
-   * the lane's next reply answers every mention it has seen, and it posts against the
-   * latest run. (The superseded run is later swept as stale; closing it reply-less is
-   * follow-up work.)
+   * the lane was seen mid-turn. A re-mention steers the same open run, so the lane's next
+   * reply answers every mention it has seen and posts against that run.
    */
   private readonly awaitingReply = new Map<string, { runId: string; seenRunning: boolean }>();
   private readonly runIds = new Map<string, string>();
@@ -169,7 +167,24 @@ export class MachineConnector {
     }
     const instructions = run.instructions;
     if (!instructions) return;
-    if (run.status === 'running') return;
+    if (run.status === 'running') {
+      // After a desktop restart the connector can still answer for a run already in flight:
+      // restore its reply capture without starting duplicate work. Server-side lane capture
+      // now normally wins this race; this remains the connector-side fallback.
+      try {
+        const session = await this.session(run.sessionId);
+        if (session.kind === 'planning') {
+          const existing = this.awaitingReply.get(run.sessionId);
+          this.awaitingReply.set(run.sessionId, {
+            runId: run.id,
+            seenRunning: existing?.seenRunning || this.deps.laneRunning(run.sessionId),
+          });
+        }
+      } catch (error) {
+        console.warn(`Machine run ${run.id} restore:`, error);
+      }
+      return;
+    }
     if (run.status === 'queued') {
       try {
         run = await this.deps.request<MachineRun>('POST', `/api/machine-runs/${run.id}/claim`);

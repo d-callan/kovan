@@ -254,7 +254,11 @@ describe('sync state and the pull request', () => {
       state: 'merged',
       diff: 'diff --git a/x b/x\n',
     });
-    expect(merged.body.session).toMatchObject({ status: 'ended', pr: { state: 'merged' } });
+    expect(merged.body.session).toMatchObject({
+      status: 'ended',
+      taskState: 'done',
+      pr: { state: 'merged' },
+    });
     const activity = (await api(alice, 'GET', `/api/sessions/${s.id}/activity`)).body.activity;
     expect(activity.map((x: { kind: string }) => x.kind)).toEqual(
       expect.arrayContaining(['pr_opened', 'merged', 'paused', 'resumed']),
