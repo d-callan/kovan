@@ -10,7 +10,7 @@ import type {
   Session,
   Workspace,
 } from '@kovan/shared';
-import { randomUUID } from 'node:crypto';
+import { taskDraftGraphProblem } from '@kovan/shared';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { SessionLink } from '../shared/agent.js';
@@ -374,6 +374,8 @@ export class TeamTools {
             text: `Added ${steps.length} step(s) to the session plan (now ${plan.steps.length}). Teammates can take them; claim one with claim_plan_step before you start it.`,
           };
         }
+        case 'propose_task_breakdown':
+          return this.proposeTaskBreakdown(args, caller);
         case 'message_agent':
           return this.messageAgent(workspaceId, args, caller);
         case 'assign_work': {
@@ -407,6 +409,58 @@ export class TeamTools {
       const message = error instanceof BrainError ? error.message : (error as Error).message;
       return { text: `Kovan could not do that: ${message}`, isError: true };
     }
+  }
+
+  /**
+   * Proposes project implementation tasks from an agent. They are drafts for people to review:
+   * this tool never creates lanes, machine runs or any other execution resource.
+   */
+  private async proposeTaskBreakdown(
+    args: Record<string, unknown>,
+    caller: TeamCaller,
+  ): Promise<TeamToolResult> {
+    if (!caller.session)
+      return {
+        text: 'There is no project task here, so there is no project to decompose. Ask the person where the work belongs.',
+        isError: true,
+      };
+    const { session } = await this.brain.request<{ session: Session }>(
+      'GET',
+      `/api/sessions/${caller.session.id}`,
+    );
+    if (!session.projectId)
+      return {
+        text: 'This task does not belong to a project, so it cannot be decomposed there.',
+        isError: true,
+      };
+    const raw = Array.isArray(args['tasks']) ? (args['tasks'] as Record<string, unknown>[]) : [];
+    if (raw.length === 0) return { text: 'Give at least one task.', isError: true };
+    if (raw.length > 20) return { text: 'Propose at most 20 tasks in one batch.', isError: true };
+    const tasks = raw.map((task) => ({
+      title: String(task['title'] ?? '').trim(),
+      detail: typeof task['detail'] === 'string' ? task['detail'].trim() : '',
+      after: Array.isArray(task['after']) ? task['after'].map((index) => Number(index)) : [],
+    }));
+    if (tasks.some((task) => !task.title))
+      return { text: 'Every task needs a non-empty title.', isError: true };
+    if (
+      raw.some(
+        (task) =>
+          Array.isArray(task['after']) &&
+          task['after'].some((index) => typeof index !== 'number' || !Number.isInteger(index)),
+      )
+    )
+      return { text: 'Every dependency position needs to be a whole number.', isError: true };
+    const problem = taskDraftGraphProblem(tasks);
+    if (problem) return { text: problem, isError: true };
+    const { sessions } = await this.brain.request<{ sessions: Session[] }>(
+      'POST',
+      `/api/projects/${session.projectId}/task-drafts`,
+      { tasks },
+    );
+    return {
+      text: `Created ${sessions.length} draft task proposal${sessions.length === 1 ? '' : 's'}: ${sessions.map((task) => `"${task.title}"`).join(', ')}. They do not execute. Tell the person to review the drafts, edit or discard them, and only then make them ready or delegate them.`,
+    };
   }
 
   /**
@@ -667,6 +721,35 @@ export class TeamTools {
           ['to', 'text'],
         ),
         (a) => `Messaged ${String(a['to'] ?? 'an agent')}`,
+      ),
+      tool(
+        'propose_task_breakdown',
+        "Propose breaking this task's project into implementation tasks, with a detailed brief and ordering for each. Drafts are created for people to review and never execute by themselves. Use when the person asks for project work decomposition. Don't use it for steps inside this execution task; use propose_split for those.",
+        obj(
+          {
+            tasks: {
+              type: 'array',
+              items: obj(
+                {
+                  title: { type: 'string' },
+                  detail: {
+                    type: 'string',
+                    description: 'Scope, context and what done means',
+                  },
+                  after: {
+                    type: 'array',
+                    items: { type: 'number' },
+                    description:
+                      'Zero-based positions of tasks in this batch that should finish first',
+                  },
+                },
+                ['title'],
+              ),
+            },
+          },
+          ['tasks'],
+        ),
+        (a) => `Proposed ${Array.isArray(a['tasks']) ? a['tasks'].length : 0} draft tasks`,
       ),
       tool(
         'claim_plan_step',

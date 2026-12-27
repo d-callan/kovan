@@ -126,6 +126,46 @@ describe('workspace API keys', () => {
     expect((await api(reader, 'POST', `/api/sessions/${s.id}/end`, {})).status).toBe(403);
     expect((await api(controller, 'POST', `/api/sessions/${s.id}/end`, {})).status).toBe(200);
 
+    // Scope is containment as well as capability: acting for the key's creator never reaches
+    // another workspace the key itself was not issued for.
+    const otherWorkspace = (
+      await api(alice.token, 'POST', '/api/workspaces', {
+        orgId,
+        name: 'outside-scope',
+        repoUrl: null,
+      })
+    ).body.workspace;
+    const outside = (
+      await api(alice.token, 'POST', `/api/workspaces/${otherWorkspace.id}/sessions`, {
+        title: 'Outside scope',
+        branch: 'kovan/outside-scope',
+      })
+    ).body.session;
+    expect((await api(controller, 'GET', `/api/sessions/${outside.id}`)).status).toBe(404);
+    expect(
+      (await api(controller, 'GET', `/api/workspaces/${otherWorkspace.id}/projects`)).status,
+    ).toBe(404);
+
+    // Draft decomposition is dispatching work, not administration; read-only keys cannot do it.
+    const projectList = await api(controller, 'GET', `/api/workspaces/${workspaceId}/projects`);
+    expect(projectList.status).toBe(200);
+    const projects = projectList.body.projects as { id: string; isDefault: boolean }[];
+    const defaultProject = projects.find((p) => p.isDefault)!;
+    expect(
+      (
+        await api(reader, 'POST', `/api/projects/${defaultProject.id}/task-drafts`, {
+          tasks: [{ title: 'No access' }],
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await api(controller, 'POST', `/api/projects/${defaultProject.id}/task-drafts`, {
+          tasks: [{ title: 'Controlled draft' }],
+        })
+      ).status,
+    ).toBe(201);
+
     for (const [method, url, body] of [
       ['POST', `/api/workspaces/${workspaceId}/invites`, { githubLogin: 'eve', role: 'owner' }],
       ['PATCH', `/api/workspaces/${workspaceId}`, { name: 'Taken' }],

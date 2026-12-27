@@ -45,6 +45,14 @@ function fakeBrain() {
       if (path.endsWith('/comments')) return { comments: [] };
       if (path.endsWith('/members'))
         return { members: [{ userId: 'u1', name: 'alice', role: 'owner' }] };
+      if (path === '/api/sessions/s1' && method === 'GET')
+        return { session: { id: 's1', projectId: 'p1' } };
+      if (path === '/api/projects/p1/task-drafts' && method === 'POST') {
+        const tasks = (body?.['tasks'] as { title: string }[] | undefined) ?? [];
+        return {
+          sessions: tasks.map((task, index) => ({ id: `t${index + 1}`, title: task.title })),
+        };
+      }
       throw new Error(`unexpected ${method} ${path}`);
     },
   };
@@ -163,6 +171,59 @@ describe('TeamTools', () => {
     expect(note).toContain(
       "May disagree with note m9. Both are kept until a person decides; don't pick one silently",
     );
+  });
+
+  it('proposes project task breakdowns as non-executing drafts', async () => {
+    const { brain, calls } = fakeBrain();
+    const team = new TeamTools(brain, {
+      all: async () => ({ [WS]: root }),
+      idFor: async (r: string) => (r === root ? WS : null),
+    } as unknown as Bindings);
+    const caller = {
+      root,
+      session: { id: 's1', workspaceId: WS, title: 'Plan importer' },
+      agent: 'Kovan',
+    };
+
+    const result = await team.call(
+      'propose_task_breakdown',
+      {
+        tasks: [
+          { title: 'Map the data model', detail: 'Name the tables and ownership.' },
+          {
+            title: 'Sketch the import path',
+            detail: 'Use the mapped model.',
+            after: [0],
+          },
+        ],
+      },
+      caller,
+    );
+    expect(result.isError).toBeUndefined();
+    expect(result.text).toContain('They do not execute');
+    const posted = calls.find((c) => c.method === 'POST' && c.path.endsWith('/task-drafts'));
+    expect(posted?.body).toEqual({
+      tasks: [
+        { title: 'Map the data model', detail: 'Name the tables and ownership.', after: [] },
+        { title: 'Sketch the import path', detail: 'Use the mapped model.', after: [0] },
+      ],
+    });
+
+    const cyclic = await team.call(
+      'propose_task_breakdown',
+      {
+        tasks: [
+          { title: 'One', after: [1] },
+          { title: 'Two', after: [0] },
+        ],
+      },
+      caller,
+    );
+    expect(cyclic.isError).toBe(true);
+    expect(cyclic.text).toContain('must not cycle');
+    expect(
+      calls.filter((c) => c.method === 'POST' && c.path.endsWith('/task-drafts')),
+    ).toHaveLength(1);
   });
 
   it("gives a CLI agent's long turn the team's state again, only when it changed", async () => {

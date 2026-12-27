@@ -52,6 +52,8 @@ function session(): Session {
     projectId: null,
     kind: 'task' as const,
     title: 'Seats',
+    detail: '',
+    dependsOn: [],
     branch: BRANCH,
     status: 'active',
     taskState: 'active',

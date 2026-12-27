@@ -57,7 +57,7 @@ export function bridgeCaller(ctx: BridgeContext): BridgeCall {
 
 export const INSTRUCTIONS = `You are working inside Kovan, a shared workspace where teammates and their agents work on the same repository at the same time.
 - Call get_team_context once at the start of a task to see who else is working here and on what; avoid editing files a teammate's agent is changing unless the user asks.
-- Use the other kovan tools to coordinate (split work, claim and update plan steps, record durable project knowledge) instead of guessing what others are doing.
+- Use the other kovan tools to coordinate (split work, propose project task breakdowns, claim and update plan steps, record durable project knowledge) instead of guessing what others are doing.
 - Follow the Brain notes in the team context. When a note is FLAGGED and you work near its code, check the code and rewrite the note with record_memory (replaces: its id). When notes are DISPUTED, they may disagree: don't pick one silently; tell the person which notes conflict.
 - Record a decision with why it was made, what follows from it, and the modules it governs.
 - Work is owned by people; you act for the person who prompted you.`;
@@ -100,6 +100,36 @@ export function coordinationTools(call: BridgeCall): ToolDefinition[] {
         ['summary', 'steps'],
       ),
       handler: via('propose_split'),
+    },
+    {
+      name: 'propose_task_breakdown',
+      description:
+        "Propose breaking this task's project into implementation tasks, each with a detailed brief and ordering. The server creates draft tasks for people to review; they never execute by themselves. Use when the user asks for project work decomposition. Don't use it for steps inside the current execution task; use propose_split for those.",
+      inputSchema: obj(
+        {
+          tasks: {
+            type: 'array',
+            items: obj(
+              {
+                title: { type: 'string' },
+                detail: {
+                  type: 'string',
+                  description: 'Scope, context and what done means',
+                },
+                after: {
+                  type: 'array',
+                  items: { type: 'number' },
+                  description:
+                    'Zero-based positions of other tasks in this batch that should finish first',
+                },
+              },
+              ['title'],
+            ),
+          },
+        },
+        ['tasks'],
+      ),
+      handler: via('propose_task_breakdown'),
     },
     {
       name: 'claim_plan_step',

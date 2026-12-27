@@ -22,6 +22,7 @@ import {
   useStore,
   type Room,
 } from '../store';
+import { sendPrompt } from './agent';
 import { api } from './api';
 import { completeStep } from './onboarding';
 import { loadPlan } from './collab';
@@ -461,7 +462,11 @@ function localBlocker(session: Session): string | null {
 }
 
 /** Takes a lane: background checks first, then one clear reason if something is in the way. */
-export async function joinSession(session: Session, agent: AgentOption): Promise<boolean> {
+export async function joinSession(
+  session: Session,
+  agent: AgentOption,
+  firstInstruction = '',
+): Promise<boolean> {
   const local = localBlocker(session);
   if (local) {
     patchRoom({ blocker: { ok: false, reason: local, fix: null } });
@@ -497,6 +502,17 @@ export async function joinSession(session: Session, agent: AgentOption): Promise
     );
     patchRoom({ session: joined });
     await attachLane(joined, agent);
+    // Creating-and-starting or picking up an unstarted task is the explicit execution
+    // decision. Its detail is the first instruction, exactly as machine delegation uses it;
+    // an already-used lane never receives it again when the person rejoins.
+    const detail =
+      firstInstruction.trim() ||
+      (joined.taskState === 'draft' || joined.taskState === 'ready' ? joined.detail.trim() : '');
+    if (detail) {
+      const conversation = getState().conversation;
+      if (conversation?.session?.id === joined.id && conversation.events.length === 0)
+        await sendPrompt(detail, []);
+    }
     return true;
   } catch (error) {
     reportError(error);
@@ -601,6 +617,8 @@ export async function endSession(session: Session): Promise<void> {
 export interface NewSessionInput {
   workspace: Workspace;
   title: string;
+  /** The durable brief for pickup or delegation; empty means the title is all there is. */
+  detail?: string;
   /** null: work on the branch checked out now. */
   newBranch: string | null;
   /** Take the first lane with your own agent (the default). Off: you watch, others do the work. */
@@ -635,6 +653,7 @@ export async function startSession(input: NewSessionInput): Promise<boolean> {
       `/api/workspaces/${input.workspace.id}/sessions`,
       {
         title: input.title,
+        ...(input.detail ? { detail: input.detail } : {}),
         branch,
         projectId: input.projectId ?? null,
         taskState: input.taskState ?? 'active',
@@ -646,7 +665,7 @@ export async function startSession(input: NewSessionInput): Promise<boolean> {
     } else {
       await openSession(session.id);
     }
-    if (input.join !== false && input.agent) await joinSession(session, input.agent);
+    if (input.join !== false && input.agent) await joinSession(session, input.agent, input.detail);
     return true;
   } catch (error) {
     reportError(error);

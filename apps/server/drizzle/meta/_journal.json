@@ -435,6 +435,13 @@
       "when": 1760000062000,
       "tag": "0061_durable_task_lifecycle",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1760000063000,
+      "tag": "0062_task_decomposition",
+      "breakpoints": true
     }
   ]
 }

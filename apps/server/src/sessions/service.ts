@@ -35,7 +35,6 @@ import type { Db } from '../db/client.js';
 import {
   workspaceMembers,
   activities,
-  apiKeys,
   orgMembers,
   projectParticipants,
   projects,
@@ -47,6 +46,7 @@ import {
   sessionParticipants,
   sessions,
   subagents,
+  taskDependencies,
   journalEvents,
   machineRuns,
   machines,
@@ -56,6 +56,7 @@ import {
   workspaces,
 } from '../db/schema.js';
 import { badRequest, conflict, forbidden, notFound } from '../errors.js';
+import { actingPrincipal } from '../scope.js';
 import { redact, redactText } from './redact.js';
 import { ONLINE_MS, toMachineRun } from '../machines.js';
 
@@ -237,23 +238,8 @@ export class SessionService {
     return (await this.projectRole(projectId, userId)) !== null;
   }
 
-  /** Service credentials act for the person who created them; agents have no independent project access. */
-  private async projectPrincipal(userId: string): Promise<string | null> {
-    const [user] = await this.db
-      .select({ kind: users.kind })
-      .from(users)
-      .where(eq(users.id, userId));
-    if (user?.kind === 'human') return userId;
-    // Agents are their own principals: in the legacy world their lane identity held workspace
-    // membership in its own right, and nothing in the project model takes that away — they
-    // still gain nothing anywhere they were not deliberately granted access.
-    if (user?.kind === 'agent') return userId;
-    if (user?.kind !== 'service') return null;
-    const [key] = await this.db
-      .select({ createdBy: apiKeys.createdBy })
-      .from(apiKeys)
-      .where(eq(apiKeys.userId, userId));
-    return key?.createdBy ?? null;
+  private async projectPrincipal(userId: string) {
+    return actingPrincipal(this.db, userId);
   }
 
   /** The workspace-role equivalent a person has through a project, or null when hidden. */
@@ -262,10 +248,12 @@ export class SessionService {
     if (!principal) return null;
     const [project] = await this.db.select().from(projects).where(eq(projects.id, projectId));
     if (!project) return null;
+    if (principal.workspaceId && principal.workspaceId !== project.workspaceId) return null;
+    if (principal.orgId && principal.orgId !== project.orgId) return null;
     const [membership] = await this.db
       .select({ role: orgMembers.role })
       .from(orgMembers)
-      .where(and(eq(orgMembers.orgId, project.orgId), eq(orgMembers.userId, principal)));
+      .where(and(eq(orgMembers.orgId, project.orgId), eq(orgMembers.userId, principal.id)));
     if (membership?.role === 'owner' || membership?.role === 'admin') return 'owner';
     const [participant] = await this.db
       .select({ role: projectParticipants.role })
@@ -273,7 +261,7 @@ export class SessionService {
       .where(
         and(
           eq(projectParticipants.projectId, projectId),
-          eq(projectParticipants.userId, principal),
+          eq(projectParticipants.userId, principal.id),
         ),
       );
     if (participant?.role === 'owner') return 'owner';
@@ -284,7 +272,7 @@ export class SessionService {
       // The legacy surface never resolved principals: an agent's own lane identity was a
       // workspace member in its own right. The bridge keeps exactly that — check both the
       // caller and their principal, since either may hold the legacy membership.
-      const ids = userId === principal ? [principal] : [userId, principal];
+      const ids = userId === principal.id ? [principal.id] : [userId, principal.id];
       const [legacy] = await this.db
         .select({ role: workspaceMembers.role })
         .from(workspaceMembers)
@@ -345,16 +333,20 @@ export class SessionService {
       .from(workspaces)
       .where(eq(workspaces.id, workspaceId));
     if (!workspace) return false;
+    if (principal.workspaceId && principal.workspaceId !== workspaceId) return false;
+    if (principal.orgId && principal.orgId !== workspace.orgId) return false;
     const [membership] = await this.db
       .select({ role: orgMembers.role })
       .from(orgMembers)
-      .where(and(eq(orgMembers.orgId, workspace.orgId), eq(orgMembers.userId, principal)));
+      .where(and(eq(orgMembers.orgId, workspace.orgId), eq(orgMembers.userId, principal.id)));
     if (membership && isFullOrgRole(membership.role)) return true;
     const [participant] = await this.db
       .select({ projectId: projectParticipants.projectId })
       .from(projectParticipants)
       .innerJoin(projects, eq(projects.id, projectParticipants.projectId))
-      .where(and(eq(projects.workspaceId, workspaceId), eq(projectParticipants.userId, principal)))
+      .where(
+        and(eq(projects.workspaceId, workspaceId), eq(projectParticipants.userId, principal.id)),
+      )
       .limit(1);
     return Boolean(participant);
   }
@@ -427,6 +419,13 @@ export class SessionService {
       .select({ sessionId: pathLocks.sessionId, path: pathLocks.path, userId: pathLocks.userId })
       .from(pathLocks)
       .where(inArray(pathLocks.sessionId, ids));
+    const dependencies = await this.db
+      .select({
+        taskId: taskDependencies.taskId,
+        dependsOnTaskId: taskDependencies.dependsOnTaskId,
+      })
+      .from(taskDependencies)
+      .where(inArray(taskDependencies.taskId, ids));
     const unknown = await this.db
       .select({ sessionId: outcomes.sessionId, n: sql<number>`count(*)::int` })
       .from(outcomes)
@@ -507,6 +506,8 @@ export class SessionService {
         projectId: r.projectId,
         kind: r.kind,
         title: r.title,
+        detail: r.detail,
+        dependsOn: dependencies.filter((d) => d.taskId === r.id).map((d) => d.dependsOnTaskId),
         branch: r.branch,
         status: r.status,
         taskState: r.taskState,
@@ -892,6 +893,7 @@ export class SessionService {
       .values({
         workspaceId,
         title: input.title,
+        detail: redactText(input.detail),
         branch: input.branch,
         taskState: input.taskState,
         createdBy: userId,

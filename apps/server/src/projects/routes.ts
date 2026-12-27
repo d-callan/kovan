@@ -5,6 +5,8 @@ import {
   PostProjectMessageSchema,
   mentionedPeople,
   SaveProjectPlanSchema,
+  redactText,
+  taskDraftGraphProblem,
   UpdateProjectSchema,
   type ProjectInvite,
   type Session,
@@ -14,12 +16,14 @@ import { z } from 'zod';
 import { and, eq, inArray } from 'drizzle-orm';
 import { requireUser } from '../auth/guard.js';
 import type { AppContext } from '../context.js';
+import { badRequest } from '../errors.js';
 import { t } from '../i18n/index.js';
 import { actionMail } from '../mail.js';
 import {
   aiAgents,
   machineRuns,
   sessionParticipants,
+  taskDependencies,
   sessions as sessionRows,
   users,
 } from '../db/schema.js';
@@ -262,33 +266,53 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext): vo
     const body = CreateProjectTaskDraftsSchema.parse(req.body);
     return ctx.idempotency.run(req, reply, `user:${user.id}`, async () => {
       const access = await ctx.projects.require(id, user.id);
-      const created: Session[] = [];
-      for (const task of body.tasks)
-        created.push(
-          await ctx.sessions.create(access.project.workspaceId, user.id, {
-            projectId: id,
-            title: task.title,
-            branch: null,
-            taskState: 'draft',
-            issue: null,
-            instructions: null,
-            machineHarness: null,
-            machineModel: null,
-            machine: null,
-          }),
+      const graphProblem = taskDraftGraphProblem(body.tasks);
+      if (graphProblem) throw badRequest(graphProblem);
+      // Draft rows and their intra-batch dependency edges commit as one batch. Announcements
+      // happen only after the commit, so nobody can observe a batch that later rolls back.
+      const rows = await ctx.db.transaction(async (tx) => {
+        const inserted: (typeof sessionRows)['$inferSelect'][] = [];
+        for (const task of body.tasks) {
+          const [row] = await tx
+            .insert(sessionRows)
+            .values({
+              workspaceId: access.project.workspaceId,
+              projectId: id,
+              title: task.title,
+              detail: redactText(task.detail),
+              branch: null,
+              taskState: 'draft',
+              createdBy: user.id,
+            })
+            .returning();
+          inserted.push(row!);
+        }
+        const dependencies = body.tasks.flatMap((task, index) =>
+          task.after.map((dependency) => ({
+            taskId: inserted[index]!.id,
+            dependsOnTaskId: inserted[dependency]!.id,
+          })),
         );
+        if (dependencies.length > 0) await tx.insert(taskDependencies).values(dependencies);
+        return inserted;
+      });
+      const sessionsOut: Session[] = [];
+      for (const row of rows) {
+        sessionsOut.push(await ctx.sessions.announce(row.id));
+        ctx.sessions.events.session(row.id, 'session.started', { startedBy: user.name });
+      }
       await audit.record({
         orgId: access.project.orgId,
         workspaceId: access.project.workspaceId,
         actor: user,
         action: 'project.tasks_drafted',
         target: access.project.name,
-        meta: { count: created.length },
+        meta: { count: rows.length },
         req,
       });
       ctx.hub.sendProject(access.project.workspaceId, id, { type: 'project.tasks', projectId: id });
       void reply.code(201);
-      return { sessions: created };
+      return { sessions: sessionsOut };
     });
   });
 

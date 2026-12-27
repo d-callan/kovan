@@ -404,6 +404,7 @@ function NewSessionDialog() {
   const [workspaceId, setWorkspaceId] = useState('');
   const [projectId, setProjectId] = useState<string>('');
   const [title, setTitle] = useState('');
+  const [detail, setDetail] = useState('');
   const [branchMode, setBranchMode] = useState<'new' | 'current'>('new');
   const [busy, setBusy] = useState(false);
   const slug = title
@@ -424,6 +425,7 @@ function NewSessionDialog() {
       const inWs = orgProjects.filter((p) => p.workspaceId === wsId);
       setProjectId(presetProject ?? inWs.find((p) => p.isDefault)?.id ?? inWs[0]?.id ?? '');
       setTitle('');
+      setDetail('');
       setBranch('');
       setBranchMode('new');
       setAgentChoiceKey('');
@@ -444,6 +446,7 @@ function NewSessionDialog() {
     void startSession({
       workspace: ws,
       title: title.trim(),
+      detail: detail.trim(),
       newBranch: branchMode === 'new' ? branchName : null,
       join: startNow,
       ...(startNow && agentChoice ? { agent: agentChoice } : {}),
@@ -524,6 +527,17 @@ function NewSessionDialog() {
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   maxLength={120}
+                />
+              </label>
+              <label className="field-label">
+                Details
+                <textarea
+                  className="input"
+                  rows={3}
+                  maxLength={8000}
+                  placeholder="Scope, context, and what done means"
+                  value={detail}
+                  onChange={(e) => setDetail(e.target.value)}
                 />
               </label>
               <div className="field-label">

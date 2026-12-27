@@ -1559,6 +1559,7 @@ export function SessionRoom() {
                     Join with your agent to take a lane. Everyone in the task sees every lane live;
                     watchers are visible too.
                   </p>
+                  {session.detail && <p className="empty-text task-detail">{session.detail}</p>}
                   {session.status === 'active' &&
                     !session.participants.some(
                       (p) => p.userId === user?.id && p.mode === 'join',

@@ -5,6 +5,7 @@ import {
   bigint,
   bigserial,
   boolean,
+  check,
   doublePrecision,
   index,
   integer,
@@ -503,6 +504,8 @@ export const sessions = pgTable(
       .notNull()
       .references(() => workspaces.id, { onDelete: 'cascade' }),
     title: text('title').notNull(),
+    /** The durable brief for the work: scope, acceptance notes and context, before execution starts. */
+    detail: text('detail').notNull().default(''),
     branch: text('branch'),
     status: text('status', { enum: ['active', 'ended'] })
       .notNull()
@@ -551,6 +554,28 @@ export const sessions = pgTable(
   (t) => [
     index('sessions_workspace_status').on(t.workspaceId, t.status, t.updatedAt),
     index('sessions_project_lifecycle').on(t.projectId, t.taskState, t.updatedAt),
+  ],
+);
+
+/**
+ * Proposed ordering between tasks in one project. `task_id` follows `depends_on_task_id`.
+ * These are proposal/ordering facts for people and orchestration; execution itself remains explicit.
+ */
+export const taskDependencies = pgTable(
+  'task_dependencies',
+  {
+    taskId: uuid('task_id')
+      .notNull()
+      .references(() => sessions.id, { onDelete: 'cascade' }),
+    dependsOnTaskId: uuid('depends_on_task_id')
+      .notNull()
+      .references(() => sessions.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.taskId, t.dependsOnTaskId] }),
+    index('task_dependencies_depends_on').on(t.dependsOnTaskId),
+    check('task_dependencies_no_self', sql`${t.taskId} <> ${t.dependsOnTaskId}`),
   ],
 );
 

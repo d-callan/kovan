@@ -2,7 +2,7 @@ import { and, eq, inArray, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import type { Db } from './db/client.js';
 import { canAdministerOrg } from '@kovan/shared';
-import { orgMembers, workspaces } from './db/schema.js';
+import { apiKeys, orgMembers, users, workspaces } from './db/schema.js';
 import { forbidden, notFound } from './errors.js';
 
 /**
@@ -35,6 +35,36 @@ export async function orgOfWorkspace(db: Db, workspaceId: string): Promise<strin
     .from(workspaces)
     .where(eq(workspaces.id, workspaceId));
   return row?.orgId ?? null;
+}
+
+export interface ActingPrincipal {
+  id: string;
+  /** API-key containment; both null for a person or agent acting as themselves. */
+  workspaceId: string | null;
+  orgId: string | null;
+}
+
+/**
+ * The identity a caller acts as in project/org authorization. Service credentials act for their
+ * creator, but carry their key's workspace/org containment with them so that acting-as never
+ * escapes what the key itself was issued for.
+ */
+export async function actingPrincipal(db: Db, userId: string): Promise<ActingPrincipal | null> {
+  const [user] = await db.select({ kind: users.kind }).from(users).where(eq(users.id, userId));
+  if (user?.kind === 'human' || user?.kind === 'agent')
+    return { id: userId, workspaceId: null, orgId: null };
+  if (user?.kind !== 'service') return null;
+  const [key] = await db
+    .select({
+      createdBy: apiKeys.createdBy,
+      workspaceId: apiKeys.workspaceId,
+      orgId: apiKeys.orgId,
+    })
+    .from(apiKeys)
+    .where(eq(apiKeys.userId, userId));
+  return key?.createdBy
+    ? { id: key.createdBy, workspaceId: key.workspaceId, orgId: key.orgId }
+    : null;
 }
 
 /** Only an organization's owners/admins set up its integrations; others get 404 or 403. */

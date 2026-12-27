@@ -6944,12 +6944,31 @@ button.conflict-open {
   background: var(--bg2);
 }
 
-.project-session-title {
+.project-session-main {
+  display: flex;
   flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.project-session-title,
+.project-session-detail {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.project-session-detail {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.task-detail {
+  max-width: 680px;
+  text-align: left;
+  white-space: pre-line;
 }
 
 .project-participant-row {

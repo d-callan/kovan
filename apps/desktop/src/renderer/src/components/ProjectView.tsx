@@ -43,6 +43,16 @@ const TASK_STATE_LABEL: Record<TaskLifecycleState, string> = {
   archived: 'Archived',
 };
 
+/** Project tasks this one is proposed to follow and which have not finished yet. */
+function unfinishedDependencies(task: Session, sessions: Session[]): Session[] {
+  return task.dependsOn
+    .map((id) => sessions.find((candidate) => candidate.id === id))
+    .filter(
+      (dependency): dependency is Session =>
+        Boolean(dependency) && !['done', 'archived'].includes(dependency!.taskState),
+    );
+}
+
 /** Deliberate lifecycle control beside a project task row; execution itself stays in the room. */
 function TaskLifecycleSelect({ projectId, session }: { projectId: string; session: Session }) {
   const choices = TASK_LIFECYCLE_STATES.filter(
@@ -88,7 +98,7 @@ function DelegateTaskDialog({
 }) {
   const [machines, setMachines] = useState<Machine[] | null>(null);
   const [machine, setMachine] = useState('auto');
-  const [instructions, setInstructions] = useState('');
+  const [instructions, setInstructions] = useState(session.detail);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let live = true;
@@ -372,29 +382,44 @@ export function ProjectView() {
               )}
             </p>
           )}
-          {home.sessions.map((s) => (
-            <div key={s.id} className="project-session-item">
-              <button className="project-session-row" onClick={() => void openSession(s.id)}>
-                <span className={`nav-dot state-${sessionState(s)}`} />
-                <span className="project-session-title">{s.title}</span>
-                <span className="muted small">
-                  {s.kind === 'task'
-                    ? t(TASK_STATE_LABEL[s.taskState])
-                    : s.status === 'active'
-                      ? t('active')
-                      : t('ended')}
-                </span>
-              </button>
-              {s.kind === 'task' && <TaskLifecycleSelect projectId={home.projectId} session={s} />}
-              {s.kind === 'task' &&
-                (s.taskState === 'draft' || s.taskState === 'ready') &&
-                !s.machine && (
-                  <button className="btn btn-sm" onClick={() => setDelegating(s)}>
-                    {t('Delegate')}
-                  </button>
+          {home.sessions.map((s) => {
+            const follows = unfinishedDependencies(s, home.sessions);
+            return (
+              <div key={s.id} className="project-session-item">
+                <button className="project-session-row" onClick={() => void openSession(s.id)}>
+                  <span className={`nav-dot state-${sessionState(s)}`} />
+                  <span className="project-session-main">
+                    <span className="project-session-title">{s.title}</span>
+                    {s.detail && <span className="project-session-detail">{s.detail}</span>}
+                    {follows.length > 0 && (
+                      <span className="project-session-detail">
+                        {t('Suggested after {tasks}', {
+                          tasks: follows.map((dependency) => dependency.title).join(', '),
+                        })}
+                      </span>
+                    )}
+                  </span>
+                  <span className="muted small">
+                    {s.kind === 'task'
+                      ? t(TASK_STATE_LABEL[s.taskState])
+                      : s.status === 'active'
+                        ? t('active')
+                        : t('ended')}
+                  </span>
+                </button>
+                {s.kind === 'task' && (
+                  <TaskLifecycleSelect projectId={home.projectId} session={s} />
                 )}
-            </div>
-          ))}
+                {s.kind === 'task' &&
+                  (s.taskState === 'draft' || s.taskState === 'ready') &&
+                  !s.machine && (
+                    <button className="btn btn-sm" onClick={() => setDelegating(s)}>
+                      {t('Delegate')}
+                    </button>
+                  )}
+              </div>
+            );
+          })}
         </section>
 
         <section className="project-section">

@@ -33,6 +33,7 @@ import {
   workspaces,
 } from '../db/schema.js';
 import { conflict, forbidden, notFound } from '../errors.js';
+import { actingPrincipal } from '../scope.js';
 
 type ProjectRow = typeof projects.$inferSelect;
 type ParticipantRow = typeof projectParticipants.$inferSelect;
@@ -93,19 +94,30 @@ export class Projects {
     return null;
   }
 
+  private async projectPrincipal(userId: string) {
+    return actingPrincipal(this.db, userId);
+  }
+
   /** A caller's access to one project, or null when the project may not be revealed. */
   async access(projectId: string, userId: string): Promise<Access | null> {
     const [project] = /^[0-9a-f-]{36}$/i.test(projectId)
       ? await this.db.select().from(projects).where(eq(projects.id, projectId))
       : [];
     if (!project) return null;
-    const orgRole = await this.orgRole(project.orgId, userId);
+    const principal = await this.projectPrincipal(userId);
+    if (!principal) return null;
+    if (principal.workspaceId && principal.workspaceId !== project.workspaceId) return null;
+    if (principal.orgId && principal.orgId !== project.orgId) return null;
+    const orgRole = await this.orgRole(project.orgId, principal.id);
     if (!orgRole) return null;
     const [participant] = await this.db
       .select()
       .from(projectParticipants)
       .where(
-        and(eq(projectParticipants.projectId, project.id), eq(projectParticipants.userId, userId)),
+        and(
+          eq(projectParticipants.projectId, project.id),
+          eq(projectParticipants.userId, principal.id),
+        ),
       );
     const shaped = this.shape(project, participant ?? null, orgRole);
     if (!shaped) return null;
@@ -567,7 +579,11 @@ export class Projects {
 
   /** Projects across an organization visible to this caller. */
   async listOrg(orgId: string, userId: string): Promise<Project[]> {
-    const orgRole = await this.orgRole(orgId, userId);
+    const principal = await this.projectPrincipal(userId);
+    if (!principal) throw notFound('Organization not found');
+    if (principal.workspaceId) throw notFound('Organization not found');
+    if (principal.orgId && principal.orgId !== orgId) throw notFound('Organization not found');
+    const orgRole = await this.orgRole(orgId, principal.id);
     if (!orgRole) throw notFound('Organization not found');
     const rows = await this.db
       .select()
@@ -577,7 +593,7 @@ export class Projects {
     const mine = await this.db
       .select()
       .from(projectParticipants)
-      .where(eq(projectParticipants.userId, userId));
+      .where(eq(projectParticipants.userId, principal.id));
     const byProject = new Map(mine.map((p) => [p.projectId, p]));
     return rows.flatMap((row) => {
       const shaped = this.shape(row, byProject.get(row.id) ?? null, orgRole);
@@ -594,7 +610,13 @@ export class Projects {
   /** Projects in a workspace visible to this caller. */
   async list(workspaceId: string, userId: string): Promise<Project[]> {
     const workspace = await this.workspace(workspaceId);
-    const orgRole = await this.orgRole(workspace.orgId, userId);
+    const principal = await this.projectPrincipal(userId);
+    if (!principal) throw notFound('Workspace not found');
+    if (principal.workspaceId && principal.workspaceId !== workspace.id)
+      throw notFound('Workspace not found');
+    if (principal.orgId && principal.orgId !== workspace.orgId)
+      throw notFound('Workspace not found');
+    const orgRole = await this.orgRole(workspace.orgId, principal.id);
     if (!orgRole) throw notFound('Workspace not found');
     const rows = await this.db
       .select()
@@ -604,7 +626,7 @@ export class Projects {
     const mine = await this.db
       .select()
       .from(projectParticipants)
-      .where(eq(projectParticipants.userId, userId));
+      .where(eq(projectParticipants.userId, principal.id));
     const byProject = new Map(mine.map((p) => [p.projectId, p]));
     return rows.flatMap((row) => {
       const shaped = this.shape(row, byProject.get(row.id) ?? null, orgRole);

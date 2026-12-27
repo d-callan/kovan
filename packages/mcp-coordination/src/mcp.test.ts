@@ -34,6 +34,7 @@ describe('MCP protocol', () => {
     expect(names).toEqual([
       'get_team_context',
       'propose_split',
+      'propose_task_breakdown',
       'claim_plan_step',
       'update_plan_step',
       'assign_work',

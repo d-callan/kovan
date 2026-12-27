@@ -110,6 +110,10 @@ export const SessionSchema = z.object({
   /** task: implementation work; planning: a project's continuous planning presence. */
   kind: z.enum(['task', 'planning']).default('task'),
   title: z.string(),
+  /** The durable brief for the work: what is in scope, and what done means. */
+  detail: z.string().default(''),
+  /** Other tasks in its project this one is proposed to follow. Ordering guidance until orchestration lands. */
+  dependsOn: z.array(z.string()).default([]),
   branch: z.string().nullable(),
   status: SessionStatusSchema,
   /** The durable task lifecycle; `status` remains only the execution room's open/ended state. */
@@ -166,6 +170,8 @@ export const StartSessionSchema = z.object({
   /** The project this work belongs to; omit only for legacy workspace-scoped sessions. */
   projectId: z.string().uuid().nullable().default(null),
   title: z.string().trim().min(1).max(120),
+  /** The durable brief for the work; machine delegation uses it as the first instructions by default. */
+  detail: z.string().trim().max(8000).default(''),
   branch: z.string().trim().min(1).max(200).nullable(),
   /**
    * New work is active by default because today's creation flow starts execution immediately.

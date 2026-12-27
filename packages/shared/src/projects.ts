@@ -81,11 +81,49 @@ export const CreateProjectTaskDraftsSchema = z.object({
     .array(
       z.object({
         title: z.string().trim().min(1).max(120),
+        /** Scope, acceptance notes and context the person reviews before accepting the draft. */
+        detail: z.string().trim().max(8000).default(''),
+        /** Zero-based positions of other tasks in this batch that should finish first. */
+        after: z.array(z.number().int().min(0)).max(20).default([]),
       }),
     )
     .min(1)
     .max(20),
 });
+export type CreateProjectTaskDrafts = z.infer<typeof CreateProjectTaskDraftsSchema>;
+
+/**
+ * The first problem in a batch's dependency graph, or null. Dependencies point inside the batch,
+ * never duplicate or cycle; because tasks are created together, positions are their pre-creation ids.
+ */
+export function taskDraftGraphProblem(
+  tasks: readonly { title: string; after: readonly number[] }[],
+): string | null {
+  for (const [index, task] of tasks.entries()) {
+    const seen = new Set<number>();
+    for (const dependency of task.after) {
+      if (dependency === index) return `“${task.title}” cannot depend on itself.`;
+      if (dependency < 0 || dependency >= tasks.length)
+        return `“${task.title}” depends on a task outside the batch.`;
+      if (seen.has(dependency)) return `“${task.title}” lists the same dependency twice.`;
+      seen.add(dependency);
+    }
+  }
+  const visiting = new Set<number>();
+  const visited = new Set<number>();
+  const cycle = (index: number): boolean => {
+    if (visited.has(index)) return false;
+    if (visiting.has(index)) return true;
+    visiting.add(index);
+    for (const dependency of tasks[index]?.after ?? []) if (cycle(dependency)) return true;
+    visiting.delete(index);
+    visited.add(index);
+    return false;
+  };
+  for (let index = 0; index < tasks.length; index += 1)
+    if (cycle(index)) return 'Task dependencies must not cycle.';
+  return null;
+}
 
 export const ProjectPlanSchema = z.object({
   projectId: z.string(),

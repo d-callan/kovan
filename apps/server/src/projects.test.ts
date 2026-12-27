@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   machineRuns,
   orgMembers,
+  taskDependencies,
   projectInvites,
   sessions as sessionRows,
   workspaceMembers,
@@ -271,12 +272,33 @@ describe('project collaborator invitations', () => {
       ).status,
     ).toBe(404);
 
+    expect(
+      (
+        await api(collaborator.token, 'POST', `/api/projects/${projectId}/task-drafts`, {
+          tasks: [
+            { title: 'First', after: [1] },
+            { title: 'Second', after: [0] },
+          ],
+        })
+      ).status,
+    ).toBe(400);
+
     const created = await api(
       collaborator.token,
       'POST',
       `/api/projects/${projectId}/task-drafts`,
       {
-        tasks: [{ title: 'Map the data model' }, { title: 'Sketch the import path' }],
+        tasks: [
+          {
+            title: 'Map the data model',
+            detail: 'Name the tables and their ownership boundaries.',
+          },
+          {
+            title: 'Sketch the import path',
+            detail: 'Use the mapped model; leave destructive migration outside the scope.\nOPENAI_API_KEY=abcdef123456',
+            after: [0],
+          },
+        ],
       },
     );
     expect(created.status).toBe(201);
@@ -285,6 +307,12 @@ describe('project collaborator invitations', () => {
       'Map the data model',
       'Sketch the import path',
     ]);
+    expect(created.body.sessions[0].detail).toBe('Name the tables and their ownership boundaries.');
+    expect(created.body.sessions[0].dependsOn).toEqual([]);
+    expect(created.body.sessions[1].detail).toContain('destructive migration');
+    expect(created.body.sessions[1].detail).toContain('OPENAI_API_KEY=[redacted]');
+    expect(created.body.sessions[1].detail).not.toContain('abcdef123456');
+    expect(created.body.sessions[1].dependsOn).toEqual([created.body.sessions[0].id]);
     for (const task of created.body.sessions) {
       expect(task).toMatchObject({
         projectId,
@@ -296,6 +324,11 @@ describe('project collaborator invitations', () => {
       });
       expect(task.participants).toEqual([]);
     }
+    const storedDependencies = await h.ctx.db
+      .select()
+      .from(taskDependencies)
+      .where(eq(taskDependencies.taskId, created.body.sessions[1].id));
+    expect(storedDependencies).toHaveLength(1);
     const runs = await h.ctx.db
       .select({ id: machineRuns.id })
       .from(machineRuns)
