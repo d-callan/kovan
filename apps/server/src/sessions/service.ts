@@ -283,7 +283,6 @@ export class SessionService {
     userId: string,
     action: Parameters<typeof can>[1],
   ): Promise<Role> {
-    if (!row.projectId) return authorize(this.db, row.workspaceId, userId, action);
     const role = await this.projectRole(row.projectId, userId);
     if (!role) throw notFound('Session not found');
     if (!can(role, action)) throw forbidden();
@@ -644,8 +643,7 @@ export class SessionService {
       )
       .orderBy(asc(sessionApprovals.createdAt));
     const visible = [];
-    for (const row of rows)
-      if (!row.projectId || (await this.projectAccess(row.projectId, userId))) visible.push(row);
+    for (const row of rows) if (await this.projectAccess(row.projectId, userId)) visible.push(row);
     return visible.map((r) => this.toApproval(r.a));
   }
 
@@ -839,7 +837,11 @@ export class SessionService {
         .from(projects)
         .where(and(eq(projects.workspaceId, workspaceId), eq(projects.isDefault, true)))
         .limit(1);
-      projectId = fallback?.id ?? null;
+      if (!fallback)
+        throw new Error(
+          `Workspace ${workspaceId} has no default project — the migration invariant is broken.`,
+        );
+      projectId = fallback.id;
     }
     let issueUrl = input.issue?.url ?? null;
     if (input.issue && !issueUrl) {

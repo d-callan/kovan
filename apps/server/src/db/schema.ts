@@ -519,10 +519,11 @@ export const sessions = pgTable(
     /** The issue this session works on; its pull request closes it. */
     issueNumber: integer('issue_number'),
     issueUrl: text('issue_url'),
-    /** The project this work belongs to; null is legacy workspace-scoped work during migration. */
-    projectId: uuid('project_id').references((): AnyPgColumn => projects.id, {
-      onDelete: 'set null',
-    }),
+    /** The project this work belongs to. Every session has one since migration 0060;
+        projects are archived rather than deleted, so the reference is stable. */
+    projectId: uuid('project_id')
+      .notNull()
+      .references((): AnyPgColumn => projects.id),
     /** task: implementation work; planning: the project's continuous planning presence. */
     kind: text('kind', { enum: ['task', 'planning'] })
       .notNull()

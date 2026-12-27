@@ -612,8 +612,7 @@ export class CollabService {
       let allowed = sessionAccess.get(row.sessionId);
       if (allowed === undefined) {
         const session = await this.sessions.row(row.sessionId);
-        allowed =
-          !session.projectId || (await this.sessions.projectAccess(session.projectId, userId));
+        allowed = await this.sessions.projectAccess(session.projectId, userId);
         sessionAccess.set(row.sessionId, allowed);
       }
       if (allowed) visible.push(row);
@@ -676,13 +675,7 @@ export class CollabService {
     if (!comment.sessionId || !comment.body.includes('@')) return;
     const session = await this.sessions.row(comment.sessionId);
     let people: { id: string; name: string; kind: (typeof users.$inferSelect)['kind'] }[];
-    if (!session.projectId) {
-      people = await this.db
-        .select({ id: users.id, name: users.name, kind: users.kind })
-        .from(workspaceMembers)
-        .innerJoin(users, eq(users.id, workspaceMembers.userId))
-        .where(eq(workspaceMembers.workspaceId, comment.workspaceId));
-    } else {
+    {
       const [project] = await this.db
         .select({ orgId: projects.orgId })
         .from(projects)
@@ -836,8 +829,7 @@ export class CollabService {
       let allowed = sessionAccess.get(row.m.sessionId);
       if (allowed === undefined) {
         const session = await this.sessions.row(row.m.sessionId);
-        allowed =
-          !session.projectId || (await this.sessions.projectAccess(session.projectId, userId));
+        allowed = await this.sessions.projectAccess(session.projectId, userId);
         sessionAccess.set(row.m.sessionId, allowed);
       }
       if (allowed) visible.push(row);

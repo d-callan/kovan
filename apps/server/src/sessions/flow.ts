@@ -96,8 +96,7 @@ export class FlowService {
       .where(and(eq(sessions.workspaceId, workspaceId), eq(sessions.status, 'active')));
     const visible = [];
     for (const row of rows)
-      if (!row.projectId || (await this.sessions.projectAccess(row.projectId, userId)))
-        visible.push(row);
+      if (await this.sessions.projectAccess(row.projectId, userId)) visible.push(row);
     return visible.map(({ l, name }) => ({
       sessionId: l.sessionId,
       path: l.path,
@@ -544,12 +543,10 @@ export class FlowService {
       );
     const visibleOpen = [];
     for (const row of open)
-      if (!row.projectId || (await this.sessions.projectAccess(row.projectId, userId)))
-        visibleOpen.push(row);
+      if (await this.sessions.projectAccess(row.projectId, userId)) visibleOpen.push(row);
     const visibleUnknown = [];
     for (const row of unknown)
-      if (!row.projectId || (await this.sessions.projectAccess(row.projectId, userId)))
-        visibleUnknown.push(row);
+      if (await this.sessions.projectAccess(row.projectId, userId)) visibleUnknown.push(row);
     return {
       handoffs: visibleOpen.map((r) => this.toHandoff(r.h)),
       outcomes: visibleUnknown.map((r) => this.sessions.toOutcome(r.o)),
