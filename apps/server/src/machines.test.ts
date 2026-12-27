@@ -222,6 +222,60 @@ describe('machines', () => {
     expect(outside.status).toBe(404);
   });
 
+  it('delegates a machineless ready task as its explicit activation', async () => {
+    await endAll();
+    const made = await api(alice, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+      title: 'Ready for a machine',
+      branch: 'kovan/ready-for-a-machine',
+      taskState: 'ready',
+    });
+    expect(made.status).toBe(200);
+    const session = made.body.session;
+    expect(session).toMatchObject({ taskState: 'ready', machine: null, machineRun: null });
+
+    const pi = (await machinesNow()).find((m) => m.name === 'pi')!;
+    // Another member cannot spend Alice's machine capacity; personal machines stay owner-only.
+    expect(
+      (
+        await api(bob, 'POST', `/api/sessions/${session.id}/machine-delegate`, {
+          machine: pi.id,
+          instructions: "Try to use Alice's machine.",
+        })
+      ).status,
+    ).toBe(404);
+    const delegated = await api(alice, 'POST', `/api/sessions/${session.id}/machine-delegate`, {
+      machine: pi.id,
+      instructions: 'Implement the ready task and run its tests.',
+      machineHarness: 'claude-code',
+      machineModel: 'sonnet',
+    });
+    expect(delegated.status).toBe(200);
+    expect(delegated.body.session).toMatchObject({
+      taskState: 'active',
+      machine: { id: pi.id, name: 'pi' },
+    });
+    expect(delegated.body.session.machineRun).toMatchObject({
+      machineId: pi.id,
+      instructions: 'Implement the ready task and run its tests.',
+      harness: 'claude-code',
+      model: 'sonnet',
+      status: 'queued',
+      attempt: 1,
+    });
+    const beat = await api(piKey, 'POST', `/api/machines/${pi.id}/heartbeat`, {});
+    expect(beat.body.runs.map((r: { sessionId: string }) => r.sessionId)).toContain(session.id);
+
+    // First delegation is singular; existing machine work uses retry/reassign/cancel instead.
+    expect(
+      (
+        await api(alice, 'POST', `/api/sessions/${session.id}/machine-delegate`, {
+          machine: pi.id,
+          instructions: 'Try to duplicate it.',
+        })
+      ).status,
+    ).toBe(409);
+  });
+
   it('claims, leases, retries and completes first-class machine runs', async () => {
     await endAll();
     const made = await api(founder, 'POST', `/api/workspaces/${workspaceId}/sessions`, {

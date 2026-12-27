@@ -1,4 +1,8 @@
-import { MachineHeartbeatSchema, RegisterMachineSchema } from '@kovan/shared';
+import {
+  DelegateMachineSchema,
+  MachineHeartbeatSchema,
+  RegisterMachineSchema,
+} from '@kovan/shared';
 import type { FastifyInstance } from 'fastify';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
@@ -107,6 +111,16 @@ export function registerMachineRoutes(app: FastifyInstance, ctx: AppContext): vo
       });
     await sessions.announce(replied.run.sessionId);
     return reply.code(201).send({ run: replied.run, message });
+  });
+
+  app.post('/api/sessions/:id/machine-delegate', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const input = DelegateMachineSchema.parse(req.body);
+    const row = await sessions.visible(id, user.id);
+    await sessions.authorizeSession(row, user.id, 'session.start');
+    await machines.delegate(id, user.id, input);
+    return { session: await sessions.announce(id) };
   });
 
   app.post('/api/sessions/:id/machine-retry', async (req) => {

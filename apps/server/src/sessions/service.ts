@@ -1100,6 +1100,8 @@ export class SessionService {
       throw conflict(`A ${row.taskState} task cannot move directly to ${state}.`);
     if ((state === 'review' || state === 'done' || state === 'archived') && row.status !== 'ended')
       throw conflict('End the execution session with its final diff before completing the task.');
+    if (state === 'active' && (row.taskState === 'draft' || row.taskState === 'ready'))
+      throw conflict('Pick the task up or delegate it; execution itself activates the work.');
     const reopening = state === 'active' && row.status === 'ended';
     const [moved] = await this.db
       .update(sessions)

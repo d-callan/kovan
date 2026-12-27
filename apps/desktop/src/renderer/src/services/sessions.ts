@@ -73,6 +73,33 @@ export async function reassignMachineRun(sessionId: string, machineId: string): 
   }
 }
 
+export interface MachineDelegationInput {
+  machine: string;
+  instructions: string;
+  machineHarness?: string | null;
+  machineModel?: string | null;
+}
+
+/** Activates a machineless draft/ready task by sending its first instructions to a machine. */
+export async function delegateMachineRun(
+  sessionId: string,
+  input: MachineDelegationInput,
+): Promise<boolean> {
+  try {
+    await request('POST', `/api/sessions/${sessionId}/machine-delegate`, {
+      machine: input.machine,
+      instructions: input.instructions,
+      machineHarness: input.machineHarness ?? null,
+      machineModel: input.machineModel ?? null,
+    });
+    toast('Sent the task to its machine.');
+    return true;
+  } catch (error) {
+    reportError(error);
+    return false;
+  }
+}
+
 /** Asks the owning machine connector to stop assigned work. */
 export async function cancelMachineRun(sessionId: string): Promise<void> {
   try {

@@ -1477,6 +1477,7 @@ export const TR: Readonly<Record<string, string>> = {
     '{agent} sahibinin isteğinizi onaylaması bekleniyor',
   '{agent}: {status}': '{agent}: {status}',
   'New task': 'Yeni görev',
+  Delegate: 'Devret',
   'Create a task that belongs to this project': 'Bu projeye ait bir görev oluştur',
   'No tasks in this project yet. Create one when the work is clear enough to pick up.':
     'Bu projede henüz görev yok. İş üstlenilecek kadar netleşince bir tane oluşturun.',

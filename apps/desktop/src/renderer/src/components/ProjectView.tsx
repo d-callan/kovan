@@ -2,11 +2,17 @@ import { t } from '../i18n';
 import {
   TASK_LIFECYCLE_STATES,
   canMoveTaskLifecycle,
+  type Machine,
   type Session,
   type TaskLifecycleState,
 } from '@kovan/shared';
 import { ArrowLeft, Bot, Plus, Users } from 'lucide-react';
-import { openNewSession, openSession, sessionState } from '../services/sessions';
+import {
+  delegateMachineRun,
+  openNewSession,
+  openSession,
+  sessionState,
+} from '../services/sessions';
 import {
   answerAgentRequest,
   approveGraduation,
@@ -17,12 +23,14 @@ import {
   reloadProjectHome,
   setTaskLifecycle,
 } from '../services/projects';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { reportError } from '../store';
 import { showView, useStore } from '../store';
 import { Avatar } from './ui';
 import { Markdown } from './Markdown';
-import { FileText, Pencil } from 'lucide-react';
+import { FileText, Pencil, X } from 'lucide-react';
+import { loadMachines } from '../services/team';
+import { DialogKeys } from './DialogKeys';
 
 const TASK_STATE_LABEL: Record<TaskLifecycleState, string> = {
   draft: 'Draft',
@@ -40,7 +48,9 @@ function TaskLifecycleSelect({ projectId, session }: { projectId: string; sessio
       canMoveTaskLifecycle(session.taskState, state) &&
       // Completion states need the execution room's final diff, so they only become available
       // after the room has ended (ending active work itself moves it into review).
-      (!['review', 'done', 'archived'].includes(state) || session.status === 'ended'),
+      (!['review', 'done', 'archived'].includes(state) || session.status === 'ended') &&
+      // Draft/ready work becomes active through pickup or machine delegation, not by relabeling it.
+      (state !== 'active' || (session.taskState !== 'draft' && session.taskState !== 'ready')),
   );
   if (choices.length <= 1)
     return <span className="muted small">{t(TASK_STATE_LABEL[session.taskState])}</span>;
@@ -64,6 +74,127 @@ function TaskLifecycleSelect({ projectId, session }: { projectId: string; sessio
   );
 }
 
+/** Sends a machineless draft/ready task to one of the person's machines, activating it. */
+function DelegateTaskDialog({
+  projectId,
+  session,
+  onClose,
+}: {
+  projectId: string;
+  session: Session;
+  onClose(): void;
+}) {
+  const [machines, setMachines] = useState<Machine[] | null>(null);
+  const [machine, setMachine] = useState('auto');
+  const [instructions, setInstructions] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    loadMachines(`/api/workspaces/${session.workspaceId}`)
+      .then((list) => live && setMachines(list))
+      .catch((error) => {
+        if (live) {
+          setMachines([]);
+          reportError(error);
+        }
+      });
+    return () => {
+      live = false;
+    };
+  }, [session.workspaceId]);
+  const chosen = machines?.find((m) => m.id === machine) ?? null;
+  const usable = machines?.some((m) => m.running < m.slots) ?? false;
+  const submit = () => {
+    const text = instructions.trim();
+    if (!text || busy) return;
+    setBusy(true);
+    void delegateMachineRun(session.id, {
+      machine,
+      instructions: text,
+    }).then((ok) => {
+      setBusy(false);
+      if (ok) {
+        void reloadProjectHome(projectId);
+        onClose();
+      }
+    });
+  };
+  return (
+    <div className="overlay modal-overlay" onMouseDown={onClose}>
+      <form
+        className="modal dialog"
+        onMouseDown={(e) => e.stopPropagation()}
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <DialogKeys onClose={onClose} />
+        <div className="modal-head">
+          <h2 className="modal-title">Delegate task</h2>
+          <p className="modal-desc">
+            Send “{session.title}” to one of your machines. Delegating starts the task.
+          </p>
+          <button type="button" className="icon-btn modal-close" title="Close" onClick={onClose}>
+            <X size={15} />
+          </button>
+        </div>
+        <div className="dialog-body">
+          <label className="field-label">
+            Machine
+            <select className="select" value={machine} onChange={(e) => setMachine(e.target.value)}>
+              <option value="auto">Choose for me</option>
+              {(machines ?? []).map((m) => (
+                <option key={m.id} value={m.id} disabled={m.running >= m.slots}>
+                  {m.name} · {m.running}/{m.slots} slots{m.online ? '' : ' · offline, queues'}
+                </option>
+              ))}
+            </select>
+          </label>
+          {machines === null ? (
+            <p className="small muted">Loading your machines…</p>
+          ) : machines.length === 0 ? (
+            <p className="small muted">
+              No machine of yours is registered here. Open Kovan on a machine that holds this
+              repository first.
+            </p>
+          ) : (
+            <p className="small muted">
+              {chosen
+                ? `${chosen.name} uses its configured agents; offline work waits for its connector.`
+                : 'Kovan picks the least busy of your machines that holds this repository.'}
+            </p>
+          )}
+          <label className="field-label">
+            First instructions
+            <textarea
+              className="input"
+              autoFocus
+              rows={5}
+              maxLength={8000}
+              placeholder="What should the agent do first?"
+              value={instructions}
+              onChange={(e) => setInstructions(e.target.value)}
+            />
+          </label>
+        </div>
+        <div className="dialog-foot">
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={busy || !instructions.trim() || machines === null || !usable}
+          >
+            {busy ? 'Delegating…' : 'Delegate and start'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 /**
  * A project's home: what it is, who is explicitly in it, its sessions and what has happened.
  * This is where project-scoped artifacts (conversation, spec) land as they arrive; sessions
@@ -71,6 +202,7 @@ function TaskLifecycleSelect({ projectId, session }: { projectId: string; sessio
  */
 export function ProjectView() {
   const home = useStore((s) => s.projectHome);
+  const [delegating, setDelegating] = useState<Session | null>(null);
   if (!home) return null;
   const project = home.project;
   return (
@@ -174,6 +306,13 @@ export function ProjectView() {
                 </span>
               </button>
               {s.kind === 'task' && <TaskLifecycleSelect projectId={home.projectId} session={s} />}
+              {s.kind === 'task' &&
+                (s.taskState === 'draft' || s.taskState === 'ready') &&
+                !s.machine && (
+                  <button className="btn btn-sm" onClick={() => setDelegating(s)}>
+                    {t('Delegate')}
+                  </button>
+                )}
             </div>
           ))}
         </section>
@@ -230,6 +369,13 @@ export function ProjectView() {
           ))}
         </div>
       </section>
+      {delegating && (
+        <DelegateTaskDialog
+          projectId={home.projectId}
+          session={delegating}
+          onClose={() => setDelegating(null)}
+        />
+      )}
     </div>
   );
 }

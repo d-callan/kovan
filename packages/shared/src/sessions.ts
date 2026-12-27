@@ -200,6 +200,17 @@ export const StartSessionSchema = z.object({
     .default(null),
 });
 
+export const DelegateMachineSchema = z.object({
+  /** The first instructions the machine connector executes for this task. */
+  instructions: z.string().trim().min(1).max(8000),
+  /** The machine-side harness/model the instructions should run with; null uses the machine's normal choice. */
+  machineHarness: z.string().trim().min(1).max(40).nullable().default(null),
+  machineModel: z.string().trim().min(1).max(200).nullable().default(null),
+  /** Run it on one of the caller's registered machines, or let Kovan choose the least busy one. */
+  machine: z.union([z.string().uuid(), z.literal('auto')]),
+});
+export type DelegateMachine = z.infer<typeof DelegateMachineSchema>;
+
 export const JoinSessionSchema = z.object({
   mode: z.enum(['join', 'watch']),
   harness: z.string().max(40).nullable().default(null),

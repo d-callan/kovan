@@ -16,7 +16,7 @@ vi.mock('./workspace', () => ({ openWorkspace: vi.fn() }));
 
 vi.stubGlobal('navigator', { userAgent: '' });
 
-const { startSession } = await import('./sessions');
+const { delegateMachineRun, startSession } = await import('./sessions');
 const { setState } = await import('../store');
 
 const workspace = { id: 'w1', name: 'Repo' } as Workspace;
@@ -57,5 +57,25 @@ describe('startSession ready-task creation', () => {
     );
     expect(openProject).toHaveBeenCalledWith('p1');
     expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it('posts first machine instructions when a ready task is delegated', async () => {
+    const ok = await delegateMachineRun('s1', {
+      machine: 'm1',
+      instructions: 'Implement the ready task.',
+    });
+
+    expect(ok).toBe(true);
+    expect(invoke).toHaveBeenCalledWith(
+      'brain:request',
+      'POST',
+      '/api/sessions/s1/machine-delegate',
+      {
+        machine: 'm1',
+        instructions: 'Implement the ready task.',
+        machineHarness: null,
+        machineModel: null,
+      },
+    );
   });
 });

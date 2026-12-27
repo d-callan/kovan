@@ -384,6 +384,12 @@ describe('sessions', () => {
     expect(
       (await api(alice, 'PATCH', `/api/sessions/${draft.id}/task-state`, { state: 'done' })).status,
     ).toBe(409);
+    // Preparatory work is not merely relabeled active: pickup/delegation starts execution,
+    // and that execution is what activates the durable task.
+    expect(
+      (await api(alice, 'PATCH', `/api/sessions/${draft.id}/task-state`, { state: 'active' }))
+        .status,
+    ).toBe(409);
     const ready = await api(alice, 'PATCH', `/api/sessions/${draft.id}/task-state`, {
       state: 'ready',
     });

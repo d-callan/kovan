@@ -946,6 +946,11 @@ describe('project collaborator invitations', () => {
       ['GET', `/api/sessions/${sessionId}/changes`, {}],
       ['GET', `/api/sessions/${sessionId}/replay`, {}],
       ['POST', `/api/sessions/${sessionId}/machine-retry`, {}],
+      [
+        'POST',
+        `/api/sessions/${sessionId}/machine-delegate`,
+        { machine: 'auto', instructions: 'Forbidden' },
+      ],
       ['POST', `/api/sessions/${sessionId}/machine-cancel`, {}],
       [
         'POST',

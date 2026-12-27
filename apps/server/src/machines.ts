@@ -6,6 +6,7 @@ import {
   type MachineRun,
   type MachineHeartbeatSchema,
   type RegisterMachineSchema,
+  type DelegateMachine,
 } from '@kovan/shared';
 import { and, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
 import type { z } from 'zod';
@@ -372,6 +373,62 @@ export class Machines {
       projectId: session.projectId,
       agentUserId: row.agentUserId,
     };
+  }
+
+  /**
+   * Gives a machineless draft/ready task its first delegated execution. Delegation is the
+   * activation decision: the task leaves its preparatory state before the connector claims it.
+   */
+  async delegate(sessionId: string, userId: string, input: DelegateMachine): Promise<MachineRun> {
+    const [session] = await this.db
+      .select({
+        id: sessions.id,
+        workspaceId: sessions.workspaceId,
+        kind: sessions.kind,
+        taskState: sessions.taskState,
+        machineId: sessions.machineId,
+      })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId));
+    if (!session) throw notFound('Session not found');
+    if (session.kind !== 'task') throw conflict('Only implementation tasks can be delegated.');
+    if (session.taskState !== 'draft' && session.taskState !== 'ready')
+      throw conflict('Only a draft or ready task can be delegated for its first machine run.');
+    if (session.machineId)
+      throw conflict('This task already has machine work; retry, reassign, or cancel that run.');
+    const machineId = await this.choose(session.workspaceId, userId, input.machine);
+    const now = new Date();
+    return this.db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select({ id: machineRuns.id })
+        .from(machineRuns)
+        .where(eq(machineRuns.sessionId, sessionId))
+        .limit(1);
+      if (existing)
+        throw conflict('This task already has machine work; retry, reassign, or cancel that run.');
+      const [run] = await tx
+        .insert(machineRuns)
+        .values({
+          sessionId,
+          machineId,
+          instructions: input.instructions,
+          harness: input.machineHarness,
+          model: input.machineModel,
+        })
+        .returning();
+      await tx
+        .update(sessions)
+        .set({
+          machineId,
+          worktreePath: null,
+          status: 'active',
+          taskState: 'active',
+          endedAt: null,
+          updatedAt: now,
+        })
+        .where(eq(sessions.id, sessionId));
+      return toMachineRun(run!);
+    });
   }
 
   /** Explicitly retries failed, cancelled, queued, or stale machine instructions. */
