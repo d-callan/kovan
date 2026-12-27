@@ -31,6 +31,7 @@ import { authorize, getRole } from '../authz.js';
 import type { Encryptor } from '../crypto.js';
 import type { Db } from '../db/client.js';
 import {
+  workspaceMembers,
   activities,
   apiKeys,
   orgMembers,
@@ -219,6 +220,10 @@ export class SessionService {
       .from(users)
       .where(eq(users.id, userId));
     if (user?.kind === 'human') return userId;
+    // Agents are their own principals: in the legacy world their lane identity held workspace
+    // membership in its own right, and nothing in the project model takes that away — they
+    // still gain nothing anywhere they were not deliberately granted access.
+    if (user?.kind === 'agent') return userId;
     if (user?.kind !== 'service') return null;
     const [key] = await this.db
       .select({ createdBy: apiKeys.createdBy })
@@ -249,6 +254,26 @@ export class SessionService {
       );
     if (participant?.role === 'owner') return 'owner';
     if ((membership && isFullOrgRole(membership.role)) || participant) return 'editor';
+    // The default project IS the legacy workspace surface: legacy members keep access to it
+    // exactly as they had to the workspace's work before projects existed.
+    if (project.isDefault) {
+      // The legacy surface never resolved principals: an agent's own lane identity was a
+      // workspace member in its own right. The bridge keeps exactly that — check both the
+      // caller and their principal, since either may hold the legacy membership.
+      const ids = userId === principal ? [principal] : [userId, principal];
+      const [legacy] = await this.db
+        .select({ role: workspaceMembers.role })
+        .from(workspaceMembers)
+        .where(
+          and(
+            eq(workspaceMembers.workspaceId, project.workspaceId),
+            inArray(workspaceMembers.userId, ids),
+          ),
+        );
+      // Faithfully: a legacy viewer watches the default project's work exactly as they
+      // watched the workspace's before — flattening them into editors would silently widen.
+      if (legacy) return legacy.role;
+    }
     return null;
   }
 
@@ -797,15 +822,24 @@ export class SessionService {
     input: StartInput,
     machineId: string | null = null,
   ): Promise<Session> {
-    if (input.projectId) {
+    let projectId = input.projectId ?? null;
+    if (projectId) {
       const [project] = await this.db
         .select()
         .from(projects)
-        .where(and(eq(projects.id, input.projectId), eq(projects.workspaceId, workspaceId)));
+        .where(and(eq(projects.id, projectId), eq(projects.workspaceId, workspaceId)));
       if (!project || !(await this.projectAccess(project.id, userId)))
         throw notFound('Project not found');
     } else {
+      // No project chosen: the workspace's default project — its zero-friction bucket, which
+      // IS the legacy surface wearing project clothes, so the legacy check is the right one.
       await authorize(this.db, workspaceId, userId, 'session.start');
+      const [fallback] = await this.db
+        .select({ id: projects.id })
+        .from(projects)
+        .where(and(eq(projects.workspaceId, workspaceId), eq(projects.isDefault, true)))
+        .limit(1);
+      projectId = fallback?.id ?? null;
     }
     let issueUrl = input.issue?.url ?? null;
     if (input.issue && !issueUrl) {
@@ -826,7 +860,7 @@ export class SessionService {
         issueNumber: input.issue?.number ?? null,
         issueUrl,
         machineId,
-        projectId: input.projectId,
+        projectId,
       })
       .returning();
     if (machineId)

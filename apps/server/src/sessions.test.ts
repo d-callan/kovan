@@ -267,7 +267,7 @@ describe('sessions', () => {
     b.c.send({ ...answer, approved: true });
     const refused = await b.c.waitFor<Msg>((m) => m.type === 'error');
     expect(refused['code']).toBe('forbidden');
-    expect(String(refused['message'])).toMatch(/only .+ and the workspace's owners answer for/);
+    expect(String(refused['message'])).toMatch(/only .+ and the (workspace|project)'s owners answer for/);
 
     // The owner lets editors answer too: Bob (not even in the session) answers first.
     expect(

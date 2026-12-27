@@ -630,7 +630,7 @@ export class Machines {
       slots: r.slots,
       running: busy.find((b) => b.machineId === r.id)?.n ?? 0,
       // Older agentd versions don't say which agent works.
-      agents: r.agents.map((a) => ({ ...a, works: a.works ?? false, models: a.models ?? [] })),
+      agents: r.agents.map((a) => ({ ...a, works: a.works ?? false, models: a.models ?? [], resume: a.resume ?? false })),
       repos: r.repos,
       online: now - r.lastSeenAt.getTime() < ONLINE_MS,
       lastSeenAt: r.lastSeenAt.toISOString(),

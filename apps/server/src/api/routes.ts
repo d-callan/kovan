@@ -31,6 +31,7 @@ import { authorize, getRole } from '../authz.js';
 import type { AppContext } from '../context.js';
 import { randomToken, sha256 } from '../crypto.js';
 import {
+  projects,
   emailTokens,
   errorReports,
   identities,
@@ -403,6 +404,16 @@ export function registerApiRoutes(app: FastifyInstance, ctx: AppContext): void {
       await tx
         .insert(workspaceMembers)
         .values({ workspaceId: created!.id, userId: user.id, role: 'owner' });
+      // The zero-friction bucket: work that never picks a project lands here, in
+      // implementation mode — planning discipline is opt-in per project, never forced.
+      await tx.insert(projects).values({
+        orgId: created!.orgId,
+        workspaceId: created!.id,
+        name: created!.name,
+        mode: 'implementation',
+        isDefault: true,
+        createdBy: user.id,
+      });
       return created!;
     });
     // The organization's API keys cover it from the start.

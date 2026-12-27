@@ -1,6 +1,12 @@
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { machineRuns, orgMembers, projectInvites, sessions as sessionRows } from './db/schema.js';
+import {
+  machineRuns,
+  orgMembers,
+  projectInvites,
+  sessions as sessionRows,
+  workspaceMembers,
+} from './db/schema.js';
 import { auth, connect, oauthLogin, startHarness, type Harness } from './test/harness.js';
 
 let h: Harness;
@@ -77,7 +83,8 @@ describe('project visibility and creation', () => {
 
     const list = await api(fullMember.token, 'GET', `/api/workspaces/${workspaceId}/projects`);
     expect(list.status).toBe(200);
-    expect(list.body.projects).toHaveLength(1);
+    // Two: the created one and the workspace's default project, which is real visible work.
+    expect(list.body.projects).toHaveLength(2);
 
     const asAlice = await api(alice.token, 'GET', `/api/projects/${created.body.project.id}`);
     expect(asAlice.status).toBe(200);
@@ -981,7 +988,10 @@ describe('project collaborator invitations', () => {
       expect(replay.messages.some(projectPlan), `project replay for ${token}`).toBe(expectProject);
       replay.close();
     }
-    // Project-only workspace subscribers do not start receiving unrelated legacy workspace rooms.
+    // Projectless sessions no longer exist: they land in the workspace's default project.
+    // Full organization members may see every project, the default included — so they DO
+    // receive it now — while project-only collaborators, who hold no default-project
+    // participation and no legacy membership, still must not.
     const unlinked = await api(alice.token, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
       title: 'Legacy realtime isolation',
       branch: 'kovan/legacy-realtime-isolation',
@@ -992,7 +1002,7 @@ describe('project collaborator invitations', () => {
       (m) => m.type === 'session' && JSON.stringify(m).includes(unlinkedId),
     );
     await new Promise((resolve) => setTimeout(resolve, 150));
-    expect(fullWatcher.messages.some((m) => JSON.stringify(m).includes(unlinkedId))).toBe(false);
+    expect(fullWatcher.messages.some((m) => JSON.stringify(m).includes(unlinkedId))).toBe(true);
     expect(collaboratorWatcher.messages.some((m) => JSON.stringify(m).includes(unlinkedId))).toBe(
       false,
     );
@@ -1147,5 +1157,61 @@ describe('project collaborator invitations', () => {
       token: revokedToken,
     });
     expect(accepted.status).toBe(409);
+
   });
 });
+
+  it('routes projectless session creation into the workspace default project', async () => {
+    // The default project exists from workspace creation, in implementation mode.
+    const list = await api(alice.token, 'GET', `/api/workspaces/${workspaceId}/projects`);
+    const fallback = (list.body.projects as { id: string; isDefault?: boolean; mode: string; name: string }[])
+      .find((x) => x.name === 'lab');
+    expect(fallback).toBeTruthy();
+    expect(fallback!.mode).toBe('implementation');
+
+    // Creating a session without a project lands there — the zero-friction path.
+    const made = await api(alice.token, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+      title: 'Zero-friction work',
+      branch: 'kovan/zero-friction',
+    });
+    expect(made.status).toBeLessThan(300);
+    expect(made.body.session.projectId).toBe(fallback!.id);
+
+    // A legacy workspace member — no org role beyond collaborator, no project participation —
+    // still reaches the work in the default project, exactly the bridge it exists to be.
+    const legacyUser = await login('legacy-bridge', '8', 'legacy-bridge@example.com');
+    await h.ctx.db
+      .insert(orgMembers)
+      .values({
+        orgId: alice.orgId,
+        userId: legacyUser.user.id,
+        role: 'collaborator',
+      })
+      .onConflictDoNothing();
+    await h.ctx.db
+      .update(orgMembers)
+      .set({ role: 'collaborator' })
+      .where(
+        and(eq(orgMembers.orgId, alice.orgId), eq(orgMembers.userId, legacyUser.user.id)),
+      );
+    await h.ctx.db
+      .insert(workspaceMembers)
+      .values({
+        workspaceId,
+        userId: legacyUser.user.id,
+        role: 'editor',
+      })
+      .onConflictDoNothing();
+    const seen = await api(legacyUser.token, 'GET', `/api/sessions/${made.body.session.id}`);
+    expect(seen.status).toBe(200);
+
+    // But the default-project bridge does not leak into explicit projects: one made
+    // for the purpose stays invisible to the same legacy member.
+    const explicitProject = await createProject(fullMember.token, 'Explicit bridge check');
+    const explicit = await api(
+      legacyUser.token,
+      'GET',
+      `/api/projects/${explicitProject.body.project.id}`,
+    );
+    expect(explicit.status).toBe(404);
+  });

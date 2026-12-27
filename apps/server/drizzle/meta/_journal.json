@@ -414,6 +414,13 @@
       "when": 1760000059000,
       "tag": "0058_per_agent_planning",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1760000060000,
+      "tag": "0059_default_projects",
+      "breakpoints": true
     }
   ]
 }

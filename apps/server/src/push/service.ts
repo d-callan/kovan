@@ -193,6 +193,21 @@ export class PushService {
           byId.set(member.userId, member.role === 'member' ? 'editor' : 'owner');
       for (const participant of explicit)
         byId.set(participant.userId, participant.role === 'owner' ? 'owner' : 'editor');
+      // The default project IS the legacy surface: legacy members keep their workspace roles
+      // there exactly as before projects existed, unless a project role already covers them.
+      const [def] = await this.db
+        .select({ isDefault: projects.isDefault })
+        .from(projects)
+        .where(eq(projects.id, row.projectId));
+      if (def?.isDefault) {
+        const legacy = await this.db
+          .select({ userId: workspaceMembers.userId, role: workspaceMembers.role })
+          .from(workspaceMembers)
+          .innerJoin(users, eq(users.id, workspaceMembers.userId))
+          .where(and(eq(workspaceMembers.workspaceId, row.workspaceId), eq(users.kind, 'human')));
+        for (const member of legacy)
+          if (!byId.has(member.userId)) byId.set(member.userId, member.role);
+      }
       members = [...byId.entries()].map(([userId, role]) => ({ userId, role }));
     } else {
       members = await this.db

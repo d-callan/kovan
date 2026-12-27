@@ -705,6 +705,20 @@ export class CollabService {
       >();
       for (const person of explicit) byId.set(person.id, person);
       for (const person of fullOrg) if (isFullOrgRole(person.role)) byId.set(person.id, person);
+      // The default project IS the legacy surface: an @-call there reaches legacy workspace
+      // members exactly as it did before projects existed.
+      const [def] = await this.db
+        .select({ isDefault: projects.isDefault })
+        .from(projects)
+        .where(eq(projects.id, session.projectId));
+      if (def?.isDefault) {
+        const legacy = await this.db
+          .select({ id: users.id, name: users.name, kind: users.kind })
+          .from(workspaceMembers)
+          .innerJoin(users, eq(users.id, workspaceMembers.userId))
+          .where(eq(workspaceMembers.workspaceId, comment.workspaceId));
+        for (const person of legacy) if (!byId.has(person.id)) byId.set(person.id, person);
+      }
       people = [...byId.values()];
     }
     const humans = people.filter((p) => p.kind === 'human' && p.id !== authorId);

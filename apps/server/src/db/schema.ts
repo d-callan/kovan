@@ -295,6 +295,8 @@ export const projects = pgTable(
     mode: text('mode', { enum: ['planning', 'implementation'] })
       .notNull()
       .default('planning'),
+    /** The workspace's zero-friction bucket: legacy work lives here; exactly one per workspace. */
+    isDefault: boolean('is_default').notNull().default(false),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     createdAt: createdAt(),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
@@ -1355,6 +1357,7 @@ export const machines = pgTable(
           ready: boolean;
           works?: boolean;
           models?: string[];
+          resume?: boolean;
         }[]
       >()
       .notNull()
