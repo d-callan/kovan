@@ -135,7 +135,7 @@ export function ChangesView({
             )}
             <T muted style={s.small}>
               {session.status === 'ended'
-                ? t('The final diff, from the machine that ended the session.')
+                ? t('The final diff, from the machine that finished the task.')
                 : view && session.machine
                   ? t('From {machine}, {when}, when its agents finished.', {
                       machine: session.machine.name,

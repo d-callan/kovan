@@ -4,7 +4,7 @@ import { and, eq } from 'drizzle-orm';
 import { authorize } from '../authz.js';
 import type { Db } from '../db/client.js';
 import { handoffs, sessionParticipants } from '../db/schema.js';
-import { badRequest, conflict, forbidden, notFound } from '../errors.js';
+import { badRequest, conflict, notFound } from '../errors.js';
 import type { SessionService } from '../sessions/service.js';
 
 /** How long a desktop has to say it will do the work, and then to do it. */
@@ -44,14 +44,14 @@ export class DeskService {
       case 'takeover': {
         const row = await this.sessions.visible(action.sessionId, userId);
         await authorize(this.db, row.workspaceId, userId, 'agent.takeover');
-        if (row.status !== 'active') throw conflict('This session has ended');
+        if (row.status !== 'active') throw conflict('This task is no longer running');
         if (action.laneUserId === userId) throw badRequest("That's your own lane");
         return;
       }
       case 'handoff': {
         const row = await this.sessions.visible(action.sessionId, userId);
         await authorize(this.db, row.workspaceId, userId, 'session.join');
-        if (row.status !== 'active') throw conflict('This session has ended');
+        if (row.status !== 'active') throw conflict('This task is no longer running');
         const [lane] = await this.db
           .select({ mode: sessionParticipants.mode })
           .from(sessionParticipants)
@@ -61,7 +61,7 @@ export class DeskService {
               eq(sessionParticipants.userId, userId),
             ),
           );
-        if (lane?.mode !== 'join') throw badRequest("You don't have a lane in this session");
+        if (lane?.mode !== 'join') throw badRequest("You don't have a lane in this task");
         if (action.toUserId === userId) throw badRequest("That's you");
         return;
       }
@@ -76,7 +76,7 @@ export class DeskService {
       case 'prompt': {
         const row = await this.sessions.visible(action.sessionId, userId);
         await authorize(this.db, row.workspaceId, userId, 'session.join');
-        if (row.status !== 'active') throw conflict('This session has ended');
+        if (row.status !== 'active') throw conflict('This task is no longer running');
         return;
       }
     }

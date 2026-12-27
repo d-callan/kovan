@@ -215,9 +215,9 @@ export class SessionService {
   // ---------- reading ----------
 
   async row(sessionId: string): Promise<SessionRow> {
-    if (!/^[0-9a-f-]{36}$/i.test(sessionId)) throw notFound('Session not found');
+    if (!/^[0-9a-f-]{36}$/i.test(sessionId)) throw notFound('Task not found');
     const [row] = await this.db.select().from(sessions).where(eq(sessions.id, sessionId));
-    if (!row) throw notFound('Session not found');
+    if (!row) throw notFound('Task not found');
     return row;
   }
 
@@ -225,7 +225,7 @@ export class SessionService {
   async visible(sessionId: string, userId: string): Promise<SessionRow> {
     const row = await this.row(sessionId);
     if (row.projectId) {
-      if (!(await this.projectAccess(row.projectId, userId))) throw notFound('Session not found');
+      if (!(await this.projectAccess(row.projectId, userId))) throw notFound('Task not found');
       return row;
     }
     await authorize(this.db, row.workspaceId, userId, 'session.view');
@@ -308,7 +308,7 @@ export class SessionService {
     action: Parameters<typeof can>[1],
   ): Promise<Role> {
     const role = await this.projectRole(row.projectId, userId);
-    if (!role) throw notFound('Session not found');
+    if (!role) throw notFound('Task not found');
     if (!can(role, action)) throw forbidden();
     return role;
   }
@@ -333,7 +333,7 @@ export class SessionService {
     const owners = row.projectId ? "the project's owners" : "the workspace's owners";
     const verb = action === 'approval.answer' ? 'answer for' : 'give work to';
     throw forbidden(
-      `In ${ws?.name ?? 'this session'}, only ${person?.name ?? 'its person'} and ${owners} ${verb} that agent.`,
+      `In ${ws?.name ?? 'this task'}, only ${person?.name ?? 'its person'} and ${owners} ${verb} that agent.`,
     );
   }
 
@@ -747,7 +747,7 @@ export class SessionService {
   ): Promise<void> {
     const row = await this.row(sessionId);
     await this.authorizeSession(row, userId, 'session.join');
-    if (row.status !== 'active') throw conflict('The session has ended.');
+    if (row.status !== 'active') throw conflict('This task is no longer running.');
     const now = new Date();
     const values = {
       diffEnc: input.diff ? this.enc.encrypt(redact(input.diff)) : null,
@@ -930,7 +930,7 @@ export class SessionService {
         input.mode === 'join' ? 'session.join' : 'session.view',
       );
     }
-    if (row.status !== 'active') throw conflict('This session has ended');
+    if (row.status !== 'active') throw conflict('This task is no longer running');
     if (input.mode === 'join') {
       const [taken] = await this.db
         .select({ n: sql<number>`count(*)::int` })
@@ -944,9 +944,7 @@ export class SessionService {
           ),
         );
       if ((taken?.n ?? 0) >= MAX_SESSION_AGENTS)
-        throw conflict(
-          `This session is full: ${MAX_SESSION_AGENTS} agents are already working in it`,
-        );
+        throw conflict(`This task is full: ${MAX_SESSION_AGENTS} agents are already working in it`);
     }
     const [before] = await this.db
       .select({ mode: sessionParticipants.mode, leftAt: sessionParticipants.leftAt })
@@ -1099,7 +1097,7 @@ export class SessionService {
     if (!canMoveTaskLifecycle(row.taskState, state))
       throw conflict(`A ${row.taskState} task cannot move directly to ${state}.`);
     if ((state === 'review' || state === 'done' || state === 'archived') && row.status !== 'ended')
-      throw conflict('End the execution session with its final diff before completing the task.');
+      throw conflict('End execution with its final diff before completing the task.');
     if (state === 'active' && (row.taskState === 'draft' || row.taskState === 'ready'))
       throw conflict('Pick the task up or delegate it; execution itself activates the work.');
     const reopening = state === 'active' && row.status === 'ended';
@@ -1211,8 +1209,8 @@ export class SessionService {
     const row = await this.row(sessionId);
     const role = await this.authorizeSession(row, userId, 'session.join');
     if (!can(role, 'session.delete') && row.createdBy !== userId)
-      throw forbidden('Only a workspace owner or the person who started the session can delete it');
-    if (row.status !== 'ended') throw conflict('End the session before deleting it');
+      throw forbidden('Only a workspace owner or the person who started the task can delete it');
+    if (row.status !== 'ended') throw conflict('End execution before deleting the task');
     await this.db.delete(sessions).where(eq(sessions.id, sessionId));
     this.lanes.delete(sessionId);
     this.room(row, {
@@ -1235,7 +1233,7 @@ export class SessionService {
   ): Promise<void> {
     let lane = userId;
     if (agentId) {
-      if (!isUuid(sessionId) || !isUuid(agentId)) throw notFound('Session not found');
+      if (!isUuid(sessionId) || !isUuid(agentId)) throw notFound('Task not found');
       const [p] = await this.db
         .select({ hostId: sessionParticipants.hostId, leftAt: sessionParticipants.leftAt })
         .from(sessionParticipants)
@@ -1360,7 +1358,7 @@ export class SessionService {
   ): Promise<void> {
     const row = await this.row(sessionId);
     await this.authorizeSession(row, userId, 'agent.prompt');
-    if (row.status !== 'active') throw conflict('This session has ended');
+    if (row.status !== 'active') throw conflict('This task is no longer running');
     const [me] = await this.db
       .select({ mode: sessionParticipants.mode, harness: sessionParticipants.harness })
       .from(sessionParticipants)
@@ -1371,7 +1369,7 @@ export class SessionService {
           isNull(sessionParticipants.leftAt),
         ),
       );
-    if (me?.mode !== 'join') throw forbidden('Join the session to run an agent in it');
+    if (me?.mode !== 'join') throw forbidden('Join the task to run an agent in it');
 
     const events = raw.map((e) => clip(redact(e)) as LaneEvent);
     const lane = this.lane(sessionId, userId);
@@ -1538,7 +1536,7 @@ export class SessionService {
             sync ? 'sync_paused' : 'paused',
             sync
               ? `${await this.nameOf(userId)}'s sync is paused`
-              : `${await this.nameOf(userId)}'s session is paused`,
+              : `${await this.nameOf(userId)}'s lane is paused`,
             reason,
           );
           break;
@@ -1836,7 +1834,7 @@ export class SessionService {
       userId: laneUserId,
       hostId: lane?.hostId ?? null,
     });
-    if (row.status !== 'active') throw conflict('This session has ended');
+    if (row.status !== 'active') throw conflict('This task is no longer running');
     const settled = await this.settle(
       row.workspaceId,
       sessionId,

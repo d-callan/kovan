@@ -67,7 +67,7 @@ export default function SignIn() {
           <T style={s.word}>kovan</T>
           <T muted style={s.tagline}>
             {t(
-              "Your team's agents, in your pocket. Watch sessions, answer approvals and steer agents from your phone.",
+              "Your team's agents, in your pocket. Watch tasks, answer approvals and steer agents from your phone.",
             )}
           </T>
         </View>

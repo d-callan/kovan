@@ -20,7 +20,7 @@ import {
   users,
   workspaces,
 } from './db/schema.js';
-import { conflict, forbidden, notFound } from './errors.js';
+import { conflict, forbidden, machineUnavailable, notFound } from './errors.js';
 import { getRole } from './authz.js';
 import { inScope, isOrg, orgOfWorkspace, orgWorkspaceIds, type Scope } from './scope.js';
 
@@ -220,7 +220,7 @@ export class Machines {
       const m = list.find((x) => x.id === choice);
       if (!m) throw notFound('Machine not found');
       if (m.running >= m.slots)
-        throw conflict(`${m.name} is busy (${m.running} of ${m.slots} slots in use).`);
+        throw machineUnavailable(`${m.name} is busy (${m.running} of ${m.slots} slots in use).`);
       return m.id;
     }
     const [ws] = await this.db
@@ -233,7 +233,7 @@ export class Machines {
     const queueable = holding.filter((m) => m.running < m.slots);
     const pool = free.length > 0 ? free : queueable;
     if (pool.length === 0)
-      throw conflict(
+      throw machineUnavailable(
         holding.length === 0
           ? `No registered machine holds ${repo ?? 'this repository'}.`
           : 'Every machine that holds the repository is busy.',
@@ -390,7 +390,7 @@ export class Machines {
       })
       .from(sessions)
       .where(eq(sessions.id, sessionId));
-    if (!session) throw notFound('Session not found');
+    if (!session) throw notFound('Task not found');
     if (session.kind !== 'task') throw conflict('Only implementation tasks can be delegated.');
     if (session.taskState !== 'draft' && session.taskState !== 'ready')
       throw conflict('Only a draft or ready task can be delegated for its first machine run.');
@@ -508,7 +508,7 @@ export class Machines {
       .select({ workspaceId: sessions.workspaceId })
       .from(sessions)
       .where(eq(sessions.id, sessionId));
-    if (!session) throw notFound('Session not found');
+    if (!session) throw notFound('Task not found');
     const visible = await this.list(session.workspaceId, userId);
     const target = visible.find((m) => m.id === machineId);
     if (!target) throw notFound('Machine not found among your machines here.');
@@ -676,8 +676,8 @@ export class Machines {
       .select({ machineId: sessions.machineId })
       .from(sessions)
       .where(eq(sessions.id, sessionId));
-    if (!row) throw notFound('Session not found');
-    if (!row.machineId) throw conflict('This session is not running on a registered machine.');
+    if (!row) throw notFound('Task not found');
+    if (!row.machineId) throw conflict('This task is not running on a registered machine.');
     await this.own(row.machineId, userId);
     await this.db
       .update(sessions)

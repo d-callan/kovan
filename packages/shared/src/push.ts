@@ -21,7 +21,7 @@ export const PUSH_KINDS: { kind: PushKind; label: string; detail: string }[] = [
   { kind: 'task', label: 'Task approvals', detail: 'A delegated task needs a yes.' },
   { kind: 'finished', label: 'Agent finished', detail: 'Your agent finished its turn.' },
   { kind: 'handoff', label: 'Handed to you', detail: 'A teammate gave you their work.' },
-  { kind: 'limit', label: 'Usage limits', detail: 'An agent in your session ran out and waits.' },
+  { kind: 'limit', label: 'Usage limits', detail: 'An agent in your task ran out and waits.' },
   { kind: 'message', label: 'Agent messages', detail: 'An AI teammate wrote to you.' },
   { kind: 'mention', label: 'Mentions', detail: 'Someone called you by name in a comment.' },
   {

@@ -113,7 +113,7 @@ export default function WorkspaceBoard() {
                 <Button
                   small
                   kind="secondary"
-                  title={t('New session, by hand')}
+                  title={t('New task, by hand')}
                   onPress={() => setStarting(true)}
                 />
               </>
@@ -141,14 +141,14 @@ export default function WorkspaceBoard() {
             <View style={s.empty}>
               <LogoMark size={40} color={colors.fg4} />
               <T style={s.emptyTitle}>
-                {tab === 'live' ? t('No live sessions') : t('No finished sessions yet')}
+                {tab === 'live' ? t('No live tasks') : t('No finished tasks yet')}
               </T>
               <T muted style={s.emptyText}>
                 {tab === 'live'
                   ? t(
-                      'Sessions show up here as they run, with every lane live. Start one here or on a desktop.',
+                      'Tasks show up here as they run, with every lane live. Start one here or on a desktop.',
                     )
-                  : t('Ended sessions land here with their transcript.')}
+                  : t('Finished tasks land here with their transcript.')}
               </T>
             </View>
           )

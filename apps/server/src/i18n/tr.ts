@@ -82,8 +82,8 @@ export const TR: Readonly<Record<string, string>> = {
   "Open this link on any device. Its page asks for the code shown where you started signing in. Didn't try to sign in? Ignore this email: without that code nobody can use it.":
     'Bu bağlantıyı herhangi bir cihazda açın. Açılan sayfa, girişi başlattığınız yerde gösterilen kodu soracak. Giriş yapmaya çalışmadınız mı? Bu e-postayı yok sayın: o kod olmadan kimse kullanamaz.',
   'Verify your email for Kovan': 'Kovan için e-postanızı onaylayın',
-  'Open this link to confirm your address for your Kovan account. Invites and session alerts go here.':
-    'Kovan hesabınızın adresini onaylamak için bu bağlantıyı açın. Davetler ve oturum uyarıları buraya gelir.',
+  'Open this link to confirm your address for your Kovan account. Invites and task alerts go here.':
+    'Kovan hesabınızın adresini onaylamak için bu bağlantıyı açın. Davetler ve görev uyarıları buraya gelir.',
   'Verify email': 'E-postayı onayla',
   '{name} added you to {workspace} on Kovan':
     "{name} sizi Kovan'da {workspace} çalışma alanına ekledi",
@@ -112,8 +112,8 @@ export const TR: Readonly<Record<string, string>> = {
     'Davet, kullanılana ya da {name} geri alana kadar geçerlidir.',
   'See the invite': 'Daveti gör',
   // The role words of packages/shared ROLE_WORDS, as an email says them.
-  'a viewer: you can watch sessions and what the agents do':
-    'izleyici: oturumları ve ajanların yaptıklarını izleyebilirsiniz',
+  'a viewer: you can watch tasks and what the agents do':
+    'izleyici: görevleri ve ajanların yaptıklarını izleyebilirsiniz',
   'a commenter: you can watch and leave comments': 'yorumcu: izleyebilir ve yorum bırakabilirsiniz',
   'an editor: you can run agents and change the code':
     'düzenleyici: ajan çalıştırabilir ve kodu değiştirebilirsiniz',
@@ -129,7 +129,7 @@ export const TR: Readonly<Record<string, string>> = {
   'Your agent stopped': 'Ajanınız durdu',
   'Your agent hit an error': 'Ajanınız bir hatayla karşılaştı',
   'Your agent stopped after too many steps': 'Ajanınız çok fazla adımdan sonra durdu',
-  'Open the session to see what it did.': 'Ne yaptığını görmek için oturumu açın.',
+  'Open the task to see what it did.': 'Ne yaptığını görmek için görevi açın.',
   '{name} handed you their work': '{name} işini size devretti',
   'Open it to take it over.': 'Devralmak için açın.',
   Someone: 'Biri',
@@ -154,8 +154,8 @@ export const TR: Readonly<Record<string, string>> = {
   'Add a card for the organization first': 'Önce kuruluş için bir kart ekleyin',
   'Add a payment method first': 'Önce bir ödeme yöntemi ekleyin',
   'Another of your computers took it': 'Bilgisayarlarınızdan bir başkası aldı',
-  'Join the session to run an agent in it': 'Bir ajan çalıştırmak için oturuma katılın',
-  'Join the session with your agent first': 'Önce ajanınızla oturuma katılın',
+  'Join the task to run an agent in it': 'Bir ajan çalıştırmak için göreve katılın',
+  'Join the task with your agent first': 'Önce ajanınızla göreve katılın',
   'No card was saved. Try adding it again.': 'Kart kaydedilmedi. Yeniden eklemeyi deneyin.',
   'Only an organization owner can change this': 'Bunu yalnız bir kuruluş sahibi değiştirebilir',
   'Only an owner of the organization can change its billing':
@@ -172,7 +172,7 @@ export const TR: Readonly<Record<string, string>> = {
     "Bu giriş artık geçerli değil. Kovan'dan yeniden giriş yapmayı başlatın.",
   "That's you": 'Bu sizsiniz',
   "That's your own lane": 'Bu sizin kendi şeridiniz',
-  'The session has ended.': 'Oturum sona erdi.',
+  'This task is no longer running.': 'Bu görev artık çalışmıyor.',
   'This API key is not allowed to do this.': 'Bu API anahtarının buna izni yok.',
   'This API key is not valid or was revoked.': 'Bu API anahtarı geçersiz ya da iptal edilmiş.',
   'This handoff is closed': 'Bu devir kapandı',
@@ -183,16 +183,16 @@ export const TR: Readonly<Record<string, string>> = {
     'Bu bir Solo çalışma alanı: kişi davet etmek için Team ya da Adaptive yapın',
   'This phone is not registered for notifications': 'Bu telefon bildirimler için kayıtlı değil',
   'This request was already answered': 'Bu isteğe zaten cevap verildi',
-  'This session has ended': 'Bu oturum sona erdi',
+  'This task is no longer running': 'Bu görev artık çalışmıyor',
   'This takeover is no longer waiting': 'Bu devralma artık beklemiyor',
   'This workspace has no repository.': 'Bu çalışma alanının deposu yok.',
   'This workspace no longer exists.': 'Bu çalışma alanı artık yok.',
-  "You don't have a lane in this session": 'Bu oturumda şeridiniz yok',
+  "You don't have a lane in this task": 'Bu görevde şeridiniz yok',
   'Your account has no email address': 'Hesabınızın e-posta adresi yok',
   'Your computer is offline. Open Kovan on your desktop and try again.':
     "Bilgisayarınız çevrimdışı. Masaüstünüzde Kovan'ı açıp yeniden deneyin.",
   'Your email is already verified': 'E-postanız zaten onaylı',
-  'Session not found': 'Oturum bulunamadı',
+  'Task not found': 'Görev bulunamadı',
   'Workspace not found': 'Çalışma alanı bulunamadı',
   'Invite not found': 'Davet bulunamadı',
   'Comment not found': 'Yorum bulunamadı',

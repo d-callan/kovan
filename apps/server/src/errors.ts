@@ -18,4 +18,7 @@ export const notFound = (message = "That isn't here any more, or you don't have 
   new HttpError(404, 'not_found', message);
 export const badRequest = (message: string) => new HttpError(400, 'bad_request', message);
 export const conflict = (message: string) => new HttpError(409, 'conflict', message);
+/** Machine capacity/repository availability, machine-readable so clients may choose a fallback. */
+export const machineUnavailable = (message: string) =>
+  new HttpError(409, 'machine_unavailable', message);
 export const tooMany = (message: string) => new HttpError(429, 'rate_limited', message);

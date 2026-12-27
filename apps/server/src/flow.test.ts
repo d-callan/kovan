@@ -125,7 +125,7 @@ describe('takeover after a usage limit', () => {
     expect([x.status, y.status].sort()).toEqual([200, 409]);
     const [won, lost] = x.status === 200 ? [x, y] : [y, x];
     const winner = x.status === 200 ? alice : carol;
-    expect(lost.body.error.message).toMatch(/already taking over bob's lane\. Join the session/);
+    expect(lost.body.error.message).toMatch(/already taking over bob's lane\. Join the task/);
     // Bob's agent is stuck, so it's ready at once, from his last snapshot and transcript.
     expect(won.body.handoff).toMatchObject({
       status: 'ready',

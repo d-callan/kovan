@@ -67,7 +67,7 @@ export default function SessionScreen() {
   if (!session)
     return (
       <View style={s.center}>
-        <Stack.Screen options={{ title: t('Session') }} />
+        <Stack.Screen options={{ title: t('Task') }} />
         {room.error ? (
           <T style={{ color: colors.danger }}>{room.error}</T>
         ) : (
@@ -222,7 +222,7 @@ export default function SessionScreen() {
               <>
                 <T muted style={[s.empty, { flex: 1 }]}>
                   {t(
-                    "Your agent isn't in this session yet. Ask it something: your desktop joins the session with it and runs it.",
+                    "Your agent isn't working on this task yet. Ask it something: your desktop brings it into the task and runs it.",
                   )}
                 </T>
                 <View style={s.ask}>
@@ -236,7 +236,7 @@ export default function SessionScreen() {
             ) : (
               <T muted style={s.empty}>
                 {t(
-                  'No one is working in this session yet. Lanes appear when someone joins with an agent.',
+                  'No one is working on this task yet. Lanes appear when someone joins with an agent.',
                 )}
               </T>
             )}

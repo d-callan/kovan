@@ -83,7 +83,7 @@ export default function DeleteAccount() {
                 {plan.deleted.length > 0 && (
                   <T style={s.line}>
                     {t(
-                      'Workspaces only you are in, with their sessions, transcripts and AI teammates:',
+                      'Workspaces only you are in, with their tasks, transcripts and AI teammates:',
                     )}{' '}
                     <T style={s.strong}>{plan.deleted.map((w) => w.name).join(', ')}</T>.
                   </T>

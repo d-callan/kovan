@@ -103,7 +103,7 @@ export function AddTeammate({ session, onClose }: { session: Session; onClose():
           {free?.length === 0 && (
             <T muted style={s.small}>
               {agents?.length
-                ? t('Every AI teammate is in this session already.')
+                ? t('Every AI teammate is in this task already.')
                 : t(
                     'This workspace has no AI teammates yet. Add them on the People page of the desktop app.',
                   )}

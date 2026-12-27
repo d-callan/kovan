@@ -238,7 +238,7 @@ export function registerApiRoutes(app: FastifyInstance, ctx: AppContext): void {
         user.email,
         t('Verify your email for Kovan'),
         t(
-          'Open this link to confirm your address for your Kovan account. Invites and session alerts go here.',
+          'Open this link to confirm your address for your Kovan account. Invites and task alerts go here.',
         ),
         t('Verify email'),
         `${config.PUBLIC_URL}/auth/verify?token=${token}`,

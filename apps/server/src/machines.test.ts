@@ -172,6 +172,7 @@ describe('machines', () => {
     // Its one slot is taken.
     const busy = await start('Second', 'auto');
     expect(busy.status).toBe(409);
+    expect(busy.body.error.code).toBe('machine_unavailable');
     expect(busy.body.error.message).toMatch(/busy/);
     expect((await start('Second', pi.id)).status).toBe(409);
 

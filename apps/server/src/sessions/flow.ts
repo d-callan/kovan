@@ -109,7 +109,7 @@ export class FlowService {
   async lock(sessionId: string, userId: string, path: string): Promise<PathLock[]> {
     const row = await this.sessions.row(sessionId);
     await this.sessions.authorizeSession(row, userId, 'session.join');
-    if (row.status !== 'active') throw conflict('This session has ended');
+    if (row.status !== 'active') throw conflict('This task is no longer running');
     const clean = path.trim().replace(/^\.\//, '');
     if (!clean || clean.startsWith('/') || clean.includes('..'))
       throw badRequest('Lock a path inside the repository');
@@ -181,7 +181,7 @@ export class FlowService {
       userId: laneUserId,
       hostId: lane?.hostId ?? null,
     });
-    if (row.status !== 'active') throw conflict('This session has ended');
+    if (row.status !== 'active') throw conflict('This task is no longer running');
     const machine = lane?.hostId ?? laneUserId;
     if (!this.out.isOnline(machine))
       throw conflict(
@@ -279,7 +279,7 @@ export class FlowService {
   async takeover(sessionId: string, takerId: string, laneUserId: string): Promise<Handoff> {
     const row = await this.sessions.row(sessionId);
     await this.sessions.authorizeSession(row, takerId, 'agent.takeover');
-    if (row.status !== 'active') throw conflict('This session has ended');
+    if (row.status !== 'active') throw conflict('This task is no longer running');
     if (takerId === laneUserId) throw badRequest("That's your own lane");
     const [lane] = await this.db
       .select()
@@ -290,7 +290,7 @@ export class FlowService {
           eq(sessionParticipants.userId, laneUserId),
         ),
       );
-    if (!lane || lane.mode !== 'join') throw notFound('No such lane in this session');
+    if (!lane || lane.mode !== 'join') throw notFound('No such lane in this task');
     const owner = await this.sessions.nameOf(laneUserId);
     const immediate = Boolean(lane.awaitingReason) || !this.out.isOnline(laneUserId);
     const reason = lane.awaitingReason
@@ -333,7 +333,7 @@ export class FlowService {
           ),
         );
       throw conflict(
-        `${open ? await this.sessions.nameOf(open.to) : 'Someone'} is already taking over ${owner}'s lane. Join the session to work alongside instead.`,
+        `${open ? await this.sessions.nameOf(open.to) : 'Someone'} is already taking over ${owner}'s lane. Join the task to work alongside instead.`,
       );
     }
     await this.sessions.activity(

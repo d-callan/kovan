@@ -224,7 +224,7 @@ export function Alerts({
                 router.push({ pathname: '/session/[id]', params: { id: alert.session.id } })
               }
               accessibilityRole="button"
-              accessibilityHint={t('Opens the session')}
+              accessibilityHint={t('Opens the task')}
               style={({ pressed }) => [s.head, pressed && { opacity: 0.7 }]}
             >
               <Icon size={15} color={danger ? colors.danger : colors.warn} style={s.icon} />

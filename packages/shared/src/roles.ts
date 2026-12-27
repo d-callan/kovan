@@ -7,7 +7,7 @@ export type Role = z.infer<typeof RoleSchema>;
 
 /** A role in words for the person who gets it: what they can do. */
 export const ROLE_WORDS: Record<Role, string> = {
-  viewer: 'a viewer: you can watch sessions and what the agents do',
+  viewer: 'a viewer: you can watch tasks and what the agents do',
   commenter: 'a commenter: you can watch and leave comments',
   editor: 'an editor: you can run agents and change the code',
   owner: 'an owner: you can also manage people and billing',

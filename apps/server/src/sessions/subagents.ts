@@ -105,7 +105,7 @@ export class SubagentService {
   ): Promise<{ subagent: Subagent; existing: boolean }> {
     const row = await this.sessions.row(sessionId);
     await this.sessions.authorizeSession(row, userId, 'agent.prompt');
-    if (row.status !== 'active') throw conflict('This session has ended');
+    if (row.status !== 'active') throw conflict('This task is no longer running');
     const [me] = await this.db
       .select({ mode: sessionParticipants.mode })
       .from(sessionParticipants)
@@ -127,7 +127,7 @@ export class SubagentService {
                 isNull(sessionParticipants.leftAt),
               ),
             );
-    if (!hosting) throw forbidden('Join the session with your agent first');
+    if (!hosting) throw forbidden('Join the task with your agent first');
     // A repeated request (a retry, a second window, a retried run) gets the one it started.
     const earlier = async () => {
       if (!input.requestKey) return null;
@@ -282,7 +282,7 @@ export class SubagentService {
         userId,
         'merged',
         `PR #${pr.number} was merged`,
-        'the session is complete',
+        'the task is complete',
       );
       if (row.status === 'active') await this.sessions.end(sessionId, userId, { diff });
       await this.sessions.completeTask(sessionId);

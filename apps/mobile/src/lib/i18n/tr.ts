@@ -5,13 +5,11 @@
 export const tr: Readonly<Record<string, string>> = {
   'Set the team up': 'Takımı kur',
   'A task for a lead': 'Lider için görev',
-  'New session, by hand': 'Yeni oturum, elle',
+  'New task, by hand': 'Yeni görev, elle',
   'What would you like to do?': 'Ne yapmak istersiniz?',
   'Tell the lead what to build, e.g. Add total, product and mean helpers with tests':
     'Lidere ne yapılacağını yazın, örn. Testleriyle birlikte toplam, çarpım ve ortalama yardımcıları ekle',
   'The goal for the lead': 'Lider için hedef',
-  "The lead splits it up and opens its own agents. You'll see their lanes in the session, one after another. Budget ${budget}.":
-    'Lider işi böler ve kendi ajanlarını açar. Onların şeritlerini oturumda sırayla göreceksiniz. Bütçe ${budget}.',
   "Kovan isn't open on your computer. The team is set up either way; it runs on a machine of the workspace if there is one, or when you open Kovan on your computer.":
     "Kovan bilgisayarınızda açık değil. Takım yine de kurulur; çalışma alanının bir makinesi varsa orada, yoksa Kovan'ı bilgisayarınızda açtığınızda çalışır.",
   'Start with a lead': 'Lidere başlat',
@@ -72,8 +70,8 @@ export const tr: Readonly<Record<string, string>> = {
   Contact: 'İletişim',
   'Sign out': 'Çıkış yap',
   'Sign out?': 'Çıkış yapılsın mı?',
-  "This phone stops getting your notifications until you sign in again. Your agents and sessions aren't affected.":
-    'Yeniden giriş yapana kadar bu telefona bildirimleriniz gelmez. Ajanlarınız ve oturumlarınız etkilenmez.',
+  "This phone stops getting your notifications until you sign in again. Your agents and tasks aren't affected.":
+    'Yeniden giriş yapana kadar bu telefona bildirimleriniz gelmez. Ajanlarınız ve görevleriniz etkilenmez.',
   'Delete account…': 'Hesabı sil…',
   viewer: 'izleyici',
   commenter: 'yorumcu',
@@ -90,8 +88,8 @@ export const tr: Readonly<Record<string, string>> = {
   'Deleted for good': 'Kalıcı olarak silinecekler',
   "Your account, its sign-ins and this phone's notifications.":
     'Hesabınız, girişleri ve bu telefonun bildirimleri.',
-  'Workspaces only you are in, with their sessions, transcripts and AI teammates:':
-    'Yalnızca sizin bulunduğunuz çalışma alanları; oturumları, dökümleri ve YZ ekip arkadaşlarıyla birlikte:',
+  'Workspaces only you are in, with their tasks, transcripts and AI teammates:':
+    'Yalnızca sizin bulunduğunuz çalışma alanları; görevleri, dökümleri ve YZ ekip arkadaşlarıyla birlikte:',
   'What you wrote in shared workspaces (your comments and your agent lanes).':
     'Paylaşılan çalışma alanlarında yazdıklarınız (yorumlarınız ve ajan şeritleriniz).',
   'Your saved card and billing details.': 'Kayıtlı kartınız ve fatura bilgileriniz.',
@@ -120,8 +118,8 @@ export const tr: Readonly<Record<string, string>> = {
   "That's the private address Apple made for you. Ask to be invited with it, or sign in another way with the address you were invited with.":
     "Bu, Apple'ın sizin için oluşturduğu özel adres. Bu adresle davet edilmeyi isteyin ya da davet edildiğiniz adresle başka bir yoldan giriş yapın.",
   'Pull down to check again.': 'Yeniden bakmak için aşağı çekin.',
-  '{n} live session': '{n} canlı oturum',
-  '{n} live sessions': '{n} canlı oturum',
+  '{n} live task': '{n} canlı görev',
+  '{n} live tasks': '{n} canlı görev',
   '{n} running': '{n} çalışıyor',
   '{n} need you': '{n} sizi bekliyor',
   'no remote': 'uzak depo yok',
@@ -130,12 +128,12 @@ export const tr: Readonly<Record<string, string>> = {
   History: 'Geçmiş',
   'Show fewer': 'Daha az göster',
   '{n} more need you: show': '{n} tane daha sizi bekliyor: göster',
-  'New session': 'Yeni oturum',
-  'No live sessions': 'Canlı oturum yok',
-  'No finished sessions yet': 'Henüz biten oturum yok',
-  'Sessions show up here as they run, with every lane live. Start one here or on a desktop.':
-    'Oturumlar çalışırken burada, tüm şeritleriyle canlı görünür. Buradan ya da bir masaüstünden başlatın.',
-  'Ended sessions land here with their transcript.': 'Biten oturumlar dökümleriyle buraya gelir.',
+  'New task': 'Yeni görev',
+  'No live tasks': 'Canlı görev yok',
+  'No finished tasks yet': 'Henüz biten görev yok',
+  'Tasks show up here as they run, with every lane live. Start one here or on a desktop.':
+    'Görevler çalışırken burada, tüm şeritleriyle canlı görünür. Buradan ya da bir masaüstünden başlatın.',
+  'Finished tasks land here with their transcript.': 'Biten görevler dökümleriyle buraya gelir.',
   // Invites and sign-in
   'This link has no invite in it': 'Bu bağlantıda davet yok',
   'Open the link from your invite email again, or ask for a new one.':
@@ -152,8 +150,8 @@ export const tr: Readonly<Record<string, string>> = {
   'Joining as {email}…': '{email} olarak katılınıyor…',
   'Joining…': 'Katılınıyor…',
   'That address does not look right.': 'Bu adres doğru görünmüyor.',
-  "Your team's agents, in your pocket. Watch sessions, answer approvals and steer agents from your phone.":
-    'Ekibinizin ajanları cebinizde. Oturumları izleyin, onayları yanıtlayın ve ajanları telefonunuzdan yönlendirin.',
+  "Your team's agents, in your pocket. Watch tasks, answer approvals and steer agents from your phone.":
+    'Ekibinizin ajanları cebinizde. Görevleri izleyin, onayları yanıtlayın ve ajanları telefonunuzdan yönlendirin.',
   'Signing in with Apple…': 'Apple ile giriş yapılıyor…',
   'Finish signing in in the browser.': 'Girişi tarayıcıda tamamlayın.',
   'An email link works too, on this phone or any other device. Its page asks for this code:':
@@ -170,8 +168,8 @@ export const tr: Readonly<Record<string, string>> = {
   'Sign-in expired. Try again.': 'Girişin süresi doldu. Yeniden deneyin.',
   "Sign-in didn't finish. Try again.": 'Giriş tamamlanmadı. Yeniden deneyin.',
   'Sign-in failed.': 'Giriş başarısız oldu.',
-  // A session
-  Session: 'Oturum',
+  // A task
+  Task: 'Görev',
   Lanes: 'Şeritler',
   Tasks: 'Görevler',
   Changes: 'Değişiklikler',
@@ -184,12 +182,12 @@ export const tr: Readonly<Record<string, string>> = {
   "{name}'s lane, {state}": '{name} şeridi, {state}',
   'Add an AI teammate': 'YZ ekip arkadaşı ekle',
   'AI teammate': 'YZ ekip arkadaşı',
-  "Your agent isn't in this session yet. Ask it something: your desktop joins the session with it and runs it.":
-    'Ajanınız henüz bu oturumda değil. Ona bir şey sorun: masaüstünüz onunla oturuma katılır ve onu çalıştırır.',
+  "Your agent isn't working on this task yet. Ask it something: your desktop brings it into the task and runs it.":
+    'Ajanınız henüz bu görevde çalışmıyor. Ona bir şey sorun: masaüstünüz onu göreve katıp çalıştırır.',
   'Ask your agent to work here…': 'Ajanınızdan burada çalışmasını isteyin…',
   'Prompt for your agent': 'Ajanınız için istem',
-  'No one is working in this session yet. Lanes appear when someone joins with an agent.':
-    'Bu oturumda henüz kimse çalışmıyor. Biri ajanıyla katıldığında şeritler görünür.',
+  'No one is working on this task yet. Lanes appear when someone joins with an agent.':
+    'Bu görevde henüz kimse çalışmıyor. Biri ajanıyla katıldığında şeritler görünür.',
   'Nothing has happened here yet.': 'Burada henüz bir şey olmadı.',
   Working: 'Çalışıyor',
   'Needs a yes': 'Onay bekliyor',
@@ -204,7 +202,7 @@ export const tr: Readonly<Record<string, string>> = {
   '{n}d ago': '{n} gün önce',
   Someone: 'Biri',
   'usage limit': 'kullanım limiti',
-  // Session cards
+  // Task cards
   '{n} waiting': '{n} bekliyor',
   '{n} need approval': '{n} onay bekliyor',
   '{n} done': '{n} bitti',
@@ -254,7 +252,7 @@ export const tr: Readonly<Record<string, string>> = {
   'It went through': 'Gerçekleşti',
   'It failed': 'Başarısız oldu',
   "Didn't run": 'Çalışmadı',
-  'Opens the session': 'Oturumu açar',
+  'Opens the task': 'Görevi açar',
   'Hard to undo: {risk}.': 'Geri alması zor: {risk}.',
   "Needs Kovan open on your computer, and it isn't right now. Open it there, then try again.":
     "Bilgisayarınızda Kovan'ın açık olması gerekiyor, şu an açık değil. Orada açıp yeniden deneyin.",
@@ -282,7 +280,7 @@ export const tr: Readonly<Record<string, string>> = {
   'It gets its own lane. Your desktop runs it, on your key.':
     'Kendi şeridi olur. Masaüstünüz onu sizin anahtarınızla çalıştırır.',
   'Add {name}': 'Ekle: {name}',
-  'Every AI teammate is in this session already.': 'Tüm YZ ekip arkadaşları zaten bu oturumda.',
+  'Every AI teammate is in this task already.': 'Tüm YZ ekip arkadaşları zaten bu görevde.',
   'This workspace has no AI teammates yet. Add them on the People page of the desktop app.':
     'Bu çalışma alanında henüz YZ ekip arkadaşı yok. Masaüstü uygulamasının Kişiler sayfasından ekleyin.',
   Send: 'Gönder',
@@ -363,19 +361,19 @@ export const tr: Readonly<Record<string, string>> = {
   'Ask first': 'Önce sor',
   'Edit freely': 'Serbestçe düzenle',
   'Full access': 'Tam erişim',
-  // New session
+  // New task
   "What it's about, e.g. Stats helpers": 'Konusu, ör. İstatistik yardımcıları',
-  'Session title': 'Oturum başlığı',
+  'Task title': 'Görev başlığı',
   'New branch {branch}': 'Yeni dal {branch}',
   'It gets its own branch': 'Kendi dalı olur',
-  "Kovan isn't open on your computer, so your agent can't start from here. You can still make the session for your team; open Kovan on your computer to put your agent to work in it.":
-    "Kovan bilgisayarınızda açık değil, bu yüzden ajanınız buradan başlayamaz. Oturumu yine de ekibiniz için oluşturabilirsiniz; ajanınızı içinde çalıştırmak için bilgisayarınızda Kovan'ı açın.",
+  "Kovan isn't open on your computer, so your agent can't start from here. You can still create the task for your team; open Kovan on your computer to put your agent to work in it.":
+    "Kovan bilgisayarınızda açık değil, bu yüzden ajanınız buradan başlayamaz. Görevi yine de ekibiniz için oluşturabilirsiniz; ajanınızı işe koymak için bilgisayarınızda Kovan'ı açın.",
   'First prompt for your agent (optional)': 'Ajanınız için ilk istem (isteğe bağlı)',
   'First prompt for your agent': 'Ajanınız için ilk istem',
   'Your computer opens the branch in its own copy and runs your agent there.':
     'Bilgisayarınız dalı kendi kopyasında açar ve ajanınızı orada çalıştırır.',
-  'Make the session': 'Oturumu oluştur',
-  Start: 'Başlat',
+  'Create task': 'Görev oluştur',
+  'Create and start': 'Oluştur ve başlat',
   // Tasks
   waiting: 'bekliyor',
   'needs a yes': 'onay bekliyor',
@@ -445,8 +443,7 @@ export const tr: Readonly<Record<string, string>> = {
   merged: 'birleştirildi',
   closed: 'kapalı',
   'Spent here: {amount}': 'Burada harcanan: {amount}',
-  'The final diff, from the machine that ended the session.':
-    'Son fark, oturumu bitiren makineden.',
+  'The final diff, from the machine that finished the task.': 'Son fark, görevi bitiren makineden.',
   'From {machine}, {when}, when its agents finished.':
     '{machine} makinesinden, {when}, ajanları bitirdiğinde.',
   "From {name}'s desktop, {when}. It updates as agents work.":
@@ -548,8 +545,8 @@ export const tr: Readonly<Record<string, string>> = {
   "Kovan's server turned this away (HTTP {status}).":
     'Kovan sunucusu bunu reddetti (HTTP {status}).',
   // From @kovan/shared: role words (join screen)
-  'a viewer: you can watch sessions and what the agents do':
-    'izleyici; oturumları ve ajanların yaptıklarını izleyebilirsiniz',
+  'a viewer: you can watch tasks and what the agents do':
+    'izleyici; görevleri ve ajanların yaptıklarını izleyebilirsiniz',
   'a commenter: you can watch and leave comments': 'yorumcu; izleyebilir ve yorum bırakabilirsiniz',
   'an editor: you can run agents and change the code':
     'düzenleyici; ajan çalıştırabilir ve kodu değiştirebilirsiniz',
@@ -563,8 +560,7 @@ export const tr: Readonly<Record<string, string>> = {
   'Handed to you': 'Size devredilenler',
   'A teammate gave you their work.': 'Bir ekip arkadaşınız işini size devretti.',
   'Usage limits': 'Kullanım limitleri',
-  'An agent in your session ran out and waits.':
-    'Oturumunuzdaki bir ajanın limiti doldu ve bekliyor.',
+  'An agent in your task ran out and waits.': 'Görevinizdeki bir ajanın limiti doldu ve bekliyor.',
   'Agent messages': 'Ajan mesajları',
   Mentions: 'Anmalar',
   'Someone called you by name in a comment.': 'Biri bir yorumda sizi adınızla andı.',

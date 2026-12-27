@@ -209,7 +209,7 @@ export class CollabService {
   ): Promise<Plan> {
     const session = await this.sessions.row(sessionId);
     await this.sessions.authorizeSession(session, userId, 'plan.manage');
-    if (session.status !== 'active') throw conflict('This session has ended');
+    if (session.status !== 'active') throw conflict('This task is no longer running');
     for (const s of input.steps) if (s.ownerId) await this.assertAssignable(session, s.ownerId);
     const problem = graphProblem(
       input.steps.map((s, i) => ({ key: String(i), dependsOn: s.after.map(String) })),
@@ -585,7 +585,7 @@ export class CollabService {
   ): Promise<Comment[]> {
     if (filter.sessionId) {
       const session = await this.sessions.row(filter.sessionId);
-      if (session.workspaceId !== workspaceId) throw notFound('Session not found');
+      if (session.workspaceId !== workspaceId) throw notFound('Task not found');
       await this.sessions.authorizeSession(session, userId, 'session.view');
     } else {
       await authorize(this.db, workspaceId, userId, 'session.view');
@@ -641,7 +641,7 @@ export class CollabService {
     if (sessionId) {
       const session = await this.sessions.row(sessionId);
       if (session.workspaceId !== workspaceId)
-        throw badRequest('That session is in another workspace');
+        throw badRequest('That task is in another workspace');
       await this.sessions.authorizeSession(session, userId, action);
     } else {
       await authorize(this.db, workspaceId, userId, action);
@@ -845,7 +845,7 @@ export class CollabService {
     if (input.sessionId) {
       const session = await this.sessions.row(input.sessionId);
       if (session.workspaceId !== workspaceId)
-        throw badRequest('That session is in another workspace');
+        throw badRequest('That task is in another workspace');
       await this.sessions.authorizeSession(session, userId, 'memory.edit');
     } else {
       await authorize(this.db, workspaceId, userId, 'memory.edit');

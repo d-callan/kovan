@@ -200,7 +200,7 @@ export class AgentService {
     execution: { harness: string; model: string },
   ): Promise<void> {
     const session = await this.sessions.row(sessionId);
-    if (session.status !== 'active') throw conflict('This session has ended');
+    if (session.status !== 'active') throw conflict('This task is no longer running');
     const agent = await this.agentRow(agentId);
     if (agent.a.workspaceId !== session.workspaceId || agent.a.archivedAt)
       throw notFound('AI teammate not found');
@@ -210,7 +210,7 @@ export class AgentService {
       .where(
         and(eq(sessionParticipants.sessionId, sessionId), eq(sessionParticipants.userId, agentId)),
       );
-    if (!lane || lane.leftAt) throw notFound('AI teammate is not in this session');
+    if (!lane || lane.leftAt) throw notFound('AI teammate is not in this task');
     if (lane.hostId !== userId)
       throw forbidden('Only the machine running this AI teammate can report its execution');
     await this.db
@@ -235,7 +235,7 @@ export class AgentService {
   ): Promise<void> {
     const session = await this.sessions.row(sessionId);
     await authorize(this.db, session.workspaceId, userId, 'session.join');
-    if (session.status !== 'active') throw conflict('This session has ended');
+    if (session.status !== 'active') throw conflict('This task is no longer running');
     const agent = await this.agentRow(agentId);
     if (agent.a.workspaceId !== session.workspaceId || agent.a.archivedAt)
       throw notFound('AI teammate not found');
@@ -261,7 +261,7 @@ export class AgentService {
       session,
       userId,
       'agent_added',
-      `${await this.sessions.nameOf(userId)} added ${agent.name} (AI) to the session`,
+      `${await this.sessions.nameOf(userId)} added ${agent.name} (AI) to the task`,
       `ready on ${await this.sessions.nameOf(userId)}'s machine and key; no work started`,
     );
     await this.sessions.announce(sessionId);
@@ -275,7 +275,7 @@ export class AgentService {
   async callIn(sessionId: string, userId: string, mention: Mention): Promise<void> {
     const session = await this.sessions.row(sessionId);
     await authorize(this.db, session.workspaceId, userId, 'agent.steer');
-    if (session.status !== 'active') throw conflict('This session has ended');
+    if (session.status !== 'active') throw conflict('This task is no longer running');
     const agent = await this.agentRow(mention.agentId);
     if (agent.a.workspaceId !== session.workspaceId || agent.a.archivedAt)
       throw notFound('AI teammate not found');
@@ -441,7 +441,7 @@ export class AgentService {
     await authorize(this.db, row.a.workspaceId, userId, 'session.start');
     const session = await this.sessions.row(input.sessionId);
     if (session.workspaceId !== row.a.workspaceId)
-      throw badRequest('That session is not in this AI teammate’s workspace');
+      throw badRequest('That task is not in this AI teammate’s workspace');
     if (input.amount > 0) {
       await this.db.insert(agentSpend).values({
         workspaceId: row.a.workspaceId,

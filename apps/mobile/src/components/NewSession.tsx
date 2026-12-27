@@ -1,10 +1,9 @@
-import type { Project, Session } from '@kovan/shared';
+import type { Project } from '@kovan/shared';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useActions } from '../lib/actions';
-import { ApiError } from '../lib/api';
 import { useDesktopOnline } from '../lib/desktop';
 import { t, useLocale } from '../lib/i18n';
 import { useLive } from '../lib/live';
@@ -13,10 +12,11 @@ import { colors, fonts, radius, MAX_FONT_SCALE } from '../lib/theme';
 import { ToastHost, useToast } from '../lib/toast';
 import { Button, T } from './ui';
 import { branchFor } from '../lib/board';
+import { createTaskFromPhone } from '../lib/createTask';
 
 /**
- * Starts a session from the phone: its own branch (a worktree on the desktop, so nobody's
- * checkout changes), and optionally a first prompt for your agent, which your desktop runs.
+ * Creates a task from the phone: its own branch (a worktree on the desktop, so nobody's
+ * checkout changes), and optionally first instructions that start execution.
  */
 export function NewSession({ workspaceId, onClose }: { workspaceId: string; onClose(): void }) {
   useLocale();
@@ -43,7 +43,7 @@ export function NewSession({ workspaceId, onClose }: { workspaceId: string; onCl
       live = false;
     };
   }, [workspaceId]);
-  // Your agent runs on your computer: without Kovan open there, only the session is made.
+  // Your agent runs on your computer: without Kovan open there, only the ready task is made.
   const desktop = useDesktopOnline();
   const offline = desktop === false;
   const [busy, setBusy] = useState(false);
@@ -56,35 +56,17 @@ export function NewSession({ workspaceId, onClose }: { workspaceId: string; onCl
     if (!title.trim() || !branch) return;
     setBusy(true);
     try {
-      const instructions = prompt.trim();
-      let session: Session;
-      const legacy = () =>
-        api<{ session: Session }>('POST', `/api/workspaces/${workspaceId}/sessions`, {
-          title: title.trim(),
-          branch,
-          projectId: projectId || null,
-        }).then((r) => r.session);
-      try {
-        // Prefer an explicitly registered machine. Older desktops that only listen for desk
-        // work may not have registered yet, so a machine-capacity refusal falls back below.
-        session = instructions
-          ? (
-              await api<{ session: Session }>('POST', `/api/workspaces/${workspaceId}/sessions`, {
-                title: title.trim(),
-                branch,
-                machine: 'auto',
-                instructions,
-                projectId: projectId || null,
-              })
-            ).session
-          : await legacy();
-      } catch (error) {
-        if (!(error instanceof ApiError) || error.status !== 409) throw error;
-        session = await legacy();
-      }
+      const session = await createTaskFromPhone({
+        api,
+        workspaceId,
+        title: title.trim(),
+        branch,
+        projectId: projectId || null,
+        instructions: prompt.trim(),
+        promptOnDesktop: offline ? undefined : act.prompt,
+      });
       onClose();
       router.push({ pathname: '/session/[id]', params: { id: session.id } });
-      if (instructions && !session.machine && !offline) await act.prompt(session.id, instructions);
     } catch (e) {
       show(e instanceof Error ? e.message : String(e), 'error');
     } finally {
@@ -101,7 +83,7 @@ export function NewSession({ workspaceId, onClose }: { workspaceId: string; onCl
           accessibilityLabel={t('Close')}
         />
         <View style={[s.sheet, { paddingBottom: insets.bottom + 16 }]}>
-          <T style={s.title}>{t('New session')}</T>
+          <T style={s.title}>{t('New task')}</T>
           {projects.length > 1 ? (
             <View style={s.projectRow}>
               {projects.map((proj) => (
@@ -127,7 +109,7 @@ export function NewSession({ workspaceId, onClose }: { workspaceId: string; onCl
             placeholderTextColor={colors.fg4}
             style={s.input}
             autoFocus
-            accessibilityLabel={t('Session title')}
+            accessibilityLabel={t('Task title')}
           />
           <T muted mono style={s.small}>
             {branch ? t('New branch {branch}', { branch }) : t('It gets its own branch')}
@@ -135,7 +117,7 @@ export function NewSession({ workspaceId, onClose }: { workspaceId: string; onCl
           {offline ? (
             <T style={[s.small, s.warn]}>
               {t(
-                "Kovan isn't open on your computer, so your agent can't start from here. You can still make the session for your team; open Kovan on your computer to put your agent to work in it.",
+                "Kovan isn't open on your computer, so your agent can't start from here. You can still create the task for your team; open Kovan on your computer to put your agent to work in it.",
               )}
             </T>
           ) : (
@@ -156,7 +138,7 @@ export function NewSession({ workspaceId, onClose }: { workspaceId: string; onCl
             </>
           )}
           <Button
-            title={offline ? t('Make the session') : t('Start')}
+            title={offline || !prompt.trim() ? t('Create task') : t('Create and start')}
             busy={busy}
             disabled={!branch}
             onPress={start}

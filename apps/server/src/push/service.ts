@@ -315,7 +315,7 @@ export class PushService {
           userIds: [event.laneUserId],
           kind: 'finished',
           title: tt(ended),
-          body: tt('Open the session to see what it did.'),
+          body: tt('Open the task to see what it did.'),
         };
       }
       case 'handoff':

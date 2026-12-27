@@ -46,6 +46,11 @@ function textsInApp(): string[] {
   return [...texts];
 }
 
+const sharedTexts = () => [
+  ...Object.values(ROLE_WORDS),
+  ...PUSH_KINDS.flatMap((k) => [k.label, k.detail]),
+];
+
 const slots = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
 describe('the Turkish catalog', () => {
@@ -57,12 +62,12 @@ describe('the Turkish catalog', () => {
     expect(texts.filter((x) => !(x in tr))).toEqual([]);
   });
 
+  it('calls the work tasks, not sessions, everywhere the phone shows it', () => {
+    expect([...textsInApp(), ...sharedTexts()].filter((x) => /session/i.test(x))).toEqual([]);
+  });
+
   it("has @kovan/shared's texts the app shows (roles, notification kinds)", () => {
-    const shared = [
-      ...Object.values(ROLE_WORDS),
-      ...PUSH_KINDS.flatMap((k) => [k.label, k.detail]),
-    ];
-    expect(shared.filter((x) => !(x in tr))).toEqual([]);
+    expect(sharedTexts().filter((x) => !(x in tr))).toEqual([]);
   });
 
   it('keeps every {value} of the English', () => {

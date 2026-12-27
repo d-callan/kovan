@@ -132,7 +132,7 @@ export default function Account() {
             void confirm(
               t('Sign out?'),
               t(
-                "This phone stops getting your notifications until you sign in again. Your agents and sessions aren't affected.",
+                "This phone stops getting your notifications until you sign in again. Your agents and tasks aren't affected.",
               ),
               t('Sign out'),
               true,

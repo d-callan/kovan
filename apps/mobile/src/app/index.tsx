@@ -112,8 +112,8 @@ export default function Workspaces() {
           const waiting = alertsOf(board, user?.id ?? null, w.id).length;
           const summary = [
             sessions.length === 1
-              ? t('{n} live session', { n: sessions.length })
-              : t('{n} live sessions', { n: sessions.length }),
+              ? t('{n} live task', { n: sessions.length })
+              : t('{n} live tasks', { n: sessions.length }),
             running > 0 && t('{n} running', { n: running }),
           ]
             .filter(Boolean)
