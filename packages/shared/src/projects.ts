@@ -85,6 +85,8 @@ export const CreateProjectTaskDraftsSchema = z.object({
         detail: z.string().trim().max(8000).default(''),
         /** Zero-based positions of other tasks in this batch that must finish or be archived first. */
         after: z.array(z.number().int().min(0)).max(20).default([]),
+        /** The person the proposal suggests should be accountable; null leaves ownership open. */
+        ownerId: z.string().uuid().nullable().default(null),
       }),
     )
     .min(1)

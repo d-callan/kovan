@@ -283,6 +283,17 @@ describe('project collaborator invitations', () => {
       ).status,
     ).toBe(400);
 
+    const invalidOwner = await api(
+      collaborator.token,
+      'POST',
+      `/api/projects/${projectId}/task-drafts`,
+      {
+        tasks: [{ title: 'Hidden ownership', ownerId: outsider.id }],
+      },
+    );
+    expect(invalidOwner.status).toBe(400);
+    expect(invalidOwner.body.error.message).toContain('can pick up work');
+
     const created = await api(
       collaborator.token,
       'POST',
@@ -292,12 +303,14 @@ describe('project collaborator invitations', () => {
           {
             title: 'Map the data model',
             detail: 'Name the tables and their ownership boundaries.',
+            ownerId: collaborator.id,
           },
           {
             title: 'Sketch the import path',
             detail:
               'Use the mapped model; leave destructive migration outside the scope.\nOPENAI_API_KEY=abcdef123456',
             after: [0],
+            ownerId: alice.id,
           },
         ],
       },
@@ -310,6 +323,11 @@ describe('project collaborator invitations', () => {
     ]);
     expect(created.body.sessions[0].detail).toBe('Name the tables and their ownership boundaries.');
     expect(created.body.sessions[0].dependsOn).toEqual([]);
+    expect(created.body.sessions[0].owner).toMatchObject({
+      id: collaborator.id,
+      name: 'Collaborator',
+    });
+    expect(created.body.sessions[1].owner).toMatchObject({ id: alice.id, name: 'Alice' });
     expect(created.body.sessions[1].detail).toContain('destructive migration');
     expect(created.body.sessions[1].detail).toContain('OPENAI_API_KEY=[redacted]');
     expect(created.body.sessions[1].detail).not.toContain('abcdef123456');

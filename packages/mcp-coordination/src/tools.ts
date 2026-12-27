@@ -104,7 +104,7 @@ export function coordinationTools(call: BridgeCall): ToolDefinition[] {
     {
       name: 'propose_task_breakdown',
       description:
-        "Propose breaking this task's project into implementation tasks, each with a detailed brief and ordering. The server creates draft tasks for people to review; they never execute by themselves. Use when the user asks for project work decomposition. Don't use it for steps inside the current execution task; use propose_split for those.",
+        "Propose breaking this task's project into implementation tasks, each with a detailed brief, ordering and suggested owner. The server creates draft tasks for people to review; they never execute by themselves. Use when the user asks for project work decomposition. Don't use it for steps inside the current execution task; use propose_split for those.",
       inputSchema: obj(
         {
           tasks: {
@@ -121,6 +121,11 @@ export function coordinationTools(call: BridgeCall): ToolDefinition[] {
                   items: { type: 'number' },
                   description:
                     'Zero-based positions of other tasks in this batch that must finish or be archived before it starts',
+                },
+                owner: {
+                  type: 'string',
+                  description:
+                    'Optional exact name or GitHub username of the project participant, organization member, or eligible workspace member suggested as accountable owner',
                 },
               },
               ['title'],

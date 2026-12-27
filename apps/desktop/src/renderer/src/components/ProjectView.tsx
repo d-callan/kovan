@@ -22,6 +22,7 @@ import {
   returnToPlanning,
   saveProjectPlan,
   reloadProjectHome,
+  orgMemberCandidates,
   setTaskLifecycle,
   updateTaskDraft,
 } from '../services/projects';
@@ -31,7 +32,7 @@ import { showView, useStore } from '../store';
 import { Avatar } from './ui';
 import { Markdown } from './Markdown';
 import { FileText, Pencil, X } from 'lucide-react';
-import { loadMachines } from '../services/team';
+import { loadMachines, reloadMembers } from '../services/team';
 import { seedTaskDrafts, taskTitles } from '../services/taskDrafts';
 import { DialogKeys } from './DialogKeys';
 
@@ -252,16 +253,19 @@ function EditTaskDraftDialog({
   projectId,
   session,
   tasks,
+  ownerCandidates,
   onClose,
 }: {
   projectId: string;
   session: Session;
   tasks: Session[];
+  ownerCandidates: { id: string; name: string }[];
   onClose(): void;
 }) {
   const [title, setTitle] = useState(session.title);
   const [detail, setDetail] = useState(session.detail);
   const [dependsOn, setDependsOn] = useState<string[]>(session.dependsOn);
+  const [ownerId, setOwnerId] = useState<string | null>(session.owner?.id ?? null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const candidates = tasks.filter(
@@ -281,6 +285,7 @@ function EditTaskDraftDialog({
       title: cleanTitle,
       detail: detail.trim(),
       dependsOn,
+      ownerId,
     })
       .then(onClose)
       .catch((e) => setError(e instanceof Error ? e.message : String(e)))
@@ -300,7 +305,9 @@ function EditTaskDraftDialog({
         <div className="modal-head">
           <h2 className="modal-title">{t('Edit draft task')}</h2>
           <p className="modal-desc">
-            {t('Change the proposal before accepting it. Dependencies say what must finish first.')}
+            {t(
+              'Change the proposal before accepting it. Dependencies say what must finish first; the owner is only a suggestion.',
+            )}
           </p>
           <button type="button" className="icon-btn modal-close" title="Close" onClick={onClose}>
             <X size={15} />
@@ -327,6 +334,21 @@ function EditTaskDraftDialog({
               value={detail}
               onChange={(e) => setDetail(e.target.value)}
             />
+          </label>
+          <label className="field-label">
+            {t('Suggested owner')}
+            <select
+              className="input"
+              value={ownerId ?? ''}
+              onChange={(e) => setOwnerId(e.target.value || null)}
+            >
+              <option value="">{t('No suggested owner')}</option>
+              {ownerCandidates.map((candidate) => (
+                <option key={candidate.id} value={candidate.id}>
+                  {candidate.name}
+                </option>
+              ))}
+            </select>
           </label>
           <div className="choice-list">
             <div className="choice-list-head">{t('Must finish before this task')}</div>
@@ -458,10 +480,42 @@ function TaskDraftsDialog({
  */
 export function ProjectView() {
   const home = useStore((s) => s.projectHome);
+  const workspaceId = home?.project?.workspaceId ?? null;
+  const orgId = home?.project?.orgId ?? null;
+  const memberEntry = useStore((s) => (workspaceId ? s.members[workspaceId] : undefined));
   const [delegating, setDelegating] = useState<Session | null>(null);
   const [editing, setEditing] = useState<Session | null>(null);
+  const [orgOwners, setOrgOwners] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => {
+    if (workspaceId && !memberEntry) void reloadMembers(workspaceId);
+  }, [workspaceId, memberEntry]);
+  useEffect(() => {
+    let cancelled = false;
+    setOrgOwners([]);
+    if (orgId)
+      void orgMemberCandidates(orgId).then((members) => {
+        if (!cancelled) setOrgOwners(members);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [orgId]);
   if (!home) return null;
   const project = home.project;
+  const ownerCandidates = new Map<string, string>();
+  for (const participant of home.participants)
+    ownerCandidates.set(participant.userId, participant.name);
+  if (project?.isDefault)
+    for (const member of memberEntry?.members ?? [])
+      if (member.kind === 'human' && (member.role === 'editor' || member.role === 'owner'))
+        ownerCandidates.set(member.userId, member.name);
+  for (const member of orgOwners) ownerCandidates.set(member.id, member.name);
+  // Keep an already-valid implicit org member visible even when neither explicit list names them.
+  for (const task of home.sessions)
+    if (task.owner) ownerCandidates.set(task.owner.id, task.owner.name);
+  const ownerList = [...ownerCandidates.entries()]
+    .map(([id, name]) => ({ id, name }))
+    .sort((a, b) => a.name.localeCompare(b.name));
   return (
     <div className="page project-page">
       <div className="page-header">
@@ -558,6 +612,13 @@ export function ProjectView() {
                   <span className="project-session-main">
                     <span className="project-session-title">{s.title}</span>
                     {s.detail && <span className="project-session-detail">{s.detail}</span>}
+                    {s.owner && (
+                      <span className="project-session-detail">
+                        {s.taskState === 'draft'
+                          ? t('Suggested owner: {name}', { name: s.owner.name })
+                          : t('Owner: {name}', { name: s.owner.name })}
+                      </span>
+                    )}
                     {follows.length > 0 && (
                       <span className="project-session-detail">
                         {t('Waiting on {tasks}', {
@@ -665,6 +726,7 @@ export function ProjectView() {
           projectId={home.projectId}
           session={editing}
           tasks={home.sessions}
+          ownerCandidates={ownerList}
           onClose={() => setEditing(null)}
         />
       )}

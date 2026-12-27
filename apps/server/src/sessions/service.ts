@@ -242,6 +242,24 @@ export class SessionService {
     return (await this.projectRole(projectId, userId)) !== null;
   }
 
+  /**
+   * Ownership names accountable people, never execution authority: the owner must be a human
+   * who could actually pick up work in this project today. The check is point-in-time; it does
+   * not grant access if the person later loses it.
+   */
+  async requireTaskOwnerEligible(projectId: string, ownerId: string | null): Promise<void> {
+    if (!ownerId) return;
+    const [owner] = await this.db
+      .select({ kind: users.kind })
+      .from(users)
+      .where(eq(users.id, ownerId));
+    const role = owner?.kind === 'human' ? await this.projectRole(projectId, ownerId) : null;
+    if (!role || !can(role, 'session.join'))
+      throw badRequest(
+        'The suggested owner must be a person who can pick up work in this project.',
+      );
+  }
+
   private async projectPrincipal(userId: string) {
     return actingPrincipal(this.db, userId);
   }
@@ -472,6 +490,16 @@ export class SessionService {
     for (const p of people)
       if (p.hostId && !hostNames.has(p.hostId))
         hostNames.set(p.hostId, await this.nameOf(p.hostId));
+    const ownerIds = [...new Set(rows.map((r) => r.ownerId).filter((id) => id !== null))];
+    const owners = new Map(
+      (ownerIds.length
+        ? await this.db
+            .select({ id: users.id, name: users.name, avatarUrl: users.avatarUrl })
+            .from(users)
+            .where(inArray(users.id, ownerIds))
+        : []
+      ).map((owner) => [owner.id, owner]),
+    );
 
     return rows.map((r) => {
       const live = this.lanes.get(r.id);
@@ -512,6 +540,7 @@ export class SessionService {
         title: r.title,
         detail: r.detail,
         dependsOn: dependencies.filter((d) => d.taskId === r.id).map((d) => d.dependsOnTaskId),
+        owner: r.ownerId ? (owners.get(r.ownerId) ?? null) : null,
         branch: r.branch,
         status: r.status,
         taskState: r.taskState,
@@ -1107,6 +1136,7 @@ export class SessionService {
       throw badRequest('A draft cannot list the same dependency twice.');
     if (input.dependsOn.includes(sessionId)) throw badRequest('A draft cannot depend on itself.');
     const projectId = row.projectId;
+    await this.requireTaskOwnerEligible(projectId, input.ownerId);
 
     await this.db.transaction(async (tx) => {
       // Dependency edits in one project serialize together, so two complementary edits cannot
@@ -1149,6 +1179,7 @@ export class SessionService {
         .set({
           title: input.title,
           detail: redactText(input.detail),
+          ownerId: input.ownerId,
           updatedAt: new Date(),
         })
         .where(and(eq(sessions.id, sessionId), eq(sessions.taskState, 'draft')))

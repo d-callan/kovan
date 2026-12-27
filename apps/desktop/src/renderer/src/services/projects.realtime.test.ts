@@ -85,6 +85,7 @@ describe('draft proposal editing', () => {
       title: 'Revised proposal',
       detail: 'Build the small version first.',
       dependsOn: ['00000000-0000-4000-8000-000000000001'],
+      ownerId: null,
     });
 
     expect(invoke).toHaveBeenCalledWith(
@@ -95,6 +96,7 @@ describe('draft proposal editing', () => {
         title: 'Revised proposal',
         detail: 'Build the small version first.',
         dependsOn: ['00000000-0000-4000-8000-000000000001'],
+        ownerId: null,
       },
     );
     expect(invoke).toHaveBeenCalledWith('brain:request', 'GET', '/api/projects/p1/home');

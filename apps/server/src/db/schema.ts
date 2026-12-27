@@ -506,6 +506,8 @@ export const sessions = pgTable(
     title: text('title').notNull(),
     /** The durable brief for the work: scope, acceptance notes and context, before execution starts. */
     detail: text('detail').notNull().default(''),
+    /** The person accountable for the work; in a draft, the suggested owner under review. */
+    ownerId: uuid('owner_id').references(() => users.id, { onDelete: 'set null' }),
     branch: text('branch'),
     status: text('status', { enum: ['active', 'ended'] })
       .notNull()
@@ -554,6 +556,7 @@ export const sessions = pgTable(
   (t) => [
     index('sessions_workspace_status').on(t.workspaceId, t.status, t.updatedAt),
     index('sessions_project_lifecycle').on(t.projectId, t.taskState, t.updatedAt),
+    index('sessions_owner').on(t.ownerId),
   ],
 );
 

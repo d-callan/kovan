@@ -268,6 +268,8 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext): vo
       const access = await ctx.projects.require(id, user.id);
       const graphProblem = taskDraftGraphProblem(body.tasks);
       if (graphProblem) throw badRequest(graphProblem);
+      for (const ownerId of new Set(body.tasks.map((task) => task.ownerId).filter(Boolean)))
+        await ctx.sessions.requireTaskOwnerEligible(id, ownerId);
       // Draft rows and their intra-batch dependency edges commit as one batch. Announcements
       // happen only after the commit, so nobody can observe a batch that later rolls back.
       const rows = await ctx.db.transaction(async (tx) => {
@@ -280,6 +282,7 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext): vo
               projectId: id,
               title: task.title,
               detail: redactText(task.detail),
+              ownerId: task.ownerId,
               branch: null,
               taskState: 'draft',
               createdBy: user.id,

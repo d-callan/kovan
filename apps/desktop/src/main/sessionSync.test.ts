@@ -54,6 +54,7 @@ function session(): Session {
     title: 'Seats',
     detail: '',
     dependsOn: [],
+    owner: null,
     branch: BRANCH,
     status: 'active',
     taskState: 'active',

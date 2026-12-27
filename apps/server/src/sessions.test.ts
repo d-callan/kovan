@@ -490,12 +490,14 @@ describe('sessions', () => {
       title: 'Follower proposal, revised',
       detail: 'Build only after the foundation.\nOPENAI_API_KEY=abcdef123456',
       dependsOn: [foundation.id],
+      ownerId: alice.id,
     });
     expect(edited.status).toBe(200);
     expect(edited.body.session).toMatchObject({
       title: 'Follower proposal, revised',
       dependsOn: [foundation.id],
       taskState: 'draft',
+      owner: { id: alice.id, name: 'alice' },
     });
     expect(edited.body.session.detail).toContain('OPENAI_API_KEY=[redacted]');
     expect(edited.body.session.detail).not.toContain('abcdef123456');
@@ -520,6 +522,7 @@ describe('sessions', () => {
       title: 'Follower proposal, revised',
       detail: 'Build only after the foundation.',
       dependsOn: [],
+      ownerId: alice.id,
     });
     expect(unblocked.status).toBe(200);
     expect(unblocked.body.session.dependsOn).toEqual([]);
@@ -533,14 +536,39 @@ describe('sessions', () => {
       ).status,
     ).toBe(200);
 
-    // Invalid graphs are rejected rather than silently creating impossible ordering.
+    // A viewer or non-person cannot be made accountable for work they cannot pick up.
     const dependent = await makeDraft('Ordering experiment');
+    const invalidOwner = await api(alice, 'PATCH', `/api/sessions/${dependent.id}/task-draft`, {
+      title: 'Ordering experiment',
+      detail: '',
+      dependsOn: [],
+      ownerId: carol.id,
+    });
+    expect(invalidOwner.status).toBe(400);
+    expect(invalidOwner.body.error.message).toContain('can pick up work');
+    const [agentUser] = await h.ctx.db
+      .insert(users)
+      .values({ name: 'ownerbot', kind: 'agent' })
+      .returning({ id: users.id });
+    expect(
+      (
+        await api(alice, 'PATCH', `/api/sessions/${dependent.id}/task-draft`, {
+          title: 'Ordering experiment',
+          detail: '',
+          dependsOn: [],
+          ownerId: agentUser!.id,
+        })
+      ).status,
+    ).toBe(400);
+
+    // Invalid graphs are rejected rather than silently creating impossible ordering.
     expect(
       (
         await api(alice, 'PATCH', `/api/sessions/${dependent.id}/task-draft`, {
           title: 'Ordering experiment',
           detail: '',
           dependsOn: [dependent.id],
+          ownerId: null,
         })
       ).status,
     ).toBe(400);
@@ -550,6 +578,7 @@ describe('sessions', () => {
           title: 'Ordering experiment',
           detail: '',
           dependsOn: [foundation.id, foundation.id],
+          ownerId: null,
         })
       ).status,
     ).toBe(400);
@@ -567,6 +596,7 @@ describe('sessions', () => {
           title: 'Ordering experiment',
           detail: '',
           dependsOn: [foundation.id],
+          ownerId: null,
         })
       ).status,
     ).toBe(200);
@@ -574,6 +604,7 @@ describe('sessions', () => {
       title: 'Foundation proposal',
       detail: '',
       dependsOn: [dependent.id],
+      ownerId: null,
     });
     expect(cycle.status).toBe(400);
     expect(cycle.body.error.message).toContain('must not cycle');
@@ -596,6 +627,7 @@ describe('sessions', () => {
       title: 'Ordering experiment',
       detail: '',
       dependsOn: [outside.id],
+      ownerId: null,
     });
     expect(crossProject.status).toBe(400);
     expect(crossProject.body.error.message).toContain('another task in this project');
@@ -607,6 +639,7 @@ describe('sessions', () => {
           title: 'Viewer rewrite',
           detail: '',
           dependsOn: [],
+          ownerId: null,
         })
       ).status,
     ).toBe(403);
@@ -623,6 +656,7 @@ describe('sessions', () => {
           title: 'Too late',
           detail: '',
           dependsOn: [],
+          ownerId: null,
         })
       ).status,
     ).toBe(409);

@@ -4,13 +4,14 @@ import type {
   Comment,
   Member,
   Memory,
+  OrgRole,
   Outcome,
   PathLock,
   Plan,
   Session,
   Workspace,
 } from '@kovan/shared';
-import { taskDraftGraphProblem } from '@kovan/shared';
+import { isFullOrgRole, taskDraftGraphProblem } from '@kovan/shared';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { SessionLink } from '../shared/agent.js';
@@ -436,11 +437,75 @@ export class TeamTools {
     const raw = Array.isArray(args['tasks']) ? (args['tasks'] as Record<string, unknown>[]) : [];
     if (raw.length === 0) return { text: 'Give at least one task.', isError: true };
     if (raw.length > 20) return { text: 'Propose at most 20 tasks in one batch.', isError: true };
-    const tasks = raw.map((task) => ({
-      title: String(task['title'] ?? '').trim(),
-      detail: typeof task['detail'] === 'string' ? task['detail'].trim() : '',
-      after: Array.isArray(task['after']) ? task['after'].map((index) => Number(index)) : [],
-    }));
+    const { project } = await this.brain.request<{
+      project: { orgId: string; isDefault: boolean };
+    }>('GET', `/api/projects/${session.projectId}`);
+    const [members, participants, orgMembers] = await Promise.all([
+      project.isDefault
+        ? this.membersOf(session.workspaceId).catch(() => [] as Member[])
+        : Promise.resolve([] as Member[]),
+      this.brain
+        .request<{
+          participants: { userId: string; name: string; githubLogin: string | null }[];
+        }>('GET', `/api/projects/${session.projectId}/participants`)
+        .then((r) => r.participants)
+        .catch(() => []),
+      // The organization directory is visible to full members; collaborators keep their
+      // project participant list instead. Both are valid places from which to choose owners.
+      this.brain
+        .request<{
+          members: {
+            userId: string;
+            name: string;
+            githubLogin: string | null;
+            role: OrgRole;
+          }[];
+        }>('GET', `/api/orgs/${project.orgId}/members`)
+        .then((r) => r.members)
+        .catch(() => []),
+    ]);
+    const people = new Map<string, { userId: string; name: string; githubLogin: string | null }>();
+    if (project.isDefault)
+      for (const member of members)
+        if (member.kind === 'human')
+          people.set(member.userId, {
+            userId: member.userId,
+            name: member.name,
+            githubLogin: member.githubLogin,
+          });
+    for (const participant of participants) people.set(participant.userId, participant);
+    for (const member of orgMembers)
+      if (isFullOrgRole(member.role)) people.set(member.userId, member);
+    const tasks = [] as {
+      title: string;
+      detail: string;
+      after: number[];
+      ownerId: string | null;
+    }[];
+    for (const task of raw) {
+      const ownerName = typeof task['owner'] === 'string' ? task['owner'].trim() : '';
+      let ownerId: string | null = null;
+      if (ownerName) {
+        const wanted = ownerName.replace(/^@/, '').toLowerCase();
+        const person = [...people.values()].find(
+          (candidate) =>
+            candidate.name.toLowerCase() === wanted ||
+            candidate.githubLogin?.toLowerCase() === wanted,
+        );
+        if (!person)
+          return {
+            text: `No one called "${ownerName}" is a visible project participant, organization member, or eligible workspace member. Leave owner out, or use one of those people's exact names.`,
+            isError: true,
+          };
+        ownerId = person.userId;
+      }
+      tasks.push({
+        title: String(task['title'] ?? '').trim(),
+        detail: typeof task['detail'] === 'string' ? task['detail'].trim() : '',
+        after: Array.isArray(task['after']) ? task['after'].map((index) => Number(index)) : [],
+        ownerId,
+      });
+    }
     if (tasks.some((task) => !task.title))
       return { text: 'Every task needs a non-empty title.', isError: true };
     if (
@@ -724,7 +789,7 @@ export class TeamTools {
       ),
       tool(
         'propose_task_breakdown',
-        "Propose breaking this task's project into implementation tasks, with a detailed brief and ordering for each. Drafts are created for people to review and never execute by themselves. Use when the person asks for project work decomposition. Don't use it for steps inside this execution task; use propose_split for those.",
+        "Propose breaking this task's project into implementation tasks, with a detailed brief, ordering and suggested owner for each. Drafts are created for people to review and never execute by themselves. Use when the person asks for project work decomposition. Don't use it for steps inside this execution task; use propose_split for those.",
         obj(
           {
             tasks: {
@@ -741,6 +806,11 @@ export class TeamTools {
                     items: { type: 'number' },
                     description:
                       'Zero-based positions of tasks in this batch that must finish or be archived before it starts',
+                  },
+                  owner: {
+                    type: 'string',
+                    description:
+                      'Optional exact name or GitHub username of the project participant, organization member, or eligible workspace member suggested as accountable owner',
                   },
                 },
                 ['title'],

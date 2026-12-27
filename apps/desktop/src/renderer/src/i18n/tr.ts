@@ -1431,8 +1431,8 @@ export const TR: Readonly<Record<string, string>> = {
   'No tasks in this project yet. Create one when the work is clear enough to pick up.':
     'Bu projede henüz görev yok. İş üstlenilecek kadar netleşince bir tane oluşturun.',
   'Edit draft task': 'Taslak görevi düzenle',
-  'Change the proposal before accepting it. Dependencies say what must finish first.':
-    'Öneriyi kabul etmeden önce değiştirin. Bağımlılıklar önce neyin bitmesi gerektiğini söyler.',
+  'Change the proposal before accepting it. Dependencies say what must finish first; the owner is only a suggestion.':
+    'Öneriyi kabul etmeden önce değiştirin. Bağımlılıklar önce neyin bitmesi gerektiğini söyler; sorumlu yalnızca bir öneridir.',
   'Task title': 'Görev başlığı',
   Details: 'Ayrıntılar',
   'Scope, acceptance notes and context': 'Kapsam, kabul notları ve bağlam',
@@ -1442,4 +1442,8 @@ export const TR: Readonly<Record<string, string>> = {
     'Bağımlılıklar sıralama kısıtlarıdır; otomatik yürütme değildir.',
   'Saving…': 'Kaydediliyor…',
   'Save proposal': 'Öneriyi kaydet',
+  'Suggested owner': 'Önerilen sorumlu',
+  'No suggested owner': 'Önerilen sorumlu yok',
+  'Suggested owner: {name}': 'Önerilen sorumlu: {name}',
+  'Owner: {name}': 'Sorumlu: {name}',
 };

@@ -43,10 +43,21 @@ function fakeBrain() {
         return { memory: m };
       }
       if (path.endsWith('/comments')) return { comments: [] };
-      if (path.endsWith('/members'))
-        return { members: [{ userId: 'u1', name: 'alice', role: 'owner' }] };
+      if (path === `/api/workspaces/${WS}/members`)
+        return {
+          members: [
+            { userId: 'u1', name: 'alice', githubLogin: 'alice', kind: 'human', role: 'owner' },
+          ],
+        };
+      if (path === '/api/projects/p1/participants' && method === 'GET') return { participants: [] };
       if (path === '/api/sessions/s1' && method === 'GET')
-        return { session: { id: 's1', projectId: 'p1' } };
+        return { session: { id: 's1', projectId: 'p1', workspaceId: WS } };
+      if (path === '/api/projects/p1' && method === 'GET')
+        return { project: { id: 'p1', orgId: 'o1', isDefault: false } };
+      if (path === '/api/orgs/o1/members' && method === 'GET')
+        return {
+          members: [{ userId: 'u2', name: 'orgmate', githubLogin: 'orgmate', role: 'member' }],
+        };
       if (path === '/api/projects/p1/task-drafts' && method === 'POST') {
         const tasks = (body?.['tasks'] as { title: string }[] | undefined) ?? [];
         return {
@@ -189,7 +200,11 @@ describe('TeamTools', () => {
       'propose_task_breakdown',
       {
         tasks: [
-          { title: 'Map the data model', detail: 'Name the tables and ownership.' },
+          {
+            title: 'Map the data model',
+            detail: 'Name the tables and ownership.',
+            owner: 'orgmate',
+          },
           {
             title: 'Sketch the import path',
             detail: 'Use the mapped model.',
@@ -204,8 +219,18 @@ describe('TeamTools', () => {
     const posted = calls.find((c) => c.method === 'POST' && c.path.endsWith('/task-drafts'));
     expect(posted?.body).toEqual({
       tasks: [
-        { title: 'Map the data model', detail: 'Name the tables and ownership.', after: [] },
-        { title: 'Sketch the import path', detail: 'Use the mapped model.', after: [0] },
+        {
+          title: 'Map the data model',
+          detail: 'Name the tables and ownership.',
+          after: [],
+          ownerId: 'u2',
+        },
+        {
+          title: 'Sketch the import path',
+          detail: 'Use the mapped model.',
+          after: [0],
+          ownerId: null,
+        },
       ],
     });
 
@@ -221,6 +246,22 @@ describe('TeamTools', () => {
     );
     expect(cyclic.isError).toBe(true);
     expect(cyclic.text).toContain('must not cycle');
+    // Legacy workspace membership does not make someone ownable in a non-default project.
+    const legacyOnly = await team.call(
+      'propose_task_breakdown',
+      { tasks: [{ title: 'Owned by legacy member', owner: 'alice' }] },
+      caller,
+    );
+    expect(legacyOnly.isError).toBe(true);
+    expect(legacyOnly.text).toContain('No one called "alice"');
+
+    const unknownOwner = await team.call(
+      'propose_task_breakdown',
+      { tasks: [{ title: 'Owned incorrectly', owner: 'nobody' }] },
+      caller,
+    );
+    expect(unknownOwner.isError).toBe(true);
+    expect(unknownOwner.text).toContain('No one called "nobody"');
     expect(
       calls.filter((c) => c.method === 'POST' && c.path.endsWith('/task-drafts')),
     ).toHaveLength(1);

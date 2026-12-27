@@ -116,6 +116,11 @@ export const SessionSchema = z.object({
   detail: z.string().default(''),
   /** Other tasks in its project that must finish or be archived before this one starts. */
   dependsOn: z.array(z.string()).default([]),
+  /** The person accountable for the work; in a draft, the proposed owner under review. */
+  owner: z
+    .object({ id: z.string(), name: z.string(), avatarUrl: z.string().nullable() })
+    .nullable()
+    .default(null),
   branch: z.string().nullable(),
   status: SessionStatusSchema,
   /** The durable task lifecycle; `status` remains only the execution room's open/ended state. */
@@ -241,6 +246,8 @@ export const UpdateTaskDraftSchema = z
     title: z.string().trim().min(1).max(120),
     detail: z.string().trim().max(8000),
     dependsOn: z.array(z.string().uuid()).max(20),
+    /** The proposed accountable person; null means the proposal leaves ownership open. */
+    ownerId: z.string().uuid().nullable(),
   })
   .check((ctx) => {
     const dependsOn = ctx.value.dependsOn;

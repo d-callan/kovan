@@ -174,6 +174,7 @@ describe('workspace API keys', () => {
           title: 'Read-only rewrite',
           detail: '',
           dependsOn: [],
+          ownerId: null,
         })
       ).status,
     ).toBe(403);
@@ -183,6 +184,7 @@ describe('workspace API keys', () => {
           title: 'Controlled draft, revised',
           detail: '',
           dependsOn: [],
+          ownerId: null,
         })
       ).status,
     ).toBe(200);

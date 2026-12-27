@@ -1,3 +1,4 @@
+import { isFullOrgRole } from '@kovan/shared';
 import type {
   Activity,
   Project,
@@ -6,6 +7,7 @@ import type {
   ProjectPlan,
   ProjectGraduation,
   ProjectAgentRequest,
+  OrgRole,
   ServerMessage,
   Session,
   TaskLifecycleState,
@@ -51,6 +53,24 @@ export async function loadProjects(): Promise<void> {
     }),
   );
   setState({ orgProjects: found.flat() });
+}
+
+/** Full organization members visible to this caller, for owner choice; collaborators get none. */
+export async function orgMemberCandidates(orgId: string): Promise<{ id: string; name: string }[]> {
+  try {
+    const { members } = await request<{
+      members: {
+        userId: string;
+        name: string;
+        role: OrgRole;
+      }[];
+    }>('GET', `/api/orgs/${orgId}/members`);
+    return members
+      .filter((member) => isFullOrgRole(member.role))
+      .map((member) => ({ id: member.userId, name: member.name }));
+  } catch {
+    return [];
+  }
 }
 
 /** Opens a project's home page, loading what the server aggregates for it. */
