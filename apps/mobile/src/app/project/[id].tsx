@@ -1,4 +1,4 @@
-import type { Project, ProjectMessage } from '@kovan/shared';
+import type { Project, ProjectMessage, ProjectPlan } from '@kovan/shared';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -19,6 +19,7 @@ import { colors } from '../../lib/theme';
 interface HomeResponse {
   project: Project;
   messages: ProjectMessage[];
+  plan: ProjectPlan;
 }
 
 /** A project's home on the phone: what it is and its durable conversation, read and posted live. */
@@ -28,6 +29,11 @@ export default function ProjectScreen() {
   const { api, user } = useSession();
   const { connection, listen } = useLive();
   const [project, setProject] = useState<Project | null>(null);
+  const [plan, setPlan] = useState<ProjectPlan | null>(null);
+  const [planOpen, setPlanOpen] = useState(false);
+  const [planDraft, setPlanDraft] = useState<string | null>(null);
+  const [planError, setPlanError] = useState<string | null>(null);
+  const [planBusy, setPlanBusy] = useState(false);
   const [messages, setMessages] = useState<ProjectMessage[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -38,6 +44,7 @@ export default function ProjectScreen() {
     try {
       const home = await api<HomeResponse>('GET', `/api/projects/${id}/home`);
       setProject(home.project);
+      setPlan(home.plan);
       setMessages(home.messages);
       setError(null);
     } catch (e) {
@@ -53,6 +60,10 @@ export default function ProjectScreen() {
   useEffect(
     () =>
       listen((message) => {
+        if (message.type === 'project.plan' && message.projectId === id) {
+          void load();
+          return;
+        }
         if (message.type !== 'project.message' || message.message.projectId !== id) return;
         setMessages((current) =>
           current.some((m) => m.id === message.message.id)
@@ -60,8 +71,26 @@ export default function ProjectScreen() {
             : [...current, message.message],
         );
       }),
-    [listen, id],
+    [listen, id, load],
   );
+
+  const savePlan = async () => {
+    if (!plan || planDraft === null || planBusy) return;
+    setPlanBusy(true);
+    setPlanError(null);
+    try {
+      const res = await api<{ plan: ProjectPlan }>('PUT', `/api/projects/${id}/plan`, {
+        baseRevision: plan.revision,
+        body: planDraft,
+      });
+      setPlan(res.plan);
+      setPlanDraft(null);
+    } catch (e) {
+      setPlanError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPlanBusy(false);
+    }
+  };
 
   const post = async () => {
     const body = draft.trim();
@@ -105,6 +134,70 @@ export default function ProjectScreen() {
                   {project.summary}
                 </T>
               ) : null}
+              {plan && (
+                <View style={styles.planCard}>
+                  <View style={styles.planHead}>
+                    <T style={styles.planTitle}>
+                      {t('Plan')}
+                      {plan.revision > 0 ? ` · ${t('Revision {n}', { n: plan.revision })}` : ''}
+                    </T>
+                    <Button
+                      small
+                      kind="secondary"
+                      title={
+                        planDraft !== null
+                          ? t('Cancel')
+                          : planOpen
+                            ? t('Hide')
+                            : plan.body
+                              ? t('Read')
+                              : t('Write the plan')
+                      }
+                      onPress={() => {
+                        if (planDraft !== null) setPlanDraft(null);
+                        else if (plan.body) setPlanOpen(!planOpen);
+                        else setPlanDraft(plan.body);
+                      }}
+                    />
+                  </View>
+                  {planDraft !== null ? (
+                    <View>
+                      <TextInput
+                        style={styles.planInput}
+                        value={planDraft}
+                        onChangeText={setPlanDraft}
+                        multiline
+                        maxLength={200000}
+                        autoFocus
+                      />
+                      {planError ? <T style={styles.error}>{planError}</T> : null}
+                      <View style={styles.planActions}>
+                        <Button
+                          small
+                          title={planBusy ? t('Saving…') : t('Save revision')}
+                          onPress={() => void savePlan()}
+                          disabled={planBusy}
+                        />
+                        <T muted style={styles.planBase}>
+                          {t('Based on revision {n}', { n: plan.revision })}
+                        </T>
+                      </View>
+                    </View>
+                  ) : planOpen && plan.body ? (
+                    <View>
+                      <T selectable style={styles.planBody}>
+                        {plan.body}
+                      </T>
+                      <Button
+                        small
+                        kind="secondary"
+                        title={t('Edit plan')}
+                        onPress={() => setPlanDraft(plan.body)}
+                      />
+                    </View>
+                  ) : null}
+                </View>
+              )}
               {error ? <T style={styles.error}>{error}</T> : null}
               {messages.length === 0 && !error ? (
                 <T muted style={styles.empty}>
@@ -159,6 +252,25 @@ const styles = StyleSheet.create({
   own: {},
   meta: { fontSize: 12, marginBottom: 3 },
   body: { fontSize: 15 },
+  planCard: {
+    backgroundColor: colors.bg3,
+    borderRadius: 10,
+    padding: 12,
+    gap: 8,
+    marginBottom: 10,
+  },
+  planHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  planTitle: { fontSize: 14, fontWeight: '600' },
+  planBody: { fontSize: 14, lineHeight: 20, marginBottom: 8 },
+  planInput: {
+    color: colors.fg,
+    minHeight: 160,
+    maxHeight: 320,
+    textAlignVertical: 'top',
+    fontSize: 13,
+  },
+  planActions: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 },
+  planBase: { fontSize: 12 },
   composer: {
     flexDirection: 'row',
     alignItems: 'flex-end',

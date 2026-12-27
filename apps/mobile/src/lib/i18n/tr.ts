@@ -622,4 +622,13 @@ export const tr: Readonly<Record<string, string>> = {
     'Henüz bir şey yazılmadı. Bu proje neyi öğrenmeye çalışıyor?',
   'Discuss the idea, the plan, what to build first…':
     'Fikri, planı, önce neyin inşa edileceğini tartışın…',
+  Plan: 'Plan',
+  'Revision {n}': 'Revizyon {n}',
+  Read: 'Oku',
+  Hide: 'Gizle',
+  'Write the plan': 'Planı yaz',
+  'Edit plan': 'Planı düzenle',
+  'Saving…': 'Kaydediliyor…',
+  'Save revision': 'Revizyonu kaydet',
+  'Based on revision {n}': '{n}. revizyon üzerine',
 };
