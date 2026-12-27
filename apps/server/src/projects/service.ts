@@ -10,12 +10,15 @@ import {
   type ProjectPlan,
   type ProjectParticipant,
   type UpdateProjectSchema,
+  type ProjectAgentRequest,
 } from '@kovan/shared';
-import { and, desc, eq, isNull, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, ne, or, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import type { z } from 'zod';
 import { randomToken, sha256 } from '../crypto.js';
 import type { Db } from '../db/client.js';
 import {
+  projectAgentRequests,
   orgMembers,
   orgs,
   aiAgents,
@@ -288,6 +291,131 @@ export class Projects {
         and(eq(aiAgents.workspaceId, access.project.workspaceId), eq(aiAgents.createdBy, userId)),
       );
     return rows;
+  }
+
+  /** Every AI teammate in the project's workspace, with ownership, for mention matching. */
+  async workspaceAgents(
+    projectId: string,
+    userId: string,
+  ): Promise<{ id: string; name: string; instructions: string; ownerId: string }[]> {
+    const access = await this.require(projectId, userId);
+    const rows = await this.db
+      .select({
+        id: aiAgents.userId,
+        name: users.name,
+        instructions: aiAgents.instructions,
+        ownerId: aiAgents.createdBy,
+      })
+      .from(aiAgents)
+      .innerJoin(users, eq(users.id, aiAgents.userId))
+      .where(eq(aiAgents.workspaceId, access.project.workspaceId));
+    return rows.flatMap((r) => (r.ownerId ? [{ ...r, ownerId: r.ownerId }] : []));
+  }
+
+  /** An approval request per mentioned teammate the author does not own; deduped while pending. */
+  async requestAgents(
+    projectId: string,
+    messageId: string,
+    requesterId: string,
+    agents: { id: string; ownerId: string }[],
+  ): Promise<void> {
+    for (const agent of agents) {
+      const [existing] = await this.db
+        .select({ id: projectAgentRequests.id })
+        .from(projectAgentRequests)
+        .where(
+          and(
+            eq(projectAgentRequests.messageId, messageId),
+            eq(projectAgentRequests.agentUserId, agent.id),
+            eq(projectAgentRequests.status, 'pending'),
+          ),
+        )
+        .limit(1);
+      if (existing) continue;
+      await this.db.insert(projectAgentRequests).values({
+        projectId,
+        messageId,
+        requesterId,
+        agentUserId: agent.id,
+        ownerId: agent.ownerId,
+      });
+    }
+  }
+
+  /** Requests the caller must answer (owns the teammate) or is waiting on (asked). */
+  async agentRequests(projectId: string, userId: string): Promise<ProjectAgentRequest[]> {
+    await this.require(projectId, userId);
+    const owners = alias(users, 'owners');
+    const rows = await this.db
+      .select({
+        id: projectAgentRequests.id,
+        projectId: projectAgentRequests.projectId,
+        status: projectAgentRequests.status,
+        ownerId: projectAgentRequests.ownerId,
+        createdAt: projectAgentRequests.createdAt,
+        agentName: users.name,
+        requesterName: owners.name,
+      })
+      .from(projectAgentRequests)
+      .innerJoin(users, eq(users.id, projectAgentRequests.agentUserId))
+      .innerJoin(owners, eq(owners.id, projectAgentRequests.requesterId))
+      .where(
+        and(
+          eq(projectAgentRequests.projectId, projectId),
+          or(
+            eq(projectAgentRequests.ownerId, userId),
+            eq(projectAgentRequests.requesterId, userId),
+          ),
+        ),
+      )
+      .orderBy(desc(projectAgentRequests.createdAt));
+    return rows.map((r) => ({
+      id: r.id,
+      projectId: r.projectId,
+      status: r.status as ProjectAgentRequest['status'],
+      agentName: r.agentName,
+      requesterName: r.requesterName,
+      mine: r.ownerId === userId,
+      createdAt: r.createdAt!.toISOString(),
+    }));
+  }
+
+  /** The owner answers: approval returns what the dispatch needs; decline just closes. */
+  async answerAgentRequest(
+    requestId: string,
+    ownerId: string,
+    approve: boolean,
+  ): Promise<{
+    projectId: string;
+    agentUserId: string;
+    requesterName: string;
+    mentionText: string;
+  } | null> {
+    const [row] = await this.db
+      .select()
+      .from(projectAgentRequests)
+      .where(eq(projectAgentRequests.id, requestId));
+    if (!row || row.ownerId !== ownerId) throw notFound('Request not found');
+    if (row.status !== 'pending') throw conflict('This request was already answered.');
+    await this.db
+      .update(projectAgentRequests)
+      .set({ status: approve ? 'approved' : 'declined', answeredAt: new Date() })
+      .where(eq(projectAgentRequests.id, row.id));
+    if (!approve) return null;
+    const [message] = await this.db
+      .select({ body: projectMessages.body })
+      .from(projectMessages)
+      .where(eq(projectMessages.id, row.messageId));
+    const [requesterUser] = await this.db
+      .select({ name: users.name })
+      .from(users)
+      .where(eq(users.id, row.requesterId));
+    return {
+      projectId: row.projectId,
+      agentUserId: row.agentUserId,
+      requesterName: requesterUser?.name ?? 'A teammate',
+      mentionText: message?.body ?? '',
+    };
   }
 
   /** The project's living plan document: its current revision, or revision 0 when never written. */

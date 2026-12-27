@@ -400,6 +400,13 @@
       "when": 1760000056000,
       "tag": "0056_machine_run_agents",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1760000058000,
+      "tag": "0057_project_agent_requests",
+      "breakpoints": true
     }
   ]
 }

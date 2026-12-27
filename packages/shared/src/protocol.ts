@@ -520,6 +520,7 @@ export type ServerMessage =
   | { type: 'comment'; comment: Comment }
   /** A message in a project's durable conversation. */
   | { type: 'project.message'; message: ProjectMessage }
+  | { type: 'project.agent-request'; projectId: string }
   /** The project's plan document gained a revision. */
   | { type: 'project.plan'; projectId: string; revision: number }
   /** The project's graduation state or mode changed. */

@@ -14,52 +14,109 @@ import { requireUser } from '../auth/guard.js';
 import type { AppContext } from '../context.js';
 import { t } from '../i18n/index.js';
 import { actionMail } from '../mail.js';
-import { machineRuns, sessions as sessionRows } from '../db/schema.js';
+import { aiAgents, machineRuns, sessions as sessionRows, users } from '../db/schema.js';
 
 const ProjectParams = z.object({ id: z.string().uuid() });
 const WorkspaceParams = z.object({ id: z.string().uuid() });
 
 /**
- * A mention of one's own AI teammate in the project conversation dispatches planning work:
- * the project's continuous planning session gets a machine run whose instructions carry the
- * agent's persona, the plan document, the recent conversation window, and the mention itself.
- * The connector's ordinary machinery executes it — the lane's harness session persists across
- * mentions exactly as it persists across turns. Runs on the mentioner's own machines only:
- * mentioning someone else's agent is the approval-request flow, which is not implemented yet.
+ * Mention dispatch. Teammates the author owns execute immediately; mentioning someone else's
+ * teammate creates an approval request for its owner instead — execution is the owner
+ * vouching their machine and their persona into the project, never silent.
  */
 async function dispatchMentionedAgents(
   ctx: AppContext,
   projectId: string,
   author: { id: string; name: string },
   text: string,
+  messageId: string,
 ): Promise<void> {
-  const own = await ctx.projects.ownAgents(projectId, author.id);
-  const mentioned = mentionedPeople(text, own);
-  for (const agent of mentioned) {
-    try {
-      const sessionId = await ctx.projects.planningSession(projectId, author.id);
+  try {
+    const all = await ctx.projects.workspaceAgents(projectId, author.id);
+    const mentioned = mentionedPeople(text, all);
+    const own = mentioned.filter((a) => a.ownerId === author.id);
+    const foreign = mentioned.filter((a) => a.ownerId !== author.id);
+    for (const agent of own) await dispatchOne(ctx, projectId, author, agent, text);
+    if (foreign.length > 0) {
+      await ctx.projects.requestAgents(projectId, messageId, author.id, foreign);
       const access = await ctx.projects.require(projectId, author.id);
-      const machineId = await ctx.machines.choose(access.project.workspaceId, author.id, 'auto');
-      const context = await ctx.projects.planningContext(projectId);
-      const persona = agent.instructions ? `\n\n## Your role\n\n${agent.instructions}` : '';
-      const instructions = [
-        `You are ${agent.name}, an AI teammate in the project "${access.project.name}", planning — not implementing. ${author.name} called you into the project conversation.${persona}`,
-        context,
-        `## What ${author.name} said to you\n\n${text}`,
-        'Respond with your analysis, critique, or proposal as your working output. Be concrete: refer to the plan and the conversation. Do not write code or change files — this is planning work; the repository is context, not a work target.',
-      ]
-        .filter(Boolean)
-        .join('\n\n---\n\n');
+      ctx.hub.sendProject(access.project.workspaceId, projectId, {
+        type: 'project.agent-request',
+        projectId,
+      });
+    }
+  } catch (error) {
+    console.error(`mention dispatch: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+/** One teammate planning execution: the continuous session plus a machine run with context. */
+async function dispatchOne(
+  ctx: AppContext,
+  projectId: string,
+  sponsor: { id: string; name: string },
+  agent: { id: string; name: string; instructions: string },
+  text: string,
+): Promise<void> {
+  try {
+    const sessionId = await ctx.projects.planningSession(projectId, sponsor.id);
+    const access = await ctx.projects.require(projectId, sponsor.id);
+    const machineId = await ctx.machines.choose(access.project.workspaceId, sponsor.id, 'auto');
+    const context = await ctx.projects.planningContext(projectId);
+    const persona = agent.instructions ? `\n\n## Your role\n\n${agent.instructions}` : '';
+    const instructions = [
+      `You are ${agent.name}, an AI teammate in the project "${access.project.name}", planning — not implementing. ${sponsor.name} called you into the project conversation.${persona}`,
+      context,
+      `## What ${sponsor.name} said to you\n\n${text}`,
+      'Respond with your analysis, critique, or proposal as your working output. Be concrete: refer to the plan and the conversation. Do not write code or change files — this is planning work; the repository is context, not a work target.',
+    ]
+      .filter(Boolean)
+      .join('\n\n---\n\n');
+    // One run row per session (the lease model's unique constraint): the continuous
+    // planning session's row is reused across mentions — open rows get their instructions
+    // refreshed (the connector steers or reprompts), closed ones reset to queued.
+    const [existing] = await ctx.db
+      .select()
+      .from(machineRuns)
+      .where(eq(machineRuns.sessionId, sessionId))
+      .limit(1);
+    if (!existing) {
       await ctx.db
         .insert(machineRuns)
         .values({ sessionId, machineId, instructions, agentUserId: agent.id });
-    } catch (error) {
-      // A missing/busy machine or any dispatch failure must not eat the conversation message
-      // itself; the mention simply doesn't execute this time.
-      console.error(
-        `planning mention dispatch for ${agent.name}: ${error instanceof Error ? error.message : String(error)}`,
-      );
+    } else if (['queued', 'claimed', 'running'].includes(existing.status)) {
+      await ctx.db
+        .update(machineRuns)
+        .set({ instructions, agentUserId: agent.id, updatedAt: new Date() })
+        .where(eq(machineRuns.id, existing.id));
+    } else {
+      await ctx.db
+        .update(machineRuns)
+        .set({
+          machineId,
+          instructions,
+          agentUserId: agent.id,
+          status: 'queued',
+          error: null,
+          endReason: null,
+          processId: null,
+          endedAt: null,
+          claimedBy: null,
+          claimedAt: null,
+          startedAt: null,
+          runHeartbeatAt: null,
+          cancellationRequestedAt: null,
+          attempt: existing.attempt + 1,
+          updatedAt: new Date(),
+        })
+        .where(eq(machineRuns.id, existing.id));
     }
+  } catch (error) {
+    // A missing/busy machine or any dispatch failure must not eat the conversation message
+    // itself; the mention simply doesn't execute this time.
+    console.error(
+      `planning mention dispatch for ${agent.name}: ${error instanceof Error ? error.message : String(error)}`,
+    );
   }
 }
 
@@ -206,8 +263,45 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext): vo
     const access = await ctx.projects.require(id, user.id);
     // Project-filtered workspace fanout: exactly the people who may see this project.
     ctx.hub.sendProject(access.project.workspaceId, id, { type: 'project.message', message });
-    void dispatchMentionedAgents(ctx, id, { id: user.id, name: user.name }, body.body);
+    void dispatchMentionedAgents(ctx, id, { id: user.id, name: user.name }, body.body, message.id);
     return reply.code(201).send({ message });
+  });
+
+  app.get('/api/projects/:id/agent-requests', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = ProjectParams.parse(req.params);
+    return { requests: await ctx.projects.agentRequests(id, user.id) };
+  });
+
+  // The owner answers. Approval dispatches exactly as if they had mentioned their own
+  // teammate: their machines, their persona, the original mention as the call.
+  app.post('/api/agent-requests/:id/answer', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const { approve } = z.object({ approve: z.boolean() }).parse(req.body);
+    const approved = await ctx.projects.answerAgentRequest(id, user.id, approve);
+    if (approved) {
+      const [agentRow] = await ctx.db
+        .select({ name: users.name, instructions: aiAgents.instructions })
+        .from(aiAgents)
+        .innerJoin(users, eq(users.id, aiAgents.userId))
+        .where(eq(aiAgents.userId, approved.agentUserId));
+      if (agentRow)
+        await dispatchOne(
+          ctx,
+          approved.projectId,
+          { id: user.id, name: approved.requesterName },
+          { id: approved.agentUserId, name: agentRow.name, instructions: agentRow.instructions },
+          approved.mentionText,
+        );
+      const access = await ctx.projects.require(approved.projectId, user.id).catch(() => null);
+      if (access)
+        ctx.hub.sendProject(access.project.workspaceId, approved.projectId, {
+          type: 'project.agent-request',
+          projectId: approved.projectId,
+        });
+    }
+    return { ok: true };
   });
 
   app.patch('/api/projects/:id', async (req) => {

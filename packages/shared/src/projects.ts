@@ -135,3 +135,15 @@ export const CreateProjectInviteSchema = z
     expiresInDays: z.number().int().min(1).max(90).default(14),
   })
   .refine((v) => v.githubLogin || v.email, 'Give a GitHub username or an email');
+
+/** Asking someone's AI teammate into the project conversation, pending their approval. */
+export interface ProjectAgentRequest {
+  id: string;
+  projectId: string;
+  status: 'pending' | 'approved' | 'declined';
+  agentName: string;
+  requesterName: string;
+  /** The caller owns the teammate and must answer this one. */
+  mine: boolean;
+  createdAt: string;
+}

@@ -354,6 +354,38 @@ export const projectGraduationApprovals = pgTable(
   (t) => [primaryKey({ columns: [t.projectId, t.userId] })],
 );
 
+/** Asking someone's AI teammate into the project conversation: the owner approves first. */
+export const projectAgentRequests = pgTable(
+  'project_agent_requests',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    messageId: uuid('message_id')
+      .notNull()
+      .references(() => projectMessages.id, { onDelete: 'cascade' }),
+    requesterId: uuid('requester_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    agentUserId: uuid('agent_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    ownerId: uuid('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    status: text('status', { enum: ['pending', 'approved', 'declined'] })
+      .notNull()
+      .default('pending'),
+    createdAt: createdAt(),
+    answeredAt: timestamp('answered_at', { withTimezone: true }),
+  },
+  (t) => [
+    index('project_agent_requests_owner').on(t.ownerId, t.status),
+    index('project_agent_requests_project').on(t.projectId, t.createdAt),
+  ],
+);
+
 /**
  * The project's living plan/spec document, as append-only revisions. The current plan is the
  * highest revision; saving requires the base revision so concurrent edits conflict honestly

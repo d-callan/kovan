@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { orgMembers, projectInvites } from './db/schema.js';
+import { machineRuns, orgMembers, projectInvites } from './db/schema.js';
 import { auth, connect, oauthLogin, startHarness, type Harness } from './test/harness.js';
 
 let h: Harness;
@@ -657,6 +657,102 @@ describe('project collaborator invitations', () => {
       })
     ).body.runs as { id: string; status: string }[];
     expect(final.filter((r) => r.status === 'queued')).toHaveLength(0);
+  });
+
+  it('mentioning someone elses teammate creates a request the owner approves to dispatch', async () => {
+    // Alice owns Skeptic and her machine from the dispatch test's arrangement.
+    const agent = await api(alice.token, 'POST', `/api/workspaces/${workspaceId}/agents`, {
+      name: 'Oracle',
+      model: 'default',
+      instructions: 'You answer with care for second-order effects.',
+    });
+    expect(agent.status).toBeLessThan(300);
+    const machineKey = (
+      await api(alice.token, 'POST', `/api/workspaces/${workspaceId}/api-keys`, {
+        name: 'alice-req-laptop',
+        scopes: ['machine'],
+      })
+    ).body.token as string;
+    const machine = await api(machineKey, 'POST', `/api/workspaces/${workspaceId}/machines`, {
+      name: 'alice-req-laptop',
+      platform: 'linux-x64',
+      slots: 2,
+      agents: [{ name: 'antigravity', version: '1.0.0', ready: true }],
+      repos: [{ remote: 'github.com/acme/lab', path: '/home/alice/lab' }],
+    });
+    expect(machine.status).toBe(200);
+
+    // A full member mentions alice's teammate: nothing executes, a request appears instead.
+    await api(fullMember.token, 'POST', `/api/projects/${projectId}/messages`, {
+      body: '@Oracle what do you make of the rollout order?',
+    });
+    await new Promise((r) => setTimeout(r, 400));
+    expect(
+      (
+        (
+          await api(machineKey, 'POST', `/api/machines/${machine.body.machine.id}/heartbeat`, {
+            slots: 2,
+          })
+        ).body.runs as unknown[]
+      ).filter((r) => (r as { status: string }).status === 'queued'),
+    ).toHaveLength(0);
+
+    const forOwner = await api(alice.token, 'GET', `/api/projects/${projectId}/agent-requests`);
+    const pending = (
+      forOwner.body.requests as {
+        id: string;
+        mine: boolean;
+        agentName: string;
+        requesterName: string;
+        status: string;
+      }[]
+    ).find((r) => r.agentName === 'Oracle' && r.status === 'pending');
+    expect(pending).toBeTruthy();
+    expect(pending!.mine).toBe(true);
+    const forAsker = await api(
+      fullMember.token,
+      'GET',
+      `/api/projects/${projectId}/agent-requests`,
+    );
+    const theirs = (forAsker.body.requests as { id: string; mine: boolean }[]).find(
+      (r) => r.id === pending!.id,
+    );
+    expect(theirs).toBeTruthy();
+    expect(theirs!.mine).toBe(false);
+
+    // The requester cannot answer it (404 — not theirs); the owner can. Approval dispatches on the owner's machine.
+    expect(
+      (
+        await api(fullMember.token, 'POST', `/api/agent-requests/${pending!.id}/answer`, {
+          approve: true,
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await api(alice.token, 'POST', `/api/agent-requests/${pending!.id}/answer`, {
+          approve: true,
+        })
+      ).status,
+    ).toBeLessThan(300);
+    // Verify through the database: machine-key heartbeat semantics are per-machine, and
+    // 'auto' may pick either of alice's machines — what matters is that the run exists.
+    const dbRuns = await h.ctx.db
+      .select({ instructions: machineRuns.instructions })
+      .from(machineRuns);
+    expect(
+      dbRuns.some((r) => r.instructions?.includes('what do you make of the rollout order?')),
+    ).toBe(true);
+    expect(dbRuns.some((r) => r.instructions?.includes('second-order effects'))).toBe(true);
+
+    // Answered once: a second answer conflicts honestly.
+    expect(
+      (
+        await api(alice.token, 'POST', `/api/agent-requests/${pending!.id}/answer`, {
+          approve: true,
+        })
+      ).status,
+    ).toBe(409);
   });
 
   it('centralizes project authorization across session collaboration surfaces', async () => {
