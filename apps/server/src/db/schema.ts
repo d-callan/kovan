@@ -558,8 +558,8 @@ export const sessions = pgTable(
 );
 
 /**
- * Proposed ordering between tasks in one project. `task_id` follows `depends_on_task_id`.
- * These are proposal/ordering facts for people and orchestration; execution itself remains explicit.
+ * Dependencies between tasks in one project. `task_id` follows `depends_on_task_id`.
+ * Dependencies must finish or be archived before the dependent starts; starting remains explicit.
  */
 export const taskDependencies = pgTable(
   'task_dependencies',

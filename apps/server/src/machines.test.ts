@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { machineRuns, machines } from './db/schema.js';
+import { machineRuns, machines, taskDependencies } from './db/schema.js';
 import { ONLINE_MS } from './machines.js';
 import { auth, connect, oauthLogin, startHarness, type Harness } from './test/harness.js';
 
@@ -275,6 +275,70 @@ describe('machines', () => {
         })
       ).status,
     ).toBe(409);
+  });
+
+  it('enforces execution dependencies before the first machine delegation', async () => {
+    await endAll();
+    const blocker = (
+      await api(alice, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+        title: 'Dependency foundation',
+        branch: 'kovan/dependency-foundation',
+        taskState: 'draft',
+      })
+    ).body.session as { id: string };
+    const dependent = (
+      await api(alice, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+        title: 'Dependency follower',
+        branch: 'kovan/dependency-follower',
+        taskState: 'ready',
+      })
+    ).body.session as { id: string };
+    await h.ctx.db
+      .insert(taskDependencies)
+      .values({ taskId: dependent.id, dependsOnTaskId: blocker.id });
+    const pi = (await machinesNow()).find((m) => m.name === 'pi')!;
+
+    const blocked = await api(alice, 'POST', `/api/sessions/${dependent.id}/machine-delegate`, {
+      machine: pi.id,
+      instructions: 'Start the follower early.',
+    });
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.error.code).toBe('dependencies_unfinished');
+    expect(blocked.body.error.message).toContain('Dependency foundation');
+    const stillWaiting = await api(alice, 'GET', `/api/sessions/${dependent.id}`);
+    expect(stillWaiting.body.session).toMatchObject({
+      taskState: 'ready',
+      machine: null,
+      machineRun: null,
+    });
+
+    expect(
+      (
+        await api(alice, 'POST', `/api/sessions/${blocker.id}/machine-delegate`, {
+          machine: pi.id,
+          instructions: 'Build the foundation.',
+        })
+      ).status,
+    ).toBe(200);
+    expect((await api(alice, 'POST', `/api/sessions/${blocker.id}/end`, {})).status).toBe(200);
+    expect(
+      (await api(alice, 'PATCH', `/api/sessions/${blocker.id}/task-state`, { state: 'done' }))
+        .status,
+    ).toBe(200);
+
+    const delegated = await api(alice, 'POST', `/api/sessions/${dependent.id}/machine-delegate`, {
+      machine: pi.id,
+      instructions: 'Now build the follower.',
+    });
+    expect(delegated.status).toBe(200);
+    expect(delegated.body.session).toMatchObject({
+      taskState: 'active',
+      machine: { id: pi.id },
+    });
+    expect(delegated.body.session.machineRun).toMatchObject({
+      instructions: 'Now build the follower.',
+      status: 'queued',
+    });
   });
 
   it('claims, leases, retries and completes first-class machine runs', async () => {

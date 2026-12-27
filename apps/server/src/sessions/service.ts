@@ -59,6 +59,7 @@ import { badRequest, conflict, forbidden, notFound } from '../errors.js';
 import { actingPrincipal } from '../scope.js';
 import { redact, redactText } from './redact.js';
 import { ONLINE_MS, toMachineRun } from '../machines.js';
+import { requireTaskDependenciesFinished } from '../taskDependencies.js';
 
 /** Flush a lane's buffered events to the database after this many, or on a timer. */
 const FLUSH_EVENTS = 200;
@@ -934,6 +935,8 @@ export class SessionService {
     }
     if (row.status !== 'active') throw conflict('This task is no longer running');
     if (input.mode === 'join') {
+      if (row.taskState === 'draft' || row.taskState === 'ready')
+        await requireTaskDependenciesFinished(this.db, sessionId);
       const [taken] = await this.db
         .select({ n: sql<number>`count(*)::int` })
         .from(sessionParticipants)

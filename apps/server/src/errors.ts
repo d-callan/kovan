@@ -21,4 +21,6 @@ export const conflict = (message: string) => new HttpError(409, 'conflict', mess
 /** Machine capacity/repository availability, machine-readable so clients may choose a fallback. */
 export const machineUnavailable = (message: string) =>
   new HttpError(409, 'machine_unavailable', message);
+export const dependenciesUnfinished = (message: string) =>
+  new HttpError(409, 'dependencies_unfinished', message);
 export const tooMany = (message: string) => new HttpError(429, 'rate_limited', message);

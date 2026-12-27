@@ -75,6 +75,30 @@ import { Avatar } from './ui';
 
 // Stable empty values: a selector returning a fresh [] or {} re-renders forever.
 const NONE_LIST: never[] = [];
+
+function useUnfinishedDependencies(session: Session): Session[] {
+  const active = useStore((s) => s.sessions[session.workspaceId] ?? NONE_LIST);
+  const ended = useStore((s) => s.history[session.workspaceId] ?? NONE_LIST);
+  const project = useStore((s) =>
+    s.projectHome?.projectId === session.projectId ? s.projectHome.sessions : NONE_LIST,
+  );
+  return useMemo(() => {
+    const candidates = new Map<string, Session>();
+    for (const task of [...active, ...ended, ...project]) candidates.set(task.id, task);
+    return session.dependsOn
+      .map((id) => candidates.get(id))
+      .filter(
+        (dependency): dependency is Session =>
+          dependency !== undefined && !['done', 'archived'].includes(dependency.taskState),
+      );
+  }, [active, ended, project, session]);
+}
+
+function waitingToStart(session: Session, dependencies: Session[]): boolean {
+  return (
+    (session.taskState === 'draft' || session.taskState === 'ready') && dependencies.length > 0
+  );
+}
 const NONE_MAP: Record<string, never> = {};
 
 /** The same words as the phone: what's going on, not the state machine's names. */
@@ -582,6 +606,8 @@ function SessionTab({ session }: { session: Session }) {
   const [joinKeyChoice, setJoinKeyChoice] = useState('');
   const joinChoice =
     joinChoices.find((o) => joinKey(o) === joinKeyChoice) ?? joinChoices[0] ?? null;
+  const unfinished = useUnfinishedDependencies(session);
+  const pickupBlocked = waitingToStart(session, unfinished);
   const fixLabel =
     blocker?.fix === 'branch'
       ? `Switch to ${blocker.branch}`
@@ -661,6 +687,13 @@ function SessionTab({ session }: { session: Session }) {
           {me?.mode !== 'join' &&
             (joinChoice ? (
               <>
+                {pickupBlocked && (
+                  <span className="muted small">
+                    {t('Waiting on {tasks}', {
+                      tasks: unfinished.map((dependency) => dependency.title).join(', '),
+                    })}
+                  </span>
+                )}
                 <JoinAgentPicker
                   choices={joinChoices}
                   value={joinKey(joinChoice)}
@@ -668,7 +701,7 @@ function SessionTab({ session }: { session: Session }) {
                 />
                 <button
                   className="btn btn-primary btn-sm"
-                  disabled={room?.joining}
+                  disabled={room?.joining || pickupBlocked}
                   onClick={() => void joinSession(session, joinChoice)}
                 >
                   <LogIn size={13} />{' '}
@@ -1379,13 +1412,22 @@ function LaneJoinControl({ session, joining }: { session: Session; joining: bool
   const choices = useStore((s) => s.settings.agentOrder);
   const [key, setKey] = useState('');
   const choice = choices.find((o) => joinKey(o) === key) ?? choices[0] ?? null;
+  const unfinished = useUnfinishedDependencies(session);
+  const pickupBlocked = waitingToStart(session, unfinished);
   if (!choice) return <ConfigureAgentsButton />;
   return (
     <>
+      {pickupBlocked && (
+        <p className="muted small">
+          {t('Waiting on {tasks}', {
+            tasks: unfinished.map((dependency) => dependency.title).join(', '),
+          })}
+        </p>
+      )}
       <JoinAgentPicker choices={choices} value={joinKey(choice)} onChange={setKey} />
       <button
         className="btn btn-primary"
-        disabled={joining}
+        disabled={joining || pickupBlocked}
         onClick={() => void joinSession(session, choice)}
       >
         <LogIn size={14} />{' '}

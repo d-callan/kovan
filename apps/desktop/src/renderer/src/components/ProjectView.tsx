@@ -43,7 +43,7 @@ const TASK_STATE_LABEL: Record<TaskLifecycleState, string> = {
   archived: 'Archived',
 };
 
-/** Project tasks this one is proposed to follow and which have not finished yet. */
+/** Project tasks that must still finish or be archived before this one starts. */
 function unfinishedDependencies(task: Session, sessions: Session[]): Session[] {
   return task.dependsOn
     .map((id) => sessions.find((candidate) => candidate.id === id))
@@ -432,7 +432,7 @@ export function ProjectView() {
                     {s.detail && <span className="project-session-detail">{s.detail}</span>}
                     {follows.length > 0 && (
                       <span className="project-session-detail">
-                        {t('Suggested after {tasks}', {
+                        {t('Waiting on {tasks}', {
                           tasks: follows.map((dependency) => dependency.title).join(', '),
                         })}
                       </span>
@@ -455,7 +455,11 @@ export function ProjectView() {
                 {s.kind === 'task' &&
                   (s.taskState === 'draft' || s.taskState === 'ready') &&
                   !s.machine && (
-                    <button className="btn btn-sm" onClick={() => setDelegating(s)}>
+                    <button
+                      className="btn btn-sm"
+                      disabled={follows.length > 0}
+                      onClick={() => setDelegating(s)}
+                    >
                       {t('Delegate')}
                     </button>
                   )}

@@ -114,7 +114,7 @@ export const SessionSchema = z.object({
   title: z.string(),
   /** The durable brief for the work: what is in scope, and what done means. */
   detail: z.string().default(''),
-  /** Other tasks in its project this one is proposed to follow. Ordering guidance until orchestration lands. */
+  /** Other tasks in its project that must finish or be archived before this one starts. */
   dependsOn: z.array(z.string()).default([]),
   branch: z.string().nullable(),
   status: SessionStatusSchema,

@@ -1150,7 +1150,7 @@ export const TR: Readonly<Record<string, string>> = {
   'Tasks: shared work': 'Görevler: paylaşılan iş',
   'Go to Tasks': 'Görevlere git',
   'Decompose into tasks': 'Görevlere böl',
-  'Suggested after {tasks}': '{tasks} sonrasında önerilir',
+  'Waiting on {tasks}': '{tasks} bekleniyor',
   "Settings below apply to this one. The sidebar's switcher picks whose workspaces and tasks show.":
     'Aşağıdaki ayarlar bunun için geçerlidir. Kenar çubuğundaki seçici, kimin çalışma alanlarının ve görevlerinin görüneceğini belirler.',
   'Task transcripts and the final changes of finished tasks hold code. They are redacted for secrets, encrypted, and deleted for good after this many days. A shorter time deletes older ones right away.':

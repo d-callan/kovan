@@ -120,7 +120,7 @@ export function coordinationTools(call: BridgeCall): ToolDefinition[] {
                   type: 'array',
                   items: { type: 'number' },
                   description:
-                    'Zero-based positions of other tasks in this batch that should finish first',
+                    'Zero-based positions of other tasks in this batch that must finish or be archived before it starts',
                 },
               },
               ['title'],

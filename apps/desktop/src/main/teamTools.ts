@@ -740,7 +740,7 @@ export class TeamTools {
                     type: 'array',
                     items: { type: 'number' },
                     description:
-                      'Zero-based positions of tasks in this batch that should finish first',
+                      'Zero-based positions of tasks in this batch that must finish or be archived before it starts',
                   },
                 },
                 ['title'],

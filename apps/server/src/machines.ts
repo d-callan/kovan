@@ -23,6 +23,7 @@ import {
 import { conflict, forbidden, machineUnavailable, notFound } from './errors.js';
 import { getRole } from './authz.js';
 import { inScope, isOrg, orgOfWorkspace, orgWorkspaceIds, type Scope } from './scope.js';
+import { requireTaskDependenciesFinished } from './taskDependencies.js';
 
 /** A machine reports every 30 seconds; three missed reports and it counts as offline. */
 export const ONLINE_MS = 90_000;
@@ -396,6 +397,7 @@ export class Machines {
       throw conflict('Only a draft or ready task can be delegated for its first machine run.');
     if (session.machineId)
       throw conflict('This task already has machine work; retry, reassign, or cancel that run.');
+    await requireTaskDependenciesFinished(this.db, sessionId);
     const machineId = await this.choose(session.workspaceId, userId, input.machine);
     const now = new Date();
     return this.db.transaction(async (tx) => {

@@ -167,6 +167,19 @@ export async function answerAgentRequest(
 }
 
 function handleProjectRealtime(message: ServerMessage): void {
+  if (message.type === 'session') {
+    const home = getState().projectHome;
+    if (!home || message.session.projectId !== home.projectId) return;
+    const without = home.sessions.filter((task) => task.id !== message.session.id);
+    setState({
+      projectHome: {
+        ...home,
+        sessions:
+          message.session.taskState === 'archived' ? without : [message.session, ...without],
+      },
+    });
+    return;
+  }
   if (message.type === 'project.tasks') {
     const open = getState().projectHome;
     if (open?.projectId === message.projectId) void reloadProjectHome(open.projectId);
