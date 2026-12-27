@@ -50,7 +50,9 @@ async function dispatchMentionedAgents(
       ]
         .filter(Boolean)
         .join('\n\n---\n\n');
-      await ctx.db.insert(machineRuns).values({ sessionId, machineId, instructions });
+      await ctx.db
+        .insert(machineRuns)
+        .values({ sessionId, machineId, instructions, agentUserId: agent.id });
     } catch (error) {
       // A missing/busy machine or any dispatch failure must not eat the conversation message
       // itself; the mention simply doesn't execute this time.

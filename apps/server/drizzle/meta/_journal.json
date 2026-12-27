@@ -393,6 +393,13 @@
       "when": 1798263000000,
       "tag": "0055_session_kinds",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1760000056000,
+      "tag": "0056_machine_run_agents",
+      "breakpoints": true
     }
   ]
 }

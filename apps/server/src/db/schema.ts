@@ -1359,6 +1359,8 @@ export const machineRuns = pgTable(
     processId: text('process_id'),
     endReason: text('end_reason'),
     error: text('error'),
+    /** The agent persona this run speaks for, when a project mention dispatched it. */
+    agentUserId: uuid('agent_user_id').references(() => users.id, { onDelete: 'set null' }),
     claimedBy: uuid('claimed_by').references(() => users.id, { onDelete: 'set null' }),
     claimedAt: timestamp('claimed_at', { withTimezone: true }),
     startedAt: timestamp('started_at', { withTimezone: true }),

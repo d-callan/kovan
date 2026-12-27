@@ -29,6 +29,7 @@ const WRITES: Record<string, ApiKeyScope[]> = {
   'PUT /api/sessions/:id/checkout': ['machine'],
   'POST /api/machine-runs/:id/claim': ['machine'],
   'POST /api/machine-runs/:id/report': ['machine'],
+  'POST /api/machine-runs/:id/reply': ['machine'],
   'POST /api/sessions/:id/machine-retry': ['control'],
   'POST /api/sessions/:id/machine-reassign': ['control'],
   'POST /api/sessions/:id/machine-cancel': ['control'],

@@ -612,6 +612,51 @@ describe('project collaborator invitations', () => {
       })
     ).body.runs.length;
     expect(after).toBe(before);
+
+    // The machine does the work: claim, start, and post the agent's reply back. The reply
+    // joins the project conversation authored by the agent persona, and the run closes.
+    const handed2 = (
+      await api(machineKey, 'POST', `/api/machines/${machine.body.machine.id}/heartbeat`, {
+        slots: 2,
+      })
+    ).body.runs as { id: string; status: string }[];
+    const open = handed2.find((r) => r.status === 'queued' || r.status === 'claimed');
+    expect(open).toBeTruthy();
+    expect((await api(machineKey, 'POST', `/api/machine-runs/${open!.id}/claim`)).status).toBe(200);
+    expect(
+      (
+        await api(machineKey, 'POST', `/api/machine-runs/${open!.id}/report`, {
+          outcome: 'started',
+        })
+      ).status,
+    ).toBe(200);
+    const replied = await api(machineKey, 'POST', `/api/machine-runs/${open!.id}/reply`, {
+      text: 'The plan is weakest on rollback: it never says how a bad migration is undone.',
+    });
+    expect(replied.status).toBe(201);
+    expect(replied.body.run.status).toBe('succeeded');
+
+    const stream = await api(alice.token, 'GET', `/api/projects/${projectId}/messages`);
+    const bodies = stream.body.messages as { body: string; authorName?: string; userId: string }[];
+    const answer = bodies.find((m) => m.body.includes('rollback'));
+    expect(answer).toBeTruthy();
+
+    // A duplicate delivery is a no-op: the run is closed, no second message appears.
+    const countBefore = bodies.length;
+    const dupe = await api(machineKey, 'POST', `/api/machine-runs/${open!.id}/reply`, {
+      text: 'duplicate delivery',
+    });
+    expect(dupe.status).toBeLessThan(300);
+    const stream2 = await api(alice.token, 'GET', `/api/projects/${projectId}/messages`);
+    expect((stream2.body.messages as unknown[]).length).toBe(countBefore);
+
+    // The agent's reply never retriggered dispatch: no new runs appeared for it.
+    const final = (
+      await api(machineKey, 'POST', `/api/machines/${machine.body.machine.id}/heartbeat`, {
+        slots: 2,
+      })
+    ).body.runs as { id: string; status: string }[];
+    expect(final.filter((r) => r.status === 'queued')).toHaveLength(0);
   });
 
   it('centralizes project authorization across session collaboration surfaces', async () => {

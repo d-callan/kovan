@@ -386,8 +386,15 @@ export class Projects {
   }
 
   /** Posts to the project's conversation; everyone with project access may speak. */
-  async postMessage(projectId: string, userId: string, body: string): Promise<ProjectMessage> {
-    await this.require(projectId, userId);
+  async postMessage(
+    projectId: string,
+    userId: string,
+    body: string,
+    opts: { skipAccessCheck?: boolean } = {},
+  ): Promise<ProjectMessage> {
+    // skipAccessCheck is for server-vouched posts only: an agent's reply, delivered by its
+    // machine connector — the agent user has no project access of its own to check.
+    if (!opts.skipAccessCheck) await this.require(projectId, userId);
     const [row] = await this.db
       .insert(projectMessages)
       .values({ projectId, userId, body })

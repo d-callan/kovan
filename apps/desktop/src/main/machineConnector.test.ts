@@ -114,6 +114,7 @@ function connector(
       prompts.push({ session, text, execution });
     },
     laneRunning: () => state.running,
+    laneReply: () => (state as { reply?: string | null }).reply ?? null,
     laneId: () => (state.running ? 'lane-1' : null),
     stopLane: () => {
       state.running = false;
@@ -267,5 +268,46 @@ describe('machine connector', () => {
     const requests: { method: string; path: string; body?: unknown }[] = [];
     await connector(requests, vi.fn(), false).tick();
     expect(requests).toEqual([]);
+  });
+
+  it('posts the lane reply of a mention-dispatched planning run when its turn finishes', async () => {
+    const requests: { method: string; path: string; body?: unknown }[] = [];
+    const checkout = vi.fn(async (_session: Session) => '/tmp/session-checkout');
+    const state = { running: false, reply: null as string | null };
+    const c = connector(requests, checkout, true, [], state);
+    const kind = session as { kind?: string };
+    kind.kind = 'planning';
+    try {
+      // First tick: claims, prompts, reports started; the lane is mid-turn, nothing to post.
+      await c.tick();
+      expect(requests.some((r) => r.path === '/api/machine-runs/r1/reply')).toBe(false);
+
+      // The turn ends with the agent's critique as its last text: the next tick posts it.
+      state.running = false;
+      state.reply = 'The plan should version the schema before the migration lands.';
+      await c.tick();
+      expect(requests).toContainEqual({
+        method: 'POST',
+        path: '/api/machine-runs/r1/reply',
+        body: { text: 'The plan should version the schema before the migration lands.' },
+      });
+
+      // Posted once: later idle ticks do not repost.
+      await c.tick();
+      expect(requests.filter((r) => r.path === '/api/machine-runs/r1/reply')).toHaveLength(1);
+    } finally {
+      kind.kind = 'task';
+    }
+  });
+
+  it('never posts replies for ordinary task sessions', async () => {
+    const requests: { method: string; path: string; body?: unknown }[] = [];
+    const checkout = vi.fn(async (_session: Session) => '/tmp/session-checkout');
+    const state = { running: false, reply: 'task output' as string | null };
+    const c = connector(requests, checkout, true, [], state);
+    await c.tick();
+    state.running = false;
+    await c.tick();
+    expect(requests.some((r) => r.path.includes('/reply'))).toBe(false);
   });
 });

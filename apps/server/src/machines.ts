@@ -316,6 +316,45 @@ export class Machines {
     return toMachineRun(updated!);
   }
 
+  /**
+   * The connector posts the reply an agent-dispatched planning run produced: the run must
+   * carry its agent persona, and the run closes succeeded. Returns null when the run has
+   * nothing to reply into (no agent attribution or no project) or was already closed —
+   * the connector treats that as done rather than an error.
+   */
+  async replyToRun(
+    runId: string,
+    userId: string,
+  ): Promise<{ run: MachineRun; projectId: string; agentUserId: string } | null> {
+    const [row] = await this.db.select().from(machineRuns).where(eq(machineRuns.id, runId));
+    if (!row) throw notFound('Machine run not found');
+    await this.own(row.machineId, userId);
+    if (!row.agentUserId) return null;
+    if (!OPEN_RUN_STATUSES.includes(row.status as (typeof OPEN_RUN_STATUSES)[number])) return null;
+    const [session] = await this.db
+      .select({ projectId: sessions.projectId })
+      .from(sessions)
+      .where(eq(sessions.id, row.sessionId));
+    if (!session?.projectId) return null;
+    const now = new Date();
+    const [updated] = await this.db
+      .update(machineRuns)
+      .set({
+        status: 'succeeded' as const,
+        endReason: 'replied',
+        error: null,
+        endedAt: now,
+        updatedAt: now,
+      })
+      .where(eq(machineRuns.id, row.id))
+      .returning();
+    return {
+      run: toMachineRun(updated!),
+      projectId: session.projectId,
+      agentUserId: row.agentUserId,
+    };
+  }
+
   /** Explicitly retries failed, cancelled, queued, or stale machine instructions. */
   async retry(sessionId: string, userId: string): Promise<MachineRun> {
     const [row] = await this.db

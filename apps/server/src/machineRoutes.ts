@@ -1,9 +1,11 @@
 import { MachineHeartbeatSchema, RegisterMachineSchema } from '@kovan/shared';
 import type { FastifyInstance } from 'fastify';
+import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { requireUser } from './auth/guard.js';
 import { authorize } from './authz.js';
 import type { AppContext } from './context.js';
+import { projects } from './db/schema.js';
 
 const Ws = z.object({ id: z.string().uuid() });
 
@@ -62,6 +64,34 @@ export function registerMachineRoutes(app: FastifyInstance, ctx: AppContext): vo
     });
     await sessions.announce(run.sessionId);
     return { run };
+  });
+
+  // The connector posts the agent's reply when a mention-dispatched planning run finishes:
+  // the reply joins the project conversation authored by the agent, and the run closes.
+  // Agent-authored messages never retrigger mention dispatch — agents don't call agents.
+  app.post('/api/machine-runs/:id/reply', async (req, reply) => {
+    const user = await requireUser(ctx, req);
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const body = z.object({ text: z.string().trim().min(1).max(20000) }).parse(req.body);
+    const replied = await machines.replyToRun(id, user.id);
+    if (!replied) return { run: null, message: null };
+    const message = await ctx.projects.postMessage(
+      replied.projectId,
+      replied.agentUserId,
+      body.text,
+      { skipAccessCheck: true },
+    );
+    const [project] = await db
+      .select({ workspaceId: projects.workspaceId })
+      .from(projects)
+      .where(eq(projects.id, replied.projectId));
+    if (project)
+      ctx.hub.sendProject(project.workspaceId, replied.projectId, {
+        type: 'project.message',
+        message,
+      });
+    await sessions.announce(replied.run.sessionId);
+    return reply.code(201).send({ run: replied.run, message });
   });
 
   app.post('/api/sessions/:id/machine-retry', async (req) => {

@@ -22,6 +22,8 @@ export interface MachineConnectorDeps {
   ): Promise<unknown>;
   /** Whether the person's lane for this session is actively running on this machine. */
   laneRunning(sessionId: string): boolean;
+  /** The lane's latest complete agent text for a session, when one is live here. */
+  laneReply(sessionId: string): string | null;
   /** The local lane process/conversation id for a session, when it is live here. */
   laneId(sessionId: string): string | null;
   /** Stops the local lane process for a session, when it is live here. */
@@ -49,6 +51,15 @@ export class MachineConnector {
   private readonly prepared = new Set<string>();
   /** Run ids whose current instructions were already sent into a lane by this connector. */
   private readonly launched = new Set<string>();
+
+  /**
+   * Planning-dispatched runs awaiting their reply capture: session id → the run and whether
+   * the lane was seen mid-turn. A new run on the same session supersedes the older one —
+   * the lane's next reply answers every mention it has seen, and it posts against the
+   * latest run. (The superseded run is later swept as stale; closing it reply-less is
+   * follow-up work.)
+   */
+  private readonly awaitingReply = new Map<string, { runId: string; seenRunning: boolean }>();
   private readonly runIds = new Map<string, string>();
   private assigned = new Set<string>();
   private readonly retryAfter = new Map<string, number>();
@@ -130,6 +141,7 @@ export class MachineConnector {
           if ((error as { status?: number }).status === 404) this.machineIds.delete(orgId);
           console.warn(`Machine connector (${orgId}):`, error);
         }
+      await this.captureReplies();
       this.assigned = assigned;
     } catch (error) {
       console.warn('Machine connector:', error);
@@ -174,6 +186,8 @@ export class MachineConnector {
         await this.deps.prompt(session, instructions, execution);
       this.launched.add(run.id);
       await this.report(run, 'started', { processId: this.deps.laneId(run.sessionId) });
+      if (session.kind === 'planning')
+        this.awaitingReply.set(run.sessionId, { runId: run.id, seenRunning: false });
     } catch (error) {
       await this.report(run, 'failed', {
         error: error instanceof Error ? error.message : String(error),
@@ -256,6 +270,31 @@ export class MachineConnector {
       },
       ...external,
     ];
+  }
+
+  /**
+   * Posts the lane's reply for mention-dispatched planning runs once their turn finishes:
+   * the lane must have been seen running first, so an idle lane at launch time doesn't get
+   * its stale tail posted as the answer.
+   */
+  private async captureReplies(): Promise<void> {
+    for (const [sessionId, pending] of [...this.awaitingReply]) {
+      if (this.deps.laneRunning(sessionId)) {
+        pending.seenRunning = true;
+        continue;
+      }
+      if (!pending.seenRunning) continue;
+      this.awaitingReply.delete(sessionId);
+      const text = this.deps.laneReply(sessionId)?.trim();
+      if (!text) continue;
+      try {
+        await this.deps.request('POST', `/api/machine-runs/${pending.runId}/reply`, {
+          text: text.slice(0, 20000),
+        });
+      } catch (error) {
+        console.warn(`Machine run ${pending.runId} reply:`, error);
+      }
+    }
   }
 
   private async repos(workspaces: Workspace[]) {

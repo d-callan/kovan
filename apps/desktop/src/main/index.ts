@@ -308,6 +308,13 @@ machineConnector = new MachineConnector({
     ).root,
   prompt: (session, text, execution) => flow.prompt(session, text, execution),
   laneRunning: (sessionId) => flow.running(sessionId),
+  laneReply: (sessionId) => {
+    for (const ctx of contexts.values()) {
+      const id = ctx.agents?.laneConversation(sessionId);
+      if (id) return ctx.agents!.laneContext(id, 'reply capture').lastReply;
+    }
+    return null;
+  },
   laneId: (sessionId) => flow.laneId(sessionId),
   stopLane: (sessionId) => flow.stop(sessionId),
   appVersion: app.getVersion(),
