@@ -77,6 +77,8 @@ export const SessionSchema = z.object({
   id: z.string(),
   workspaceId: z.string(),
   projectId: z.string().nullable().default(null),
+  /** task: implementation work; planning: a project's continuous planning presence. */
+  kind: z.enum(['task', 'planning']).default('task'),
   title: z.string(),
   branch: z.string().nullable(),
   status: SessionStatusSchema,

@@ -2,6 +2,7 @@ import {
   CreateProjectInviteSchema,
   CreateProjectSchema,
   PostProjectMessageSchema,
+  mentionedPeople,
   SaveProjectPlanSchema,
   UpdateProjectSchema,
   type ProjectInvite,
@@ -13,10 +14,52 @@ import { requireUser } from '../auth/guard.js';
 import type { AppContext } from '../context.js';
 import { t } from '../i18n/index.js';
 import { actionMail } from '../mail.js';
-import { sessions as sessionRows } from '../db/schema.js';
+import { machineRuns, sessions as sessionRows } from '../db/schema.js';
 
 const ProjectParams = z.object({ id: z.string().uuid() });
 const WorkspaceParams = z.object({ id: z.string().uuid() });
+
+/**
+ * A mention of one's own AI teammate in the project conversation dispatches planning work:
+ * the project's continuous planning session gets a machine run whose instructions carry the
+ * agent's persona, the plan document, the recent conversation window, and the mention itself.
+ * The connector's ordinary machinery executes it — the lane's harness session persists across
+ * mentions exactly as it persists across turns. Runs on the mentioner's own machines only:
+ * mentioning someone else's agent is the approval-request flow, which is not implemented yet.
+ */
+async function dispatchMentionedAgents(
+  ctx: AppContext,
+  projectId: string,
+  author: { id: string; name: string },
+  text: string,
+): Promise<void> {
+  const own = await ctx.projects.ownAgents(projectId, author.id);
+  const mentioned = mentionedPeople(text, own);
+  for (const agent of mentioned) {
+    try {
+      const sessionId = await ctx.projects.planningSession(projectId, author.id);
+      const access = await ctx.projects.require(projectId, author.id);
+      const machineId = await ctx.machines.choose(access.project.workspaceId, author.id, 'auto');
+      const context = await ctx.projects.planningContext(projectId);
+      const persona = agent.instructions ? `\n\n## Your role\n\n${agent.instructions}` : '';
+      const instructions = [
+        `You are ${agent.name}, an AI teammate in the project "${access.project.name}", planning — not implementing. ${author.name} called you into the project conversation.${persona}`,
+        context,
+        `## What ${author.name} said to you\n\n${text}`,
+        'Respond with your analysis, critique, or proposal as your working output. Be concrete: refer to the plan and the conversation. Do not write code or change files — this is planning work; the repository is context, not a work target.',
+      ]
+        .filter(Boolean)
+        .join('\n\n---\n\n');
+      await ctx.db.insert(machineRuns).values({ sessionId, machineId, instructions });
+    } catch (error) {
+      // A missing/busy machine or any dispatch failure must not eat the conversation message
+      // itself; the mention simply doesn't execute this time.
+      console.error(
+        `planning mention dispatch for ${agent.name}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+}
 
 export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { config, mailer, audit } = ctx;
@@ -161,6 +204,7 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext): vo
     const access = await ctx.projects.require(id, user.id);
     // Project-filtered workspace fanout: exactly the people who may see this project.
     ctx.hub.sendProject(access.project.workspaceId, id, { type: 'project.message', message });
+    void dispatchMentionedAgents(ctx, id, { id: user.id, name: user.name }, body.body);
     return reply.code(201).send({ message });
   });
 

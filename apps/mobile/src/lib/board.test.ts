@@ -34,6 +34,7 @@ const session = (id: string, extra: Partial<Session> = {}): Session => ({
   id,
   workspaceId: 'w1',
   projectId: null,
+  kind: 'task',
   title: `Session ${id}`,
   branch: null,
   status: 'active',

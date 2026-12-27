@@ -50,6 +50,7 @@ function session(): Session {
     id: SESSION,
     workspaceId: WORKSPACE,
     projectId: null,
+  kind: 'task' as const,
     title: 'Seats',
     branch: BRANCH,
     status: 'active',

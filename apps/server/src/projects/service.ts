@@ -11,19 +11,21 @@ import {
   type ProjectParticipant,
   type UpdateProjectSchema,
 } from '@kovan/shared';
-import { and, eq, isNull, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, ne, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { randomToken, sha256 } from '../crypto.js';
 import type { Db } from '../db/client.js';
 import {
   orgMembers,
   orgs,
+  aiAgents,
   projectGraduationApprovals,
   projectInvites,
   projectMessages,
   projectParticipants,
   projectPlanRevisions,
   projects,
+  sessions,
   users,
   workspaces,
 } from '../db/schema.js';
@@ -198,6 +200,94 @@ export class Projects {
     await this.db
       .delete(projectGraduationApprovals)
       .where(eq(projectGraduationApprovals.projectId, projectId));
+  }
+
+  /**
+   * Finds or creates the project's continuous planning presence: one active planning-kind
+   * session per project. Lanes in it are ordinary lanes — machines execute them, harness
+   * sessions persist across mentions exactly as they persist across turns.
+   */
+  async planningSession(projectId: string, userId: string): Promise<string> {
+    const access = await this.require(projectId, userId);
+    const [existing] = await this.db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(
+        and(
+          eq(sessions.projectId, projectId),
+          eq(sessions.kind, 'planning'),
+          eq(sessions.status, 'active'),
+        ),
+      )
+      .limit(1);
+    if (existing) return existing.id;
+    const [row] = await this.db
+      .insert(sessions)
+      .values({
+        workspaceId: access.project.workspaceId,
+        projectId,
+        kind: 'planning',
+        title: `Planning — ${access.project.name}`,
+        branch: null,
+        createdBy: userId,
+      })
+      .returning();
+    return row!.id;
+  }
+
+  /**
+   * The context a mentioned planning agent works with: the current plan document and the
+   * recent conversation window, then the mention itself. Deliberately simple to start —
+   * tune the window or add summaries only if this proves insufficient.
+   */
+  async planningContext(projectId: string, windowSize = 50): Promise<string> {
+    // Server-internal assembly: read the current revision directly rather than as a user.
+    const [plan] = await this.db
+      .select({ body: projectPlanRevisions.body })
+      .from(projectPlanRevisions)
+      .where(eq(projectPlanRevisions.projectId, projectId))
+      .orderBy(desc(projectPlanRevisions.revision))
+      .limit(1);
+    const messages = await this.db
+      .select({
+        name: users.name,
+        body: projectMessages.body,
+        createdAt: projectMessages.createdAt,
+      })
+      .from(projectMessages)
+      .innerJoin(users, eq(users.id, projectMessages.userId))
+      .where(eq(projectMessages.projectId, projectId))
+      .orderBy(desc(projectMessages.createdAt))
+      .limit(windowSize);
+    const parts: string[] = [];
+    if (plan?.body) parts.push(`## The project's current plan document\n\n${plan.body}`);
+    if (messages.length > 0) {
+      const ordered = messages.reverse();
+      parts.push(
+        `## The recent project conversation\n\n${ordered.map((m) => `${m.name}: ${m.body}`).join('\n\n')}`,
+      );
+    }
+    return parts.join('\n\n---\n\n');
+  }
+
+  /** The mentioner's own AI teammates in this project's workspace, by user id. */
+  async ownAgents(
+    projectId: string,
+    userId: string,
+  ): Promise<{ id: string; name: string; instructions: string }[]> {
+    const access = await this.require(projectId, userId);
+    const rows = await this.db
+      .select({
+        id: aiAgents.userId,
+        name: users.name,
+        instructions: aiAgents.instructions,
+      })
+      .from(aiAgents)
+      .innerJoin(users, eq(users.id, aiAgents.userId))
+      .where(
+        and(eq(aiAgents.workspaceId, access.project.workspaceId), eq(aiAgents.createdBy, userId)),
+      );
+    return rows;
   }
 
   /** The project's living plan document: its current revision, or revision 0 when never written. */

@@ -533,6 +533,87 @@ describe('project collaborator invitations', () => {
     expect(reset.body.graduation.complete).toBe(false);
   });
 
+  it('dispatches planning work when a message mentions the authors own AI teammate', async () => {
+    // Alice owns the workspace legacy-side, so she can create the teammate and the machine.
+    const agent = await api(alice.token, 'POST', `/api/workspaces/${workspaceId}/agents`, {
+      name: 'Skeptic',
+      model: 'default',
+      instructions: 'You attack weak assumptions in plans.',
+    });
+    expect(agent.status).toBeLessThan(300);
+    const machineKey = (
+      await api(alice.token, 'POST', `/api/workspaces/${workspaceId}/api-keys`, {
+        name: 'alice-laptop',
+        scopes: ['machine'],
+      })
+    ).body.token as string;
+    const machine = await api(machineKey, 'POST', `/api/workspaces/${workspaceId}/machines`, {
+      name: 'alice-laptop',
+      platform: 'linux-x64',
+      slots: 2,
+      agents: [{ name: 'antigravity', version: '1.0.0', ready: true }],
+      repos: [{ remote: 'github.com/acme/lab', path: '/home/alice/lab' }],
+    });
+    expect(machine.status).toBe(200);
+
+    // Mentioning her own teammate dispatches: planning session plus a machine run carrying context.
+    const mention = await api(alice.token, 'POST', `/api/projects/${projectId}/messages`, {
+      body: '@Skeptic what is weakest in this plan?',
+    });
+    expect(mention.status).toBe(201);
+    await new Promise((r) => setTimeout(r, 400));
+
+    const home = await api(alice.token, 'GET', `/api/projects/${projectId}/home`);
+    const planning = (home.body.sessions as { id: string; kind: string; title: string }[]).find(
+      (x) => x.kind === 'planning',
+    );
+    expect(planning).toBeTruthy();
+    expect(planning!.title).toContain('Planning');
+
+    const runs = await api(
+      machineKey,
+      'POST',
+      `/api/machines/${machine.body.machine.id}/heartbeat`,
+      { slots: 2 },
+    );
+    expect(runs.status).toBe(200);
+    const handed = (runs.body.runs as { instructions?: string; status: string }[]) ?? [];
+    expect(handed.length).toBeGreaterThan(0);
+    expect(handed[0]!.instructions).toContain('what is weakest in this plan?');
+    expect(handed[0]!.instructions).toContain('attack weak assumptions');
+
+    // A second mention reuses the same continuous planning session rather than spawning another.
+    await api(alice.token, 'POST', `/api/projects/${projectId}/messages`, {
+      body: '@Skeptic and what about the timeline?',
+    });
+    await new Promise((r) => setTimeout(r, 400));
+    const home2 = await api(alice.token, 'GET', `/api/projects/${projectId}/home`);
+    const planningSessions = (home2.body.sessions as { kind: string }[]).filter(
+      (x) => x.kind === 'planning',
+    );
+    expect(planningSessions.length).toBe(1);
+
+    // Messages without mentions, and mentions of nobody the author owns, dispatch nothing new.
+    const before = (
+      await api(machineKey, 'POST', `/api/machines/${machine.body.machine.id}/heartbeat`, {
+        slots: 2,
+      })
+    ).body.runs.length;
+    await api(alice.token, 'POST', `/api/projects/${projectId}/messages`, {
+      body: 'No mention here, just talking.',
+    });
+    await api(collaborator.token, 'POST', `/api/projects/${projectId}/messages`, {
+      body: '@Skeptic are you there? (the collaborator does not own Skeptic)',
+    });
+    await new Promise((r) => setTimeout(r, 400));
+    const after = (
+      await api(machineKey, 'POST', `/api/machines/${machine.body.machine.id}/heartbeat`, {
+        slots: 2,
+      })
+    ).body.runs.length;
+    expect(after).toBe(before);
+  });
+
   it('centralizes project authorization across session collaboration surfaces', async () => {
     const legacyUser = await login('project-surface-legacy', '7', 'surface-legacy@example.com');
     await api(alice.token, 'POST', `/api/workspaces/${workspaceId}/invites`, {

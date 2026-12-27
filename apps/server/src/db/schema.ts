@@ -489,6 +489,10 @@ export const sessions = pgTable(
     projectId: uuid('project_id').references((): AnyPgColumn => projects.id, {
       onDelete: 'set null',
     }),
+    /** task: implementation work; planning: the project's continuous planning presence. */
+    kind: text('kind', { enum: ['task', 'planning'] })
+      .notNull()
+      .default('task'),
     /** The registered machine running it, and its checkout there. */
     machineId: uuid('machine_id').references((): AnyPgColumn => machines.id, {
       onDelete: 'set null',

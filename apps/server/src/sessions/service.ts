@@ -453,6 +453,7 @@ export class SessionService {
         id: r.id,
         workspaceId: r.workspaceId,
         projectId: r.projectId,
+        kind: r.kind,
         title: r.title,
         branch: r.branch,
         status: r.status,
