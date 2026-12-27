@@ -16,6 +16,8 @@ export const ProjectSchema = z.object({
   archivedAt: z.string().nullable(),
   /** planning: the plan is being shaped; implementation: approved tasks execute. */
   mode: z.enum(['planning', 'implementation']),
+  /** The workspace's zero-friction bucket: projectless creation lands here. Exactly one per workspace. */
+  isDefault: z.boolean(),
   access: ProjectAccessSchema,
   /** Project owners and organization owner/admins may manage participants and invitations. */
   canManage: z.boolean(),

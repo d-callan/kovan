@@ -79,6 +79,7 @@ export class Projects {
       createdAt: row.createdAt.toISOString(),
       archivedAt: row.archivedAt?.toISOString() ?? null,
       mode: row.mode,
+      isDefault: row.isDefault,
       access,
       canManage,
     };

@@ -414,8 +414,11 @@ function NewSessionDialog() {
   useEffect(() => {
     if (open) {
       const preset = presetProject ? orgProjects.find((p) => p.id === presetProject) : null;
-      setWorkspaceId(preset?.workspaceId ?? preferred?.id ?? '');
-      setProjectId(presetProject ?? '');
+      const wsId = preset?.workspaceId ?? preferred?.id ?? '';
+      setWorkspaceId(wsId);
+      // Tasks require projects: open on the workspace's default project, never projectless.
+      const inWs = orgProjects.filter((p) => p.workspaceId === wsId);
+      setProjectId(presetProject ?? inWs.find((p) => p.isDefault)?.id ?? inWs[0]?.id ?? '');
       setTitle('');
       setBranch('');
       setBranchMode('new');
@@ -473,7 +476,11 @@ function NewSessionDialog() {
                 <select
                   className="select"
                   value={workspaceId}
-                  onChange={(e) => setWorkspaceId(e.target.value)}
+                  onChange={(e) => {
+                    setWorkspaceId(e.target.value);
+                    const inWs = orgProjects.filter((p) => p.workspaceId === e.target.value);
+                    setProjectId(inWs.find((p) => p.isDefault)?.id ?? inWs[0]?.id ?? '');
+                  }}
                 >
                   {startable.map((w) => (
                     <option key={w.id} value={w.id}>
@@ -491,7 +498,6 @@ function NewSessionDialog() {
                     value={chosenProject?.id ?? ''}
                     onChange={(e) => setProjectId(e.target.value)}
                   >
-                    <option value="">No project</option>
                     {wsProjects.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.name}
