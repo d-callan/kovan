@@ -75,12 +75,12 @@ export function App() {
         {view !== 'settings' && <ActivityBar />}
         {view !== 'settings' && !navCollapsed && <SideBar />}
         {view === 'sessions' && (
-          <ErrorBoundary label="Sessions">
+          <ErrorBoundary label="Tasks">
             <SessionsPage />
           </ErrorBoundary>
         )}
         {view === 'session' && (
-          <ErrorBoundary label="The session">
+          <ErrorBoundary label="The task">
             <SessionRoom />
           </ErrorBoundary>
         )}

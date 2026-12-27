@@ -28,7 +28,7 @@ function SyncBanner() {
     <div className="sync-banner" role="alert">
       <PauseCircle size={15} />
       <div className="sync-banner-text">
-        <b>{branch ? 'Session paused' : 'Sync paused'}</b>
+        <b>{branch ? 'Task sync paused' : 'Sync paused'}</b>
         <span>{sync.paused.reason}</span>
       </div>
       {branch ? (
@@ -90,7 +90,7 @@ export function WorkspaceView() {
         {workspace.session && (
           <span
             className="ws-worktree"
-            title={`This session's own worktree at ${workspace.root}; your main checkout (${workspace.repoRoot}) is untouched`}
+            title={`This task's own worktree at ${workspace.root}; your main checkout (${workspace.repoRoot}) is untouched`}
           >
             <GitFork size={11} /> worktree · {workspace.session.title}
           </span>

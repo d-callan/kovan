@@ -1081,7 +1081,7 @@ function Organization() {
         {orgs.length > 1 && (
           <Row
             title="Organization"
-            desc="Settings below apply to this one. The sidebar's switcher picks whose workspaces and sessions show."
+            desc="Settings below apply to this one. The sidebar's switcher picks whose workspaces and tasks show."
           >
             <select className="select" value={org.id} onChange={(e) => setOrgId(e.target.value)}>
               {orgs.map((o) => (
@@ -1121,7 +1121,7 @@ function Organization() {
         </Row>
         <Row
           title="Keep transcripts for"
-          desc={`Session transcripts and the final changes of ended sessions hold code. They are redacted for secrets, encrypted, and deleted for good after this many days. ${owner ? 'A shorter time deletes older ones right away.' : 'Only an owner or admin can change this.'}`}
+          desc={`Task transcripts and the final changes of finished tasks hold code. They are redacted for secrets, encrypted, and deleted for good after this many days. ${owner ? 'A shorter time deletes older ones right away.' : 'Only an owner or admin can change this.'}`}
         >
           <div className="retention">
             <input
@@ -3299,7 +3299,7 @@ function Account() {
           </button>
         </div>
       </div>
-      <Row title="Name" desc="How your teammates see you in sessions, comments and invites.">
+      <Row title="Name" desc="How your teammates see you in tasks, comments and invites.">
         <input
           key={user.name}
           className="input"
@@ -3400,7 +3400,7 @@ function Privacy() {
       </Row>
       <Row
         title="Where your code lives"
-        desc="Your repository stays in your local clone; the server never keeps a copy. In a shared session, what agents do and the changes they make reach the server, encrypted, so teammates can follow; they're kept for your organization's retention period (90 days unless changed). What you send an agent goes to the model provider you chose."
+        desc="Your repository stays in your local clone; the server never keeps a copy. In a shared task, what agents do and the changes they make reach the server, encrypted, so teammates can follow; they're kept for your organization's retention period (90 days unless changed). What you send an agent goes to the model provider you chose."
       >
         <span />
       </Row>
@@ -3479,7 +3479,7 @@ function WorkspaceDetails({ workspace }: { workspace: Workspace }) {
       </Row>
       <Row
         title="Base branch"
-        desc={`A session's changes are shown against it, and Kovan never pushes to it for you: that takes a pull request.${only}`}
+        desc={`A task's changes are shown against it, and Kovan never pushes to it for you: that takes a pull request.${only}`}
       >
         <input
           className="input input-narrow mono"
@@ -3512,7 +3512,7 @@ function GitSyncRow({ workspace }: { workspace: Workspace }) {
   return (
     <Row
       title="Automatic Git sync"
-      desc={`While a session runs, everyone's saved work (uncommitted edits too) goes to the team's Git remote every few seconds under hidden refs, and teammates' work comes in; each agent's turn leaves a checkpoint there too. Off: nothing goes out until someone pushes. One switch for everyone in the workspace.${by}${mayFlip ? '' : ' Editors and owners change it.'}`}
+      desc={`While a task is running, everyone's saved work (uncommitted edits too) goes to the team's Git remote every few seconds under hidden refs, and teammates' work comes in; each agent's turn leaves a checkpoint there too. Off: nothing goes out until someone pushes. One switch for everyone in the workspace.${by}${mayFlip ? '' : ' Editors and owners change it.'}`}
     >
       {mayFlip ? (
         <OnOff
@@ -3528,7 +3528,7 @@ function GitSyncRow({ workspace }: { workspace: Workspace }) {
 
 const MODE_HINT: Record<Workspace['mode'], string> = {
   solo: 'One person with their AI agents: no invites, no hand-offs, delegated tasks.',
-  team: 'People work together: shared sessions, plans, approvals by role.',
+  team: 'People work together: shared tasks, plans, approvals by role.',
   adaptive: 'Solo while you are the only person in it, Team once others join.',
 };
 
@@ -3598,7 +3598,7 @@ function AgentLimitRow({ workspace }: { workspace: Workspace }) {
   return (
     <Row
       title="Monthly limit for agents"
-      desc={`${t('What agent work in this workspace may spend each month, all sessions together; at it, agent work pauses. It is separate from per-person provider/account limits.')} ${used}${owner ? '' : ` · ${t('Only owners change it.')}`}`}
+      desc={`${t('What agent work in this workspace may spend each month, all tasks together; at it, agent work pauses. It is separate from per-person provider/account limits.')} ${used}${owner ? '' : ` · ${t('Only owners change it.')}`}`}
     >
       <input
         className="input input-narrow mono"
@@ -3624,8 +3624,8 @@ function AgentLimitRow({ workspace }: { workspace: Workspace }) {
 }
 
 const SCOPE_TEXT: Record<ApiKeyScope, string> = {
-  read: 'Read sessions, plans and agent work — never causes anything to run',
-  dispatch: 'Start sessions: agents that run code on machines',
+  read: 'Read tasks, plans and agent work — never causes anything to run',
+  dispatch: 'Start tasks: agents that run code on machines',
   control: 'Steer, stop and retry running work',
   machine: 'Register machines that execute assigned instructions and push to repositories',
 };
@@ -3845,8 +3845,8 @@ function MachineList({ base }: { base: string }) {
 }
 
 const EVENT_TEXT: Record<WorkspaceEventType, string> = {
-  'session.started': 'Session started',
-  'session.finished': 'Session finished',
+  'session.started': 'Task execution started',
+  'session.finished': 'Task execution finished',
   'session.failed': 'A turn failed',
   'approval.requested': 'Approval asked for',
   'pr.opened': 'Pull request opened',

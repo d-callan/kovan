@@ -84,8 +84,8 @@ export async function checkOverlap(
         people: people(s),
         kind: 'overlapping',
         reason: locked.includes(hit)
-          ? `${hit} is locked in this session`
-          : `${hit} is ${s.touchedFiles.includes(hit) ? 'being changed' : 'planned'} in this session`,
+          ? `${hit} is locked in this task`
+          : `${hit} is ${s.touchedFiles.includes(hit) ? 'being changed' : 'planned'} in this task`,
       });
     else if (input.branch && s.branch === input.branch)
       warnings.push({

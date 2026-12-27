@@ -128,8 +128,7 @@ function Detail({ id }: { id: StepId }) {
           {!signedIn || !user ? (
             <>
               <p>
-                Invites and session alerts go to your email. Sign in first, then confirm the
-                address.
+                Invites and task alerts go to your email. Sign in first, then confirm the address.
               </p>
               <SignInFirst what="Verifying an email" />
             </>
@@ -143,7 +142,7 @@ function Detail({ id }: { id: StepId }) {
             <>
               <p>
                 Open the verification link for {user.email} on this computer to confirm the address.
-                Invites and session alerts go there.
+                Invites and task alerts go there.
               </p>
               <div className="callout">
                 <Mail size={15} /> Didn't get it? Check spam, or resend the link.

@@ -111,7 +111,7 @@ export function ReplayView({ session }: { session: Session }) {
   if (events.length === 0)
     return (
       <div className="replay-empty muted">
-        Nothing recorded yet. Agent work in this session (plans, tasks, checks, costs, tool calls)
+        Nothing recorded yet. Agent work on this task (plans, tasks, checks, costs, tool calls)
         shows up here as it happens.
       </div>
     );

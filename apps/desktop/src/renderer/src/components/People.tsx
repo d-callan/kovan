@@ -27,7 +27,7 @@ import { PageHeader } from './PageHeader';
 import { Avatar, EmptyState } from './ui';
 
 const ROLE_HELP: Record<Role, string> = {
-  viewer: 'Watches sessions, what the agents do and their changes. Changes nothing.',
+  viewer: 'Watches tasks, what the agents do and their changes. Changes nothing.',
   commenter: 'Watches and comments, and can hold a file or task. Runs no agents.',
   editor:
     'Runs their own agents, changes code and pushes branches; spends the team’s AI budget if the team pays. Answers teammates’ agents only if the workspace allows it.',
@@ -282,8 +282,8 @@ function AiTeammateDialog({
           <h2 className="modal-title">{editing ? `Edit ${editing.name}` : 'Add an AI teammate'}</h2>
           <p className="modal-desc">
             An AI teammate is a member of the workspace with its own name and lane. Give it work in
-            a session; when someone delegates work to it, it runs on that person's machine and
-            provider key.
+            a task; when someone delegates work to it, it runs on that person's machine and provider
+            key.
           </p>
           <button type="button" className="icon-btn modal-close" title="Close" onClick={onClose}>
             <X size={15} />
@@ -631,8 +631,7 @@ export function PeoplePage() {
               <div className="group-label">AI teammates</div>
               {ai.length === 0 && (
                 <div className="muted">
-                  No AI teammates yet. Add one so people can mention it or delegate session tasks to
-                  it.
+                  No AI teammates yet. Add one so people can mention it or delegate tasks to it.
                   {teamTarget && (
                     <>
                       {' '}

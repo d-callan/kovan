@@ -223,7 +223,7 @@ function handleMessage(message: ServerMessage): void {
             kind: 'info',
             title: t('Removed from {name}', { name: before.name }),
             message: t(
-              'You no longer have access to {name}: its sessions and teammates are gone from here. Your own files stay as they are.',
+              'You no longer have access to {name}: its tasks and teammates are gone from here. Your own files stay as they are.',
               { name: before.name },
             ),
             sticky: true,
@@ -392,7 +392,7 @@ export async function addWorkspace(chosen?: string): Promise<void> {
       notify({
         kind: 'info',
         title: t('{name} is a workspace in {org} now', { name: workspace.name, org: org.name }),
-        message: `${t('Your files stay on this computer; sessions, plans and comments about it are shared with the people you invite.')}${info.remoteUrl ? '' : ` ${t('It has no Git remote yet, so teammates can watch but not work on the same code.')}`} ${t('Rename it in Settings → Workspaces.')}`,
+        message: `${t('Your files stay on this computer; tasks, plans and comments about it are shared with the people you invite.')}${info.remoteUrl ? '' : ` ${t('It has no Git remote yet, so teammates can watch but not work on the same code.')}`} ${t('Rename it in Settings → Workspaces.')}`,
         sticky: true,
         action: {
           label: t('Invite people'),

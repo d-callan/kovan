@@ -663,7 +663,7 @@ export function registerIpc(deps: IpcDeps): void {
     if (!here || !ws)
       return {
         ok: false,
-        reason: "Open this session's checkout in this window to join.",
+        reason: "Open this task's checkout in this window to join.",
         fix: 'checkout',
       };
     // The same check the chat makes before sending: a key or an added account.
@@ -685,7 +685,7 @@ export function registerIpc(deps: IpcDeps): void {
       if (current !== input.branch && !ws.session)
         return {
           ok: false,
-          reason: `This session works on ${input.branch}; your checkout is on ${current ?? 'a detached HEAD'}. Kovan opens it in its own worktree, leaving your checkout as it is.`,
+          reason: `This task works on ${input.branch}; your checkout is on ${current ?? 'a detached HEAD'}. Kovan opens it in its own worktree, leaving your checkout as it is.`,
           fix: 'checkout',
           branch: input.branch,
         };
@@ -760,7 +760,7 @@ export function registerIpc(deps: IpcDeps): void {
   handle('session:checkoutOf', (_ctx, session) => deps.checkouts.existing(session));
   handle('session:removeCheckout', async (ctx, sessionId) => {
     if (ctx.workspace?.session?.id === sessionId)
-      throw new Error("Open another folder first: this window shows the session's checkout.");
+      throw new Error("Open another folder first: this window shows the task's checkout.");
     await deps.checkouts.remove(sessionId);
   });
   handle('sync:attach', (ctx, link) => deps.sessionSync.attach(requireGitRoot(ctx), link));
@@ -782,7 +782,7 @@ export function registerIpc(deps: IpcDeps): void {
   );
   handle('subagent:start', async (ctx, conversationId, task) => {
     const config = agents(ctx).configOf(conversationId);
-    if (!config?.session) throw new Error('Subagents run beside a session lane.');
+    if (!config?.session) throw new Error('Subagents run beside a task lane.');
     const s = await deps.settings.get();
     // Subagents run on Kovan's own agent; a lane on another harness needs an explicit Kovan
     // step in the execution order to lend a model from.
@@ -816,7 +816,7 @@ export function registerIpc(deps: IpcDeps): void {
   handle('pr:create', async (ctx, sessionId, input) => {
     const root = requireGitRoot(ctx);
     const head = await currentBranch(root);
-    if (!head) throw new Error('Check out the session branch to open a pull request.');
+    if (!head) throw new Error('Check out the task branch to open a pull request.');
     // GitHub needs the branch on the remote first.
     await gitEngine.push(root);
     // A session started for an issue closes it when its pull request merges.

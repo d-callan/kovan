@@ -160,7 +160,7 @@ export async function createPr(
 export async function refreshPr(session: Session): Promise<SessionPr | null> {
   try {
     const pr = await api.invoke('pr:refresh', session.id);
-    if (pr?.state === 'merged') toast(`PR #${pr.number} was merged. The session is complete.`);
+    if (pr?.state === 'merged') toast(`PR #${pr.number} was merged. The task is complete.`);
     return pr;
   } catch (error) {
     reportError(error);

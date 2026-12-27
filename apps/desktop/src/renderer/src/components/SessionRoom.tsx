@@ -697,7 +697,7 @@ function SessionTab({ session }: { session: Session }) {
               className="btn btn-sm btn-danger-ghost"
               onClick={() => void endSession(session)}
             >
-              <Square size={11} /> End session
+              <Square size={11} /> End execution
             </button>
           )}
         </div>
@@ -722,7 +722,7 @@ function SessionTab({ session }: { session: Session }) {
             </>
           ) : (
             <button className="btn btn-sm btn-danger-ghost" onClick={() => setConfirmDelete(true)}>
-              <Trash2 size={12} /> Delete session
+              <Trash2 size={12} /> Delete task
             </button>
           )}
         </div>
@@ -844,7 +844,7 @@ function SessionTab({ session }: { session: Session }) {
         </div>
       )}
       <div className="rail-section">
-        <div className="rail-label">Spent in this session</div>
+        <div className="rail-label">Spent on this task</div>
         <div className="mono small">{formatCost(session.cost)}</div>
       </div>
       {session.touchedFiles.length > 0 && (
@@ -960,7 +960,7 @@ function UsagePanel({ session }: { session: Session }) {
         </div>
       ))}
       <div className="usage-row total">
-        <span>Session</span>
+        <span>Task</span>
         <span className="spacer" />
         <span className="mono small">{formatCost(session.cost)}</span>
       </div>
@@ -1478,7 +1478,7 @@ export function SessionRoom() {
         {joined && !laneHere && session.status === 'active' && (
           <button
             className="btn btn-sm"
-            title="Your lane works in this session's own checkout"
+            title="Your lane works in this task's own checkout"
             onClick={() =>
               void openSessionCheckout(session).then(async (ok) => {
                 if (ok) await openSession(session.id);

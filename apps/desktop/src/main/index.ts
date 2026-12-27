@@ -679,7 +679,7 @@ async function createWindow(folder: string | null = null): Promise<BrowserWindow
     // Kovan's agent hands work to a subagent beside its session lane (as the person can).
     delegate: async (conversationId, task, onSettled) => {
       const config = ctx.agents?.configOf(conversationId);
-      if (!config?.session) throw new Error('Subagents run beside a session lane.');
+      if (!config?.session) throw new Error('Subagents run beside a task lane.');
       const sub = await subagents.start({
         sessionId: config.session.id,
         parentRoot: config.root,

@@ -12,9 +12,6 @@ export const TR: Readonly<Record<string, string>> = {
     'Önce bir YZ ajanıyla, sonra ekibinizle kod yazmaya başlamanız için birkaç adım. Buraya istediğiniz zaman sol çubuktaki',
   'A plugin with this name is installed: use its Check for update instead.':
     'Bu adla bir eklenti zaten kurulu: onun yerine o eklentinin Güncellemeyi denetle düğmesini kullanın.',
-  "A session is a task you share with teammates: everyone's agents work side by side on one branch, and you see each other's work live. Sessions need an account.":
-    'Oturum, ekip arkadaşlarınızla paylaştığınız bir görevdir: herkesin ajanı tek bir dalda yan yana çalışır ve birbirinizin işini canlı görürsünüz. Oturumlar için hesap gerekir.',
-  'A shared session': 'Paylaşılan bir oturum',
   'A shorter time deletes older ones right away.':
     'Daha kısa bir süre seçerseniz eskiler hemen silinir.',
   'A side task for a subagent…': 'Alt ajan için bir yan görev…',
@@ -157,9 +154,7 @@ export const TR: Readonly<Record<string, string>> = {
   'Automatic Git sync': 'Otomatik Git eşitlemesi',
   Awaiting: 'Bekliyor',
   'Back one event': 'Bir olay geri',
-  'Back to Sessions': 'Oturumlara dön',
   'Back to app': 'Uygulamaya dön',
-  'Back to session': 'Oturuma dön',
   'Background agents': 'Arka plan ajanları',
   'Background work': 'Arka plan işleri',
   'Base branch': 'Temel dal',
@@ -216,7 +211,6 @@ export const TR: Readonly<Record<string, string>> = {
   Comment: 'Yorum yap',
   'Comment on these lines': 'Bu satırlara yorum yap',
   'Comment on this moment': 'Bu ana yorum yap',
-  'Comment on this session': 'Bu oturuma yorum yap',
   Comments: 'Yorumlar',
   'Comments are shared with your team. Open a shared workspace to see and add them.':
     'Yorumlar ekibinizle paylaşılır. Görmek ve eklemek için paylaşılan bir çalışma alanı açın.',
@@ -311,10 +305,7 @@ export const TR: Readonly<Record<string, string>> = {
   'Edits and runs anything without asking': 'Sormadan her şeyi düzenler ve çalıştırır',
   'Edits files, asks before commands': 'Dosyaları düzenler, komutlardan önce sorar',
   Email: 'E-posta',
-  'End session': 'Oturumu bitir',
   Ended: 'Bitti',
-  'Ended sessions land here with their transcript and final diff.':
-    "Biten oturumlar dökümü ve son diff'iyle buraya düşer.",
   'Enter sends · Shift+Enter adds a line · Esc stops':
     'Enter gönderir · Shift+Enter satır ekler · Esc durdurur',
   Error: 'Hata',
@@ -339,8 +330,6 @@ export const TR: Readonly<Record<string, string>> = {
   'Fix the lobby join race': 'Lobiye katılmadaki yarış durumunu düzelt',
   'Folder inside it (optional)': 'İçindeki klasör (isteğe bağlı)',
   'Folder or branch…': 'Klasör veya dal…',
-  "Following along shows the team's sessions, every agent's work and its changes, and lets you comment. Downloading needs access to the repository on GitHub: if it fails, ask the person who invited you to add you there.":
-    "İzlerken ekibin oturumlarını, her ajanın işini ve değişikliklerini görür, yorum yapabilirsiniz. İndirmek için GitHub'daki depoya erişiminiz olmalı: başarısız olursa sizi davet eden kişiden sizi oraya eklemesini isteyin.",
   'Font family': 'Yazı tipi',
   'Font size': 'Yazı boyutu',
   'For good, on every device. It can&apos;t be undone.':
@@ -378,9 +367,7 @@ export const TR: Readonly<Record<string, string>> = {
   'Go to Editor': 'Düzenleyiciye git',
   'Go to File…': 'Dosyaya git…',
   'Go to People': "Kişiler'e git",
-  'Go to Sessions': "Oturumlar'a git",
   'Go to file': 'Dosyaya git',
-  'Go to sessions': 'Oturumlara git',
   'Go to the Agent map': 'Ajan haritasına git',
   "Go to the agent's waiting question": 'Ajanın bekleyen sorusuna git',
   "Goes to GitHub as you, with git's credentials":
@@ -436,8 +423,6 @@ export const TR: Readonly<Record<string, string>> = {
   'JevRouter (picks per step)': 'JevRouter (her adımda seçer)',
   Join: 'Katıl',
   'Join with your agent': 'Ajanınızla katılın',
-  'Join with your agent to take a lane. Everyone in the session sees every lane live; watchers are visible too.':
-    'Bir şerit almak için ajanınızla katılın. Oturumdaki herkes her şeridi canlı görür; izleyenler de görünür.',
   'Just follow along': 'Yalnızca izle',
   'Keep it': 'Bende kalsın',
   'Keep mine': 'Benimkini koru',
@@ -548,13 +533,10 @@ export const TR: Readonly<Record<string, string>> = {
   'New key': 'Yeni anahtar',
   'New organization': 'Yeni kuruluş',
   'New organization…': 'Yeni kuruluş…',
-  'New session': 'Yeni oturum',
   'New chat': 'Yeni sohbet',
-  'Session deleted.': 'Oturum silindi.',
   'Delete for good? Its transcript, plan, comments and changes go with it.':
     'Kalıcı olarak silinsin mi? Dökümü, planı, yorumları ve değişiklikleri de gider.',
   'Delete now': 'Şimdi sil',
-  'Delete session': 'Oturumu sil',
   online: 'çevrimiçi',
   offline: 'çevrimdışı',
   'whole organization': 'tüm kuruluş',
@@ -572,10 +554,6 @@ export const TR: Readonly<Record<string, string>> = {
   'How the workspace shows for everyone in it.':
     'Çalışma alanının içindeki herkese nasıl göründüğü.',
   'Its icon in the sidebar.': 'Kenar çubuğundaki simgesi.',
-  "A session's changes are shown against it, and Kovan never pushes to it for you: that takes a pull request.":
-    'Bir oturumun değişiklikleri buna göre gösterilir ve Kovan sizin yerinize ona asla push etmez: bu bir pull request gerektirir.',
-  "While a session runs, everyone's saved work (uncommitted edits too) goes to the team's Git remote every few seconds under hidden refs, and teammates' work comes in; each agent's turn leaves a checkpoint there too. Off: nothing goes out until someone pushes. One switch for everyone in the workspace.":
-    'Bir oturum çalışırken herkesin kaydedilmiş işi (kaydedilmemiş düzenlemeler dahil) birkaç saniyede bir ekibin Git uzak deposuna gizli referanslarla gider ve ekip arkadaşlarının işi gelir; her ajanın turu orada da bir kontrol noktası bırakır. Kapalıyken: biri push edene kadar hiçbir şey dışarı çıkmaz. Çalışma alanındaki herkes için tek anahtar.',
   "Who may approve a teammate's agent's commands and give it work (which runs, and is paid for, on that teammate's account). Its own person always may.":
     'Bir ekip arkadaşının ajanının komutlarını kimlerin onaylayıp ona iş verebileceği (iş, o ekip arkadaşının hesabında çalışır ve onun hesabından ödenir). Ajanın kendi sahibi her zaman yapabilir.',
   'Keys and webhooks that reach only {name}. For all your workspaces at once, use':
@@ -599,7 +577,6 @@ export const TR: Readonly<Record<string, string>> = {
     'Kendi aboneliğinizde çalışır: kullanım başına ücret yok.',
   'A task for a lead': 'Lider için görev',
   'Write the goal; a team opens': 'Hedefi yazın, bir takım açılır',
-  'New session, by hand': 'Yeni oturum, elle',
   'A new task for a lead': 'Lider için yeni bir görev',
   'Write the goal; the lead opens its own agents and you watch their screens.':
     'Hedefi yazın; lider kendi ajanlarını açar, siz ekranlarını izlersiniz.',
@@ -693,7 +670,6 @@ export const TR: Readonly<Record<string, string>> = {
   'It goes to your agent. Share this folder and sign in to let a lead open a whole team.':
     'Ajanınıza gider. Bir liderin tüm takımı açabilmesi için giriş yapın ve bu klasörü paylaşın.',
   'Start with a lead': 'Lidere başlat',
-  'New session, set up by hand': 'Yeni oturum, elle kurulum',
   'Just a chat with one agent': 'Yalnızca tek bir ajanla sohbet',
   '{names} joined the workspace as AI teammates.':
     '{names} çalışma alanına YZ ekip arkadaşı olarak katıldı.',
@@ -707,8 +683,6 @@ export const TR: Readonly<Record<string, string>> = {
   'you can approve tasks': 'görevleri onaylayabilirsiniz',
   'No conflicts. When you and a teammate change the same lines, both versions are kept here to compare and pick; nothing is overwritten.':
     'Çakışma yok. Siz ve bir ekip arkadaşınız aynı satırları değiştirirseniz, ikisi de burada karşılaştırıp seçmeniz için saklanır; hiçbir şey ezilmez.',
-  'Nothing recorded yet. Agent work in this session (plans, tasks, checks, costs, tool calls) shows up here as it happens.':
-    'Henüz kayıt yok. Bu oturumdaki ajan işi (planlar, görevler, kontroller, maliyetler, araç çağrıları) oldukça burada görünür.',
   "{keys} to post · comments don't use any model":
     '{keys} ile gönder · yorumlar hiçbir modeli kullanmaz',
   'No plan yet. Add steps below, or let an agent propose a split.':
@@ -719,8 +693,6 @@ export const TR: Readonly<Record<string, string>> = {
     'Güncellemeyi bitirmek için yeniden başlatın. Çalışan ajanlar uygulama yeniden başlayınca durur.',
   '{name} mentioned you': '{name} sizi andı',
   'Removed from {name}': '{name} çalışma alanından çıkarıldınız',
-  'You no longer have access to {name}: its sessions and teammates are gone from here. Your own files stay as they are.':
-    'Artık {name} çalışma alanına erişiminiz yok: oturumları ve ekip arkadaşları buradan kalktı. Kendi dosyalarınız olduğu gibi kalır.',
   "You're {role} in {name} now": 'Artık {name} içinde {role}siniz',
   'Cloning {url}…': '{url} klonlanıyor…',
   '{name} joined': '{name} katıldı',
@@ -739,8 +711,6 @@ export const TR: Readonly<Record<string, string>> = {
   '{name} was already a workspace; this folder is now linked to it.':
     '{name} zaten bir çalışma alanıydı; bu klasör artık ona bağlandı.',
   '{name} is a workspace in {org} now': '{name} artık {org} içinde bir çalışma alanı',
-  'Your files stay on this computer; sessions, plans and comments about it are shared with the people you invite.':
-    'Dosyalarınız bu bilgisayarda kalır; onunla ilgili oturumlar, planlar ve yorumlar davet ettiğiniz kişilerle paylaşılır.',
   'It has no Git remote yet, so teammates can watch but not work on the same code.':
     'Henüz Git uzak deposu yok; ekip arkadaşları izleyebilir ama aynı kod üzerinde çalışamaz.',
   'Rename it in Settings → Workspaces.':
@@ -754,10 +724,6 @@ export const TR: Readonly<Record<string, string>> = {
     "Kovan, ekip arkadaşlarını kullanıcı adıyla davet etmek ve ileride pull request açmak için GitHub'ı kullanır. Yerel git kimlik bilgileriniz ve SSH anahtarlarınız bu makinede kalır.",
   'Kovan tells you when an agent finishes or needs your approval, so you can work elsewhere while it runs. Notifications only appear while Kovan is in the background.':
     'Bir ajan bitince ya da onayınıza ihtiyaç duyunca Kovan size haber verir; o çalışırken başka yerde çalışabilirsiniz. Bildirimler yalnızca Kovan arka plandayken görünür.',
-  'A session is one task your team works on together, on its own Git branch. Everyone in it brings their own AI agent, and all of them see what each agent does as it happens.':
-    'Oturum, ekibinizin kendi Git dalında birlikte çalıştığı tek bir görevdir. İçindeki herkes kendi YZ ajanını getirir ve hepsi her ajanın yaptığını anında görür.',
-  'Working alone? The agent chat is enough; sessions are for working with others.':
-    'Yalnız mı çalışıyorsunuz? Ajan sohbeti yeterli; oturumlar başkalarıyla çalışmak içindir.',
   'Connect {name} to agents': '{name} klasörünü ajanlara bağla',
   'Detected. Native support is planned; use it from the terminal for now.':
     'Algılandı. Yerel destek planlanıyor; şimdilik terminalden kullanın.',
@@ -818,8 +784,6 @@ export const TR: Readonly<Record<string, string>> = {
   'Development builds do not update themselves.': 'Geliştirme sürümleri kendini güncellemez.',
   'Click a shortcut, then press the new key combination. Escape cancels.':
     'Bir kısayola tıklayın, sonra yeni tuş birleşimine basın. Escape iptal eder.',
-  'Session transcripts and the final changes of ended sessions hold code. They are redacted for secrets, encrypted, and deleted for good after this many days. A shorter time deletes older ones right away.':
-    'Oturum dökümleri ve biten oturumların son değişiklikleri kod içerir. Gizli bilgilerden arındırılır, şifrelenir ve bu kadar gün sonra kalıcı olarak silinir. Daha kısa bir süre, eski olanları hemen siler.',
   'One API key, one webhook and one event stream for all of': 'Tüm',
   "'s workspaces, those made later too; machines registered here serve every workspace whose repository they hold. Usually what you want; Settings → Workspaces has the same for one workspace only.":
     'çalışma alanları için tek API anahtarı, tek webhook ve tek olay akışı; sonradan yapılanlar da dahil; burada kayıtlı makineler deposuna sahip olduğu her çalışma alanına hizmet verir. Genelde istediğiniz budur; Ayarlar → Çalışma alanları aynısını yalnız tek çalışma alanı için sunar.',
@@ -839,10 +803,6 @@ export const TR: Readonly<Record<string, string>> = {
   'No changes.': 'Değişiklik yok.',
   'The Brain keeps what your team decided and learned (conventions, gotchas, why the code is the way it is), and every AI agent working in the workspace reads it.':
     'Brain, ekibinizin kararlarını ve öğrendiklerini (kurallar, tuzaklar, kodun neden böyle olduğu) saklar ve çalışma alanındaki her YZ ajanı bunu okur.',
-  'A session is one task your team works on together. Teammates join with their own AI agents, and everyone sees what each agent does as it happens.':
-    'Oturum, ekibinizin birlikte çalıştığı tek bir görevdir. Ekip arkadaşları kendi YZ ajanlarıyla katılır ve herkes her ajanın yaptığını anında görür.',
-  'How your teammates see you in sessions, comments and invites.':
-    'Ekip arkadaşlarınızın sizi oturumlarda, yorumlarda ve davetlerde nasıl gördüğü.',
   'Deletes your account and the workspaces only you are in. Shared workspaces stay with your teammates.':
     'Hesabınızı ve yalnızca sizin olduğunuz çalışma alanlarını siler. Paylaşılan çalışma alanları ekip arkadaşlarınızda kalır.',
   'Commit every change, then push with your Git credentials':
@@ -883,8 +843,6 @@ export const TR: Readonly<Record<string, string>> = {
   'No email address': 'E-posta adresi yok',
   'No eval results yet. Run `pnpm --filter @kovan/jevrouter eval` to measure models on the task set.':
     'Henüz değerlendirme sonucu yok. Modelleri görev setinde ölçmek için `pnpm --filter @kovan/jevrouter eval` çalıştırın.',
-  'No final diff was saved for this session.': 'Bu oturum için son diff kaydedilmedi.',
-  'No finished sessions yet': 'Henüz biten oturum yok',
   'No keys yet.': 'Henüz anahtar yok.',
   'No machines yet.': 'Henüz makine yok.',
   'No matches': 'Eşleşme yok',
@@ -894,7 +852,6 @@ export const TR: Readonly<Record<string, string>> = {
     'Henüz mesaj yok. Ajanlar birbirine ihtiyaç duyduğunda buraya yazar.',
   'No one here yet': 'Burada henüz kimse yok',
   'No one here yet.': 'Burada henüz kimse yok.',
-  'No sessions here yet': 'Burada henüz oturum yok',
   'No skills yet': 'Henüz beceri yok',
   'No tasks yet.': 'Henüz görev yok.',
   'No webhooks yet.': 'Henüz webhook yok.',
@@ -945,7 +902,6 @@ export const TR: Readonly<Record<string, string>> = {
   'Open Agents': "Ajanlar'ı aç",
   'Open People': "Kişiler'i aç",
   'Open Repository…': 'Depo aç…',
-  'Open Sessions to pick it up.': "Devralmak için Oturumlar'ı açın.",
   'Open Settings': "Ayarlar'ı aç",
   'Open a GitHub issue for:': "Şunun için GitHub issue'su aç:",
   'Open a GitHub issue from this comment': "Bu yorumdan GitHub issue'su aç",
@@ -965,7 +921,6 @@ export const TR: Readonly<Record<string, string>> = {
   'OpenRouter connected': 'OpenRouter bağlandı',
   "Opened here but not shared: teammates don't see these. Share one to work on it together.":
     'Burada açık ama paylaşılmamış: ekip arkadaşlarınız bunları görmez. Birlikte çalışmak için birini paylaşın.',
-  'Opening the session…': 'Oturum yükleniyor…',
   'Opens a terminal to sign this account in': 'Bu hesapla giriş yapmak için bir terminal açar',
   'Opens the sign-in page in your browser': 'Giriş sayfasını tarayıcınızda açar',
   'Or, instead of a key:': 'Ya da anahtar yerine:',
@@ -991,8 +946,6 @@ export const TR: Readonly<Record<string, string>> = {
   'People and AI teammates': 'Kişiler ve YZ ekip arkadaşları',
   'People join a workspace: a project folder you share. Add one, then invite teammates or add AI teammates to it.':
     'Kişiler bir çalışma alanına katılır: paylaştığınız bir proje klasörü. Bir tane ekleyin, sonra ekip arkadaşlarını davet edin ya da YZ ekip arkadaşları ekleyin.',
-  'People work together: shared sessions, plans, approvals by role.':
-    'Kişiler birlikte çalışır: paylaşılan oturumlar, planlar, role göre onaylar.',
   'Per 1M tokens it reads': 'Okuduğu 1M token başına',
   'Per 1M tokens it reads again from its cache (cheaper)':
     'Önbelleğinden yeniden okuduğu 1M token başına (daha ucuz)',
@@ -1028,8 +981,6 @@ export const TR: Readonly<Record<string, string>> = {
   'Privacy policy': 'Gizlilik politikası',
   'Privacy settings': 'Gizlilik ayarları',
   Prompt: 'İstem',
-  'Prompt your agent below. Everyone in the session sees this lane live.':
-    'Ajanınıza aşağıdan yazın. Oturumdaki herkes bu şeridi canlı görür.',
   'Proposed code (replaces these lines)': 'Önerilen kod (bu satırların yerine geçer)',
   'Provider or model removed: skipped': 'Sağlayıcı ya da model kaldırılmış: atlandı',
   'Pull request merged': 'Pull request birleştirildi',
@@ -1105,7 +1056,6 @@ export const TR: Readonly<Record<string, string>> = {
   'Search files by name…': 'Dosyaları ada göre ara…',
   'Search models': 'Model ara',
   'Search notes': 'Not ara',
-  'Search sessions': 'Oturum ara',
   'Search settings': 'Ayarlarda ara',
   'See what to install': 'Neyin kurulacağını gör',
   'Select to take over': 'Devralmak için seçin',
@@ -1119,23 +1069,11 @@ export const TR: Readonly<Record<string, string>> = {
   'Send test': 'Deneme gönder',
   'Send verification link': 'Doğrulama bağlantısı gönder',
   Server: 'Sunucu',
-  Session: 'Oturum',
-  'Session ended. It is in History now.': "Oturum bitti. Artık Geçmiş'te.",
-  'Session finished': 'Oturum bitti',
-  'Session paused': 'Oturum duraklatıldı',
-  'Session started': 'Oturum başladı',
-  Sessions: 'Oturumlar',
-  'Sessions are shared': 'Oturumlar paylaşılır',
-  'Sessions live in a shared workspace: a repository your team works on together. Share a folder to make one; then you can start a session in it and invite people.':
-    'Oturumlar paylaşılan bir çalışma alanında bulunur: ekibinizin birlikte çalıştığı bir depo. Oluşturmak için bir klasör paylaşın; sonra içinde oturum başlatıp kişileri davet edebilirsiniz.',
-  'Sessions: shared tasks': 'Oturumlar: paylaşılan görevler',
   'Set it up': 'Kur',
   'Set up': 'Kur',
   'Set up the workspace': 'Çalışma alanını kur',
   Settings: 'Ayarlar',
   'Settings below': 'Aşağıdaki ayarlar',
-  "Settings below apply to this one. The sidebar's switcher picks whose workspaces and sessions show.":
-    'Aşağıdaki ayarlar bunun için geçerlidir. Kenar çubuğundaki seçici, kimin çalışma alanlarının ve oturumlarının görüneceğini belirler.',
   Setup: 'Kurulum',
   Share: 'Paylaş',
   'Share a folder': 'Klasör paylaş',
@@ -1146,8 +1084,6 @@ export const TR: Readonly<Record<string, string>> = {
   'Show sidebar': 'Kenar çubuğunu göster',
   'Show the receipt': 'Makbuzu göster',
   'Sign in': 'Giriş yap',
-  'Sign in and add a shared workspace to start a session with your team.':
-    'Ekibinizle oturum başlatmak için giriş yapın ve paylaşılan bir çalışma alanı ekleyin.',
   'Sign in or create an account': 'Giriş yapın ya da hesap oluşturun',
   'Sign in to invite': 'Davet için giriş yapın',
   'Sign in to see your organization.': 'Kuruluşunuzu görmek için giriş yapın.',
@@ -1176,7 +1112,6 @@ export const TR: Readonly<Record<string, string>> = {
   'Source control': 'Kaynak denetimi',
   'Spaces per indentation level.': 'Girinti düzeyi başına boşluk.',
   Spend: 'Harcama',
-  'Spent in this session': 'Bu oturumda harcanan',
   'Spent so far': 'Şimdiye kadar harcanan',
   Split: 'Bölüş',
   Stage: 'Hazırla',
@@ -1185,8 +1120,6 @@ export const TR: Readonly<Record<string, string>> = {
   Start: 'Başla',
   "Start here: which AI agents work for you (Kovan's own, Claude Code, Codex), in what order, and what they may do.":
     "Buradan başlayın: sizin için hangi YZ ajanlarının çalışacağı (Kovan'ın kendi ajanı, Claude Code, Codex), hangi sırayla ve neler yapabilecekleri.",
-  'Start session': 'Oturumu başlat',
-  'Start your first session': 'İlk oturumunuzu başlatın',
   Starting: 'Başlıyor',
   'Starts when needed': 'Gerektiğinde başlar',
   'Starts without asking from now on, until the file changes (Settings → Agents → MCP servers)':
@@ -1201,8 +1134,6 @@ export const TR: Readonly<Record<string, string>> = {
   'Subagent started in its own worktree. Your lane keeps going.':
     'Alt ajan kendi çalışma kopyasında başladı. Şeridiniz devam ediyor.',
   Subagents: 'Alt ajanlar',
-  'Subagents run beside a session lane: open a session and take a lane first.':
-    'Alt ajanlar bir oturum şeridinin yanında çalışır: önce bir oturuma girip şerit alın.',
   'Suggest a change': 'Değişiklik öner',
   'Suggest a team': 'Ekip öner',
   Suggestion: 'Öneri',
@@ -1214,6 +1145,35 @@ export const TR: Readonly<Record<string, string>> = {
   Takeovers: 'Devralmalar',
   Task: 'Görev',
   Tasks: 'Görevler',
+  'Task deleted.': 'Görev silindi.',
+  'Tasks: shared work': 'Görevler: paylaşılan iş',
+  'Go to Tasks': 'Görevlere git',
+  "Settings below apply to this one. The sidebar's switcher picks whose workspaces and tasks show.":
+    'Aşağıdaki ayarlar bunun için geçerlidir. Kenar çubuğundaki seçici, kimin çalışma alanlarının ve görevlerinin görüneceğini belirler.',
+  'Task transcripts and the final changes of finished tasks hold code. They are redacted for secrets, encrypted, and deleted for good after this many days. A shorter time deletes older ones right away.':
+    'Görev dökümleri ve biten görevlerin son değişiklikleri kod içerir. Gizli bilgilerden arındırılır, şifrelenir ve bu kadar gün sonra kalıcı olarak silinir. Daha kısa bir süre, eski olanları hemen siler.',
+  'How your teammates see you in tasks, comments and invites.':
+    'Ekip arkadaşlarınızın sizi görevlerde, yorumlarda ve davetlerde nasıl gördüğü.',
+  "Your repository stays in your local clone; the server never keeps a copy. In a shared task, what agents do and the changes they make reach the server, encrypted, so teammates can follow; they're kept for your organization's retention period (90 days unless changed). What you send an agent goes to the model provider you chose.":
+    'Deponuz yerel klonunuzda kalır; sunucu asla kopyasını tutmaz. Paylaşılan bir görevde ajanların yaptıkları ve yaptıkları değişiklikler, ekip arkadaşlarınız izleyebilsin diye şifrelenmiş olarak sunucuya ulaşır; kuruluşunuzun saklama süresi boyunca tutulur (değiştirilmediyse 90 gün). Bir ajana gönderdikleriniz seçtiğiniz model sağlayıcısına gider.',
+  "A task's changes are shown against it, and Kovan never pushes to it for you: that takes a pull request.":
+    'Bir görevin değişiklikleri buna göre gösterilir ve Kovan sizin yerinize ona asla push etmez: bu bir pull request gerektirir.',
+  "While a task is running, everyone's saved work (uncommitted edits too) goes to the team's Git remote every few seconds under hidden refs, and teammates' work comes in; each agent's turn leaves a checkpoint there too. Off: nothing goes out until someone pushes. One switch for everyone in the workspace.":
+    'Bir görev çalışırken herkesin kaydedilmiş işi (kaydedilmemiş düzenlemeler dahil) birkaç saniyede bir ekibin Git uzak deposuna gizli referanslarla gider ve ekip arkadaşlarının işi gelir; her ajanın turu orada da bir kontrol noktası bırakır. Kapalıyken: biri push edene kadar hiçbir şey dışarı çıkmaz. Çalışma alanındaki herkes için tek anahtar.',
+  'People work together: shared tasks, plans, approvals by role.':
+    'Kişiler birlikte çalışır: paylaşılan görevler, planlar, role göre onaylar.',
+  'What agent work in this workspace may spend each month, all tasks together; at it, agent work pauses. It is separate from per-person provider/account limits.':
+    'Ajan işinin bu çalışma alanında bir ayda harcayabileceği tutar, tüm görevler birlikte; sınıra ulaşıldığında ajan işi duraklar. Kişi başına sağlayıcı/hesap sınırlarından ayrıdır.',
+  'You no longer have access to {name}: its tasks and teammates are gone from here. Your own files stay as they are.':
+    'Artık {name} çalışma alanına erişiminiz yok: görevleri ve ekip arkadaşları buradan kalktı. Kendi dosyalarınız olduğu gibi kalır.',
+  'Your files stay on this computer; tasks, plans and comments about it are shared with the people you invite.':
+    'Dosyalarınız bu bilgisayarda kalır; onunla ilgili görevler, planlar ve yorumlar davet ettiğiniz kişilerle paylaşılır.',
+  'Your own folders with your own AI keys. Teams, shared tasks and the phone app need an account; you can sign in any time from Settings.':
+    "Kendi klasörleriniz ve kendi YZ anahtarlarınız. Ekipler, paylaşılan görevler ve telefon uygulaması için hesap gerekir; istediğiniz zaman Ayarlar'dan giriş yapabilirsiniz.",
+  'The organization whose workspaces and tasks show':
+    'Çalışma alanları ve görevleri gösterilen kuruluş',
+  'Prompt your agent below. Everyone in the task sees this lane live.':
+    'Ajanınıza aşağıdan yazın. Görevdeki herkes bu şeridi canlı görür.',
   'Tax ID': 'Vergi numarası',
   Team: 'Ekip',
   'Teammates join shared workspaces, which need an account. Sign in from Settings → Account.':
@@ -1238,10 +1198,7 @@ export const TR: Readonly<Record<string, string>> = {
   'The first one comes at the start of next month.': 'İlki gelecek ayın başında gelir.',
   'The lead splits the goal and reviews the results': 'Lider hedefi böler ve sonuçları inceler',
   'The note still holds as written': 'Not yazıldığı gibi hâlâ geçerli',
-  'The organization whose workspaces and sessions show':
-    'Çalışma alanları ve oturumları gösterilen kuruluş',
   'The payment failed again.': 'Ödeme yine başarısız oldu.',
-  'The session': 'Oturum',
   'The shared goal, e.g. Add total, product and mean helpers with tests':
     'Ortak hedef, ör. Testleriyle birlikte toplam, çarpım ve ortalama yardımcıları ekle',
   'The system did not show it.': 'Sistem bunu göstermedi.',
@@ -1274,14 +1231,9 @@ export const TR: Readonly<Record<string, string>> = {
   'This folder is not a git repository.': 'Bu klasör bir git deposu değil.',
   'This folder isn&apos;t a Git repository, so Kovan can&apos;t show or undo what the agent changes here.':
     'Bu klasör bir Git deposu değil; bu yüzden Kovan, ajanın burada değiştirdiklerini gösteremez ya da geri alamaz.',
-  'This map shows every AI agent working in your team, session by session. Add a workspace and start a session to see them here.':
-    'Bu harita ekibinizde çalışan her YZ ajanını oturum oturum gösterir. Onları burada görmek için bir çalışma alanı ekleyip oturum başlatın.',
-  'This map shows every AI agent working in your team, session by session. None is working right now.':
-    'Bu harita ekibinizde çalışan her YZ ajanını oturum oturum gösterir. Şu an hiçbiri çalışmıyor.',
   'This one is wrong or out of date': 'Bu yanlış ya da güncel değil',
   'This repository': 'Bu depo',
   'This repository (Claude Code)': 'Bu depo (Claude Code)',
-  'This session has ended.': 'Bu oturum bitti.',
   'This tool runs without asking from now on (Settings → Agents)':
     'Bu araç artık sormadan çalışır (Ayarlar → Ajanlar)',
   'This workspace has no repository yet.': 'Bu çalışma alanının henüz deposu yok.',
@@ -1383,8 +1335,6 @@ export const TR: Readonly<Record<string, string>> = {
   'Word wrap': 'Sözcük kaydırma',
   'Work was handed to you': 'İş size devredildi',
   Working: 'Çalışıyor',
-  "Working alone? You don't need a session: give your agent a task in the chat on the right.":
-    'Tek başına mı çalışıyorsunuz? Oturuma gerek yok: ajanınıza sağdaki sohbetten görev verin.',
   'Working out what it would delete…': 'Neyin silineceği hesaplanıyor…',
   'Working…': 'Çalışıyor…',
   Workspace: 'Çalışma alanı',
@@ -1437,12 +1387,8 @@ export const TR: Readonly<Record<string, string>> = {
     'Yönlendirmeniz geri geldi: tur, ajan onu almadan bitti.',
   'Your lane runs on another machine. Open this workspace here to prompt from this one.':
     'Şeridiniz başka bir makinede çalışıyor. Bu makineden yazmak için bu çalışma alanını burada açın.',
-  "Your lane works in this session's own checkout":
-    'Şeridiniz bu oturumun kendi yerel kopyasında çalışır',
   'Your list': 'Listeniz',
   'Your order': 'Sıranız',
-  "Your repository stays in your local clone; the server never keeps a copy. In a shared session, what agents do and the changes they make reach the server, encrypted, so teammates can follow; they're kept for your organization's retention period (90 days unless changed). What you send an agent goes to the model provider you chose.":
-    'Deponuz yerel klonunuzda kalır; sunucu asla kopyasını tutmaz. Paylaşılan bir oturumda ajanların yaptıkları ve yaptıkları değişiklikler, ekip arkadaşlarınız izleyebilsin diye şifrelenmiş olarak sunucuya ulaşır; kuruluşunuzun saklama süresi boyunca tutulur (değiştirilmediyse 90 gün). Bir ajana gönderdikleriniz seçtiğiniz model sağlayıcısına gider.',
   'Your skills folder': 'Beceri klasörünüz',
   "Your team's memory": 'Ekibinizin hafızası',
   'Your workspaces and teammates are synced.':

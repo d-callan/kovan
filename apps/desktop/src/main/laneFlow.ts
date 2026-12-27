@@ -183,7 +183,7 @@ export class LaneFlow {
       throw new Error(
         execution
           ? `${execution.harness} isn't configured on this machine for the assigned work.`
-          : 'Configure a runnable agent before joining a session.',
+          : 'Configure a runnable agent before joining a task.',
       );
     if (!session.participants.some((p) => p.userId === me.id && p.mode === 'join'))
       await this.deps.brain.request('POST', `/api/sessions/${session.id}/join`, {
@@ -320,7 +320,7 @@ export class LaneFlow {
         ? `${resume} Start your reply with exactly "${resume}" and continue with that step: ${resumeStep!.title}.`
         : 'Continue the work below.',
       '',
-      `You are taking over ${from}'s work in the shared session "${session.title}"${c?.reason ? ` (${c.reason})` : ''}. ` +
+      `You are taking over ${from}'s work in the shared task "${session.title}"${c?.reason ? ` (${c.reason})` : ''}. ` +
         (applied === 'none'
           ? 'No snapshot of their checkout could be applied; check the code before assuming anything.'
           : `Their work is in this checkout now, from ${ago(h.snapshotAt)}.`),

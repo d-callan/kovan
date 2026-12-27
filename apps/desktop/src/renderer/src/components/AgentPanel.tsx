@@ -299,7 +299,7 @@ function excerptOf(item: ChatItem): string {
 const TEAMMATE_STATUS: Record<Extract<ChatItem, { kind: 'teammate' }>['status'], string> = {
   working: 'looking into it…',
   answered: 'answered',
-  changed: 'answered · its change joined the session',
+  changed: 'answered · its change joined the task',
   failed: "couldn't finish",
   stopped: 'stopped',
 };
@@ -1238,7 +1238,7 @@ export function Composer() {
       if (!conversation?.session) {
         notify({
           kind: 'info',
-          message: 'Subagents run beside a session lane: open a session and take a lane first.',
+          message: 'Subagents run beside a lane: open a task and take a lane first.',
         });
         return;
       }
@@ -1790,7 +1790,6 @@ export function Composer() {
 }
 
 export function AgentPanel() {
-  const providers = useStore((s) => s.providers);
   const isRepo = useStore((s) => s.workspace?.isRepo ?? true);
   const conversation = useStore((s) => s.conversation);
   const conversations = useStore((s) => s.conversations);
@@ -1815,12 +1814,6 @@ export function AgentPanel() {
   // Claude Code, Codex and custom providers run on the person's own account; no OpenRouter key needed.
   const orderedAgent = settings.agentOrder[0];
   const harness: Harness = conversation?.harness ?? orderedAgent?.harness ?? 'kovan';
-  const readiness = useReadiness({
-    auto: conversation ? conversation.auto === true : true,
-    harness,
-    model: conversation?.model ?? orderedAgent?.model ?? JEV_MODEL_ID,
-    account: conversation?.account ?? orderedAgent?.account,
-  });
   const configured = settings.agentOrder.length > 0;
 
   return (

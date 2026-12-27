@@ -307,7 +307,7 @@ export function SessionComments({ session }: { session: Session }) {
       />
       {role && can(role, 'comment.create') && (
         <CommentComposer
-          placeholder="Comment on this session"
+          placeholder="Comment on this task"
           workspaceId={session.workspaceId}
           onSubmit={(body) =>
             addComment(session.workspaceId, {

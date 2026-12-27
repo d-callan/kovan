@@ -323,7 +323,7 @@ function SyncSwitch() {
   const what = paused
     ? `Paused: ${sync.paused?.reason ?? 'the sync stopped'} · Click to try again`
     : sync.enabled
-      ? `Your saved work goes to the session's teammates every few seconds (through the team's Git remote)${sync.lastPushAt ? ` · last sent ${new Date(sync.lastPushAt).toLocaleTimeString()}` : ''}${mayFlip ? ' · Click to turn it off for everyone' : ''}`
+      ? `Your saved work goes to the task's teammates every few seconds (through the team's Git remote)${sync.lastPushAt ? ` · last sent ${new Date(sync.lastPushAt).toLocaleTimeString()}` : ''}${mayFlip ? ' · Click to turn it off for everyone' : ''}`
       : `Off for everyone in this workspace: nothing goes out or comes in${mayFlip ? ' · Click to turn it on' : ''}`;
   return (
     <button

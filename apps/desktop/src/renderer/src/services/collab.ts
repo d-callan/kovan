@@ -300,7 +300,7 @@ function where(anchor: CommentAnchor): string {
     ? `${anchor.path}:${anchor.startLine}${anchor.endLine !== anchor.startLine ? `-${anchor.endLine}` : ''}`
     : anchor.kind === 'transcript'
       ? `a lane's transcript ("${anchor.excerpt}")`
-      : 'the session';
+      : 'the task';
 }
 
 /** The code around a comment on a file or a hunk (ten lines each side), as a fenced block. */
@@ -329,7 +329,7 @@ async function callInFromComment(comment: Comment): Promise<void> {
   const root = all.find((c) => c.id === rootId) ?? comment;
   const sessionId = comment.sessionId ?? root.sessionId;
   if (!sessionId) {
-    toast(`${called.name} works in a session: comment on one to call them in.`, 'error');
+    toast(`${called.name} works on tasks: comment on one to call them in.`, 'error');
     return;
   }
   const thread = [root, ...all.filter((c) => c.parentId === rootId)]

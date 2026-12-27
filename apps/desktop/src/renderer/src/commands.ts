@@ -54,7 +54,7 @@ export const COMMANDS: Command[] = [
     run: () => setState({ palette: 'files' }),
   },
   { id: 'workspace.open', title: 'Open Repository…', run: openWorkspaceDialog },
-  { id: 'go.sessions', title: 'Go to Sessions', run: () => showView('sessions') },
+  { id: 'go.sessions', title: 'Go to Tasks', run: () => showView('sessions') },
   { id: 'go.people', title: 'Go to People', run: () => showView('people') },
   { id: 'go.agents', title: 'Go to the Agent map', run: () => showView('agents') },
   {

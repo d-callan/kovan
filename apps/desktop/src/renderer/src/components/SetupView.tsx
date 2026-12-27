@@ -42,9 +42,9 @@ export function SetupView() {
           </button>
         </div>
         <p className="setup-text muted small">
-          Following along shows the team's sessions, every agent's work and its changes, and lets
-          you comment. Downloading needs access to the repository on GitHub: if it fails, ask the
-          person who invited you to add you there.
+          Following along shows the team's tasks, every agent's work and its changes, and lets you
+          comment. Downloading needs access to the repository on GitHub: if it fails, ask the person
+          who invited you to add you there.
         </p>
       </div>
     </section>

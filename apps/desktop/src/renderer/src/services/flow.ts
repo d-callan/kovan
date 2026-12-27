@@ -74,7 +74,7 @@ function handle(message: ServerMessage): void {
         };
       });
       if (h.kind === 'handoff' && h.status === 'ready' && h.toUserId === me)
-        void api.invoke('app:notify', 'Work was handed to you', 'Open Sessions to pick it up.');
+        void api.invoke('app:notify', 'Work was handed to you', 'Open Tasks to pick it up.');
       if (h.kind === 'takeover' && h.status === 'requested' && h.fromUserId === me)
         notify({
           kind: 'info',

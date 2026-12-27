@@ -243,7 +243,7 @@ export async function deleteSession(session: Session): Promise<void> {
   try {
     await request('DELETE', `/api/sessions/${session.id}`);
     dropSession(session.workspaceId, session.id);
-    toast(t('Session deleted.'));
+    toast(t('Task deleted.'));
   } catch (error) {
     reportError(error);
   }
@@ -448,15 +448,15 @@ async function attachLane(session: Session, agent?: AgentOption): Promise<void> 
 /** The first reason this person can't take a lane here, from what the app already knows. */
 function localBlocker(session: Session): string | null {
   const s = getState();
-  if (!s.signedIn) return 'Sign in to join shared sessions.';
+  if (!s.signedIn) return 'Sign in to join shared tasks.';
   if (s.connection !== 'online') return "You're offline; joining needs the Kovan server.";
   const role = workspaceOf(session.workspaceId)?.role;
   if (!role || !can(role, 'session.join'))
-    return `Your role (${role ?? 'none'}) can watch this session but not run an agent in it. An owner can make you an editor.`;
+    return `Your role (${role ?? 'none'}) can watch this task but not run an agent in it. An owner can make you an editor.`;
   const seats = session.participants.filter((p) => p.mode === 'join' && p.userId !== me()).length;
   if (seats >= MAX_SESSION_AGENTS)
-    return `This session is full: ${MAX_SESSION_AGENTS} agents are already working in it. You can watch.`;
-  if (session.status !== 'active') return 'This session has ended.';
+    return `This task is full: ${MAX_SESSION_AGENTS} agents are already working in it. You can watch.`;
+  if (session.status !== 'active') return 'This task is no longer running.';
   return null;
 }
 
@@ -568,7 +568,7 @@ export async function endSession(session: Session): Promise<void> {
   const others = session.participants.filter((p) => p.mode === 'join' && p.userId !== me()).length;
   if (
     !confirm(
-      `End "${session.title}" for everyone?${others ? ` The agents of ${others} other ${others === 1 ? 'person' : 'people'} in it stop too.` : ''} It moves to History with its transcript. Its final changes are taken from this computer's copy of the branch, so work a teammate hasn't synced yet isn't in them.`,
+      `End execution of "${session.title}" for everyone?${others ? ` The agents of ${others} other ${others === 1 ? 'person' : 'people'} in it stop too.` : ''} The task moves to review with its transcript. Its final changes are taken from this computer's copy of the branch, so work a teammate hasn't synced yet isn't in them.`,
     )
   )
     return;
@@ -592,7 +592,7 @@ export async function endSession(session: Session): Promise<void> {
       followed = null;
     }
     patchRoom({ session: ended, diff: local });
-    toast('Session ended. It is in History now.');
+    toast('Execution ended. The task is ready for review.');
   } catch (error) {
     reportError(error);
   }
@@ -711,8 +711,8 @@ export function openNewSession(projectId?: string): void {
   if (!getState().signedIn) {
     notify({
       kind: 'info',
-      title: 'Sessions are shared',
-      message: 'Sign in and add a shared workspace to start a session with your team.',
+      title: 'Tasks are shared',
+      message: 'Sign in and add a shared workspace to start a task with your team.',
     });
     return;
   }

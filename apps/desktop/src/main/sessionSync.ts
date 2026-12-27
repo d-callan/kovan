@@ -327,7 +327,7 @@ export class SessionSync {
   /** Picks one of the two versions: yours stays, or theirs replaces it. */
   async resolveVersion(root: string, id: string, keep: 'mine' | 'theirs'): Promise<SyncState> {
     const a = this.attached.get(root);
-    if (!a) throw new Error('This checkout is not syncing a session');
+    if (!a) throw new Error('This checkout is not syncing a task');
     const v = a.versions.find((x) => x.id === id);
     if (!v) throw new Error('That version was resolved already');
     if (keep === 'theirs') {
@@ -496,7 +496,7 @@ export class SessionSync {
     }
     a.paused = {
       kind: 'branch',
-      reason: `You switched to ${current ?? 'a detached HEAD'} in this session's checkout; the session works on ${a.branch}. Nothing syncs and agents wait until you resume.`,
+      reason: `You switched to ${current ?? 'a detached HEAD'} in this task's checkout; the task works on ${a.branch}. Nothing syncs and agents wait until you resume.`,
     };
     this.deps.laneEvent(a.sessionId, { type: 'paused', kind: 'branch', reason: a.paused.reason });
     this.emit(a);

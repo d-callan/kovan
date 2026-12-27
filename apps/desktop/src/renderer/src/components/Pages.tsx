@@ -210,7 +210,7 @@ export function AgentsPage() {
                       style={{ left: COL.session, top: s.y, width: W.session }}
                       onClick={() => void openSession(s.session.id)}
                     >
-                      <div className="node-kicker">SESSION</div>
+                      <div className="node-kicker">TASK</div>
                       <div className="node-title">{s.session.title}</div>
                     </button>
                     {s.agents.map((a) => {
@@ -224,7 +224,7 @@ export function AgentsPage() {
                           onClick={() => void openSession(s.session.id)}
                           {...pressable(
                             () => void openSession(s.session.id),
-                            `${p.name} in ${s.session.title}: open the session`,
+                            `${p.name} in ${s.session.title}: open the task`,
                           )}
                         >
                           <div className="node-agent-head">

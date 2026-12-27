@@ -202,7 +202,7 @@ function FinishSession({ session }: { session: Session }) {
         setBusy(true);
         void createPr(session, {
           title: title.trim() || session.title,
-          body: `From the Kovan session "${session.title}".`,
+          body: `From the Kovan task "${session.title}".`,
           base,
         }).finally(() => setBusy(false));
       }}

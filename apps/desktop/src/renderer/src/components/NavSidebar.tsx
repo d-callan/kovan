@@ -48,7 +48,7 @@ const TEAM_PAGES: readonly View[] = ['brain', 'people', 'agents'];
 
 /** The app's pages: a short word under each icon, the whole name on hover. */
 const NAV: { view: View; label: string; short: string; icon: typeof LayoutGrid }[] = [
-  { view: 'sessions', label: 'Sessions: shared tasks', short: 'Sessions', icon: LayoutGrid },
+  { view: 'sessions', label: 'Tasks: shared work', short: 'Tasks', icon: LayoutGrid },
   { view: 'brain', label: "Brain: the team's notes and decisions", short: 'Brain', icon: Brain },
   { view: 'people', label: 'People and AI teammates', short: 'People', icon: Users },
   {
@@ -358,7 +358,7 @@ function WorkspacesList() {
   return (
     <div className="side-workspaces">
       {signedIn && orgs.length > 1 && (
-        <label className="nav-org" title="The organization whose workspaces and sessions show">
+        <label className="nav-org" title="The organization whose workspaces and tasks show">
           <Building2 size={13} />
           <select
             value={org?.id ?? ''}

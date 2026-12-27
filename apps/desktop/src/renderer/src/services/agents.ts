@@ -195,7 +195,7 @@ export async function addAiToSession(
       s.room?.sessionId === session.id ? { room: { ...s.room, session: updated } } : {},
     );
     const added = updated.participants.find((p) => p.userId === agentId);
-    if (added) toast(`${added.name} is in the session. Give it a task in its lane when ready.`);
+    if (added) toast(`${added.name} is in the task. Give it work in its lane when ready.`);
   } catch (error) {
     reportError(error);
   }

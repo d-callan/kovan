@@ -64,7 +64,7 @@ export function SignIn() {
             </button>
             <div className="signin-note">
               {t(
-                'Your own folders with your own AI keys. Teams, shared sessions and the phone app need an account; you can sign in any time from Settings.',
+                'Your own folders with your own AI keys. Teams, shared tasks and the phone app need an account; you can sign in any time from Settings.',
               )}
             </div>
           </>

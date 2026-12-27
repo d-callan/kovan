@@ -655,7 +655,7 @@ export class AgentManager {
     if (!automatic) live.delegations?.personWrote();
     if (this.isRunning(live)) throw new Error('The agent is still working. Stop it first or wait.');
     const paused = this.host.paused?.(root);
-    if (paused) throw new Error(`This session is paused: ${paused}`);
+    if (paused) throw new Error(`This lane is paused: ${paused}`);
     let prompt = live.stored.auto ? await this.autoPick(live, text, attachments) : text;
     // A new agent on this conversation saw none of it: its first prompt starts with what came before.
     const from = live.stored.handoffFrom;
@@ -1874,7 +1874,7 @@ export class AgentManager {
     person: string,
   ): Promise<{ sessionId: string; context: string | null }> {
     const s = (await this.load(root, conversationId)).stored;
-    if (!s.session) throw new Error('Call a teammate in from a session: open one and take a lane.');
+    if (!s.session) throw new Error('Call a teammate in from a task: open one and take a lane.');
     return { sessionId: s.session.id, context: conversationDigest(s.events, person) };
   }
 
