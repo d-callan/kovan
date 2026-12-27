@@ -1,6 +1,6 @@
-import type { Session } from '@kovan/shared';
+import type { Project, Session } from '@kovan/shared';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useActions } from '../lib/actions';
@@ -26,6 +26,23 @@ export function NewSession({ workspaceId, onClose }: { workspaceId: string; onCl
   const insets = useSafeAreaInsets();
   const [title, setTitle] = useState('');
   const [prompt, setPrompt] = useState('');
+  // Tasks require projects: the picker preselects the workspace's default, never projectless.
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [projectId, setProjectId] = useState('');
+  useEffect(() => {
+    let live = true;
+    void api<{ projects: Project[] }>('GET', `/api/workspaces/${workspaceId}/projects`).then(
+      (r) => {
+        if (!live) return;
+        setProjects(r.projects);
+        setProjectId(r.projects.find((x) => x.isDefault)?.id ?? r.projects[0]?.id ?? '');
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [workspaceId]);
   // Your agent runs on your computer: without Kovan open there, only the session is made.
   const desktop = useDesktopOnline();
   const offline = desktop === false;
@@ -45,6 +62,7 @@ export function NewSession({ workspaceId, onClose }: { workspaceId: string; onCl
         api<{ session: Session }>('POST', `/api/workspaces/${workspaceId}/sessions`, {
           title: title.trim(),
           branch,
+          projectId: projectId || null,
         }).then((r) => r.session);
       try {
         // Prefer an explicitly registered machine. Older desktops that only listen for desk
@@ -56,6 +74,7 @@ export function NewSession({ workspaceId, onClose }: { workspaceId: string; onCl
                 branch,
                 machine: 'auto',
                 instructions,
+                projectId: projectId || null,
               })
             ).session
           : await legacy();
@@ -83,6 +102,23 @@ export function NewSession({ workspaceId, onClose }: { workspaceId: string; onCl
         />
         <View style={[s.sheet, { paddingBottom: insets.bottom + 16 }]}>
           <T style={s.title}>{t('New session')}</T>
+          {projects.length > 1 ? (
+            <View style={s.projectRow}>
+              {projects.map((proj) => (
+                <Pressable
+                  key={proj.id}
+                  onPress={() => setProjectId(proj.id)}
+                  accessibilityRole="button"
+                  accessibilityLabel={proj.name}
+                  style={[s.projectChip, proj.id === projectId && s.projectChipOn]}
+                >
+                  <T style={proj.id === projectId ? s.projectChipTextOn : s.projectChipText}>
+                    {proj.name}
+                  </T>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
           <TextInput
             maxFontSizeMultiplier={MAX_FONT_SCALE}
             value={title}
@@ -134,6 +170,17 @@ export function NewSession({ workspaceId, onClose }: { workspaceId: string; onCl
 }
 
 const s = StyleSheet.create({
+  projectRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  projectChip: {
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.line2,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  projectChipOn: { borderColor: colors.pop, backgroundColor: colors.pop },
+  projectChipText: { color: colors.fg2, fontSize: 13 },
+  projectChipTextOn: { color: colors.popfg, fontSize: 13, fontFamily: fonts.uiMedium },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)' },
   sheet: {
     gap: 10,
