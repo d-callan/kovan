@@ -407,6 +407,13 @@
       "when": 1760000058000,
       "tag": "0057_project_agent_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1760000059000,
+      "tag": "0058_per_agent_planning",
+      "breakpoints": true
     }
   ]
 }

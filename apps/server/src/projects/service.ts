@@ -210,8 +210,17 @@ export class Projects {
    * session per project. Lanes in it are ordinary lanes — machines execute them, harness
    * sessions persist across mentions exactly as they persist across turns.
    */
-  async planningSession(projectId: string, userId: string): Promise<string> {
-    const access = await this.require(projectId, userId);
+  /**
+   * One continuous planning session per (project, agent): the persona's persistent harness
+   * session, reused across every mention of it until the project graduates. People share
+   * the project's conversation and plan; each agent's continuity is its own.
+   */
+  async planningSession(
+    projectId: string,
+    sponsorId: string,
+    agent: { id: string; name: string },
+  ): Promise<string> {
+    const access = await this.require(projectId, sponsorId);
     const [existing] = await this.db
       .select({ id: sessions.id })
       .from(sessions)
@@ -219,6 +228,7 @@ export class Projects {
         and(
           eq(sessions.projectId, projectId),
           eq(sessions.kind, 'planning'),
+          eq(sessions.agentUserId, agent.id),
           eq(sessions.status, 'active'),
         ),
       )
@@ -230,9 +240,10 @@ export class Projects {
         workspaceId: access.project.workspaceId,
         projectId,
         kind: 'planning',
-        title: `Planning — ${access.project.name}`,
+        agentUserId: agent.id,
+        title: `Planning — ${access.project.name} — ${agent.name}`,
         branch: null,
-        createdBy: userId,
+        createdBy: sponsorId,
       })
       .returning();
     return row!.id;

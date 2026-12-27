@@ -593,6 +593,15 @@ describe('project collaborator invitations', () => {
     );
     expect(planningSessions.length).toBe(1);
 
+    // And the second mention genuinely dispatched — the silent-failure hole this test once
+    // had: the session's open run carries the new instructions.
+    const redispatched = await h.ctx.db
+      .select({ instructions: machineRuns.instructions })
+      .from(machineRuns);
+    expect(redispatched.some((r) => r.instructions?.includes('what about the timeline?'))).toBe(
+      true,
+    );
+
     // Messages without mentions, and mentions of nobody the author owns, dispatch nothing new.
     const before = (
       await api(machineKey, 'POST', `/api/machines/${machine.body.machine.id}/heartbeat`, {

@@ -525,6 +525,8 @@ export const sessions = pgTable(
     kind: text('kind', { enum: ['task', 'planning'] })
       .notNull()
       .default('task'),
+    /** The persona a planning session belongs to; null for task sessions. */
+    agentUserId: uuid('agent_user_id').references(() => users.id, { onDelete: 'set null' }),
     /** The registered machine running it, and its checkout there. */
     machineId: uuid('machine_id').references((): AnyPgColumn => machines.id, {
       onDelete: 'set null',
@@ -1403,7 +1405,10 @@ export const machineRuns = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex('machine_runs_session').on(t.sessionId),
+    // The execution lease: at most one OPEN run per session; closed runs keep their history.
+    uniqueIndex('machine_runs_open_session')
+      .on(t.sessionId)
+      .where(sql`status in ('queued', 'claimed', 'running')`),
     index('machine_runs_machine_status').on(t.machineId, t.status, t.updatedAt),
   ],
 );

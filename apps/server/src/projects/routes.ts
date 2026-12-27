@@ -59,7 +59,7 @@ async function dispatchOne(
   text: string,
 ): Promise<void> {
   try {
-    const sessionId = await ctx.projects.planningSession(projectId, sponsor.id);
+    const sessionId = await ctx.projects.planningSession(projectId, sponsor.id, agent);
     const access = await ctx.projects.require(projectId, sponsor.id);
     const machineId = await ctx.machines.choose(access.project.workspaceId, sponsor.id, 'auto');
     const context = await ctx.projects.planningContext(projectId);
@@ -72,44 +72,24 @@ async function dispatchOne(
     ]
       .filter(Boolean)
       .join('\n\n---\n\n');
-    // One run row per session (the lease model's unique constraint): the continuous
-    // planning session's row is reused across mentions — open rows get their instructions
-    // refreshed (the connector steers or reprompts), closed ones reset to queued.
-    const [existing] = await ctx.db
+    // The execution lease allows one OPEN run per session. An open run means the agent's
+    // lane is already at work: the mention joins it as refreshed instructions for the same
+    // execution. No open run means a new execution with its own attribution, reply and
+    // lifecycle — history stays intact.
+    const [open] = await ctx.db
       .select()
       .from(machineRuns)
       .where(eq(machineRuns.sessionId, sessionId))
       .limit(1);
-    if (!existing) {
-      await ctx.db
-        .insert(machineRuns)
-        .values({ sessionId, machineId, instructions, agentUserId: agent.id });
-    } else if (['queued', 'claimed', 'running'].includes(existing.status)) {
+    if (open && ['queued', 'claimed', 'running'].includes(open.status)) {
       await ctx.db
         .update(machineRuns)
         .set({ instructions, agentUserId: agent.id, updatedAt: new Date() })
-        .where(eq(machineRuns.id, existing.id));
+        .where(eq(machineRuns.id, open.id));
     } else {
       await ctx.db
-        .update(machineRuns)
-        .set({
-          machineId,
-          instructions,
-          agentUserId: agent.id,
-          status: 'queued',
-          error: null,
-          endReason: null,
-          processId: null,
-          endedAt: null,
-          claimedBy: null,
-          claimedAt: null,
-          startedAt: null,
-          runHeartbeatAt: null,
-          cancellationRequestedAt: null,
-          attempt: existing.attempt + 1,
-          updatedAt: new Date(),
-        })
-        .where(eq(machineRuns.id, existing.id));
+        .insert(machineRuns)
+        .values({ sessionId, machineId, instructions, agentUserId: agent.id });
     }
   } catch (error) {
     // A missing/busy machine or any dispatch failure must not eat the conversation message
