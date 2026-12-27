@@ -90,7 +90,7 @@ function NewMenu() {
           >
             <Users size={14} />
             <span>
-              <b>New session, by hand</b>
+              <b>New team task</b>
               <small>A task with your team</small>
             </span>
           </button>

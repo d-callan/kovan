@@ -77,7 +77,7 @@ export function ProjectView() {
     <div className="page project-page">
       <div className="page-header">
         <button className="btn btn-sm" onClick={() => showView('sessions')}>
-          <ArrowLeft size={13} /> {t('Sessions')}
+          <ArrowLeft size={13} /> {t('Tasks')}
         </button>
         <h1 className="page-title">
           {project?.name ?? t('Project')}
@@ -95,9 +95,9 @@ export function ProjectView() {
         <button
           className="btn btn-sm btn-primary"
           onClick={() => openNewSession(home.projectId)}
-          title={t('Start a session that belongs to this project')}
+          title={t('Create a task that belongs to this project')}
         >
-          <Plus size={13} /> {t('New session')}
+          <Plus size={13} /> {t('New task')}
         </button>
       </div>
       {home.error && <p className="setting-desc danger-text">{home.error}</p>}
@@ -152,10 +152,12 @@ export function ProjectView() {
 
       <div className="project-columns">
         <section className="project-section">
-          <h2 className="settings-subhead">{t('Sessions')}</h2>
+          <h2 className="settings-subhead">{t('Tasks')}</h2>
           {home.sessions.length === 0 && (
             <p className="setting-desc">
-              {t('No sessions in this project yet. New sessions can choose it when they start.')}
+              {t(
+                'No tasks in this project yet. Create one when the work is clear enough to pick up.',
+              )}
             </p>
           )}
           {home.sessions.map((s) => (

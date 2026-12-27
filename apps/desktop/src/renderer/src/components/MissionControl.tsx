@@ -44,15 +44,15 @@ function NoSessionYet({
   const signedIn = useStore((s) => s.signedIn);
   const alone = (
     <p className="setting-desc">
-      Working alone? You don't need a session: give your agent a task in the chat on the right.
+      Working alone? You don't need a team task: give your agent a task in the chat on the right.
     </p>
   );
   if (!signedIn)
     return (
       <>
         <p className="setting-desc">
-          A session is a task you share with teammates: everyone's agents work side by side on one
-          branch, and you see each other's work live. Sessions need an account.
+          A team task is work you share with teammates: everyone's agents work side by side on one
+          branch, and you see each other's work live. Team tasks need an account.
         </p>
         <button
           type="button"
@@ -71,8 +71,8 @@ function NoSessionYet({
     return (
       <>
         <p className="setting-desc">
-          Sessions live in a shared workspace: a repository your team works on together. Share a
-          folder to make one; then you can start a session in it and invite people.
+          Team tasks live in a shared workspace: a repository your team works on together. Share a
+          folder to make one; then you can create a task in it and invite people.
         </p>
         <button
           type="button"
@@ -90,7 +90,7 @@ function NoSessionYet({
   return (
     <>
       <p className="setting-desc">
-        In {workspaces.map((w) => w.name).join(', ')} your role lets you watch sessions and comment,
+        In {workspaces.map((w) => w.name).join(', ')} your role lets you watch tasks and comment,
         not start them. Ask an owner of the workspace to make you an Editor.
       </p>
       {alone}
@@ -438,6 +438,22 @@ function NewSessionDialog() {
   const agentChoice =
     agentChoices.find((o) => agentKey(o) === agentChoiceKey) ?? agentChoices[0] ?? null;
   const close = () => setState({ newSessionOpen: false });
+  const create = (startNow: boolean) => {
+    if (!ws || !title.trim() || (startNow && !agentChoice)) return;
+    setBusy(true);
+    void startSession({
+      workspace: ws,
+      title: title.trim(),
+      newBranch: branchMode === 'new' ? branchName : null,
+      join: startNow,
+      ...(startNow && agentChoice ? { agent: agentChoice } : {}),
+      projectId: chosenProject?.id ?? null,
+      taskState: startNow ? 'active' : 'ready',
+    }).then((ok) => {
+      setBusy(false);
+      if (ok) close();
+    });
+  };
 
   return (
     <div className="overlay modal-overlay" onMouseDown={close}>
@@ -446,25 +462,14 @@ function NewSessionDialog() {
         onMouseDown={(e) => e.stopPropagation()}
         onSubmit={(e) => {
           e.preventDefault();
-          if (!ws || !title.trim() || !agentChoice) return;
-          setBusy(true);
-          void startSession({
-            workspace: ws,
-            title: title.trim(),
-            newBranch: branchMode === 'new' ? branchName : null,
-            agent: agentChoice,
-            projectId: chosenProject?.id ?? null,
-          }).then((ok) => {
-            setBusy(false);
-            if (ok) close();
-          });
+          create(true);
         }}
       >
         <DialogKeys onClose={close} />
         <div className="modal-head">
-          <h2 className="modal-title">New session</h2>
+          <h2 className="modal-title">New task</h2>
           <p className="modal-desc">
-            One task, one branch. Teammates join with their own agents in lanes side by side.
+            One task, one branch. Create it ready for pickup, or start it now with your agent.
           </p>
           <button type="button" className="icon-btn modal-close" title="Close" onClick={close}>
             <X size={15} />
@@ -583,19 +588,31 @@ function NewSessionDialog() {
             Cancel
           </button>
           {startable.length > 0 && (
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={
-                busy ||
-                !ws ||
-                !title.trim() ||
-                !agentChoice ||
-                (branchMode === 'new' && !branchName.trim())
-              }
-            >
-              {busy ? 'Starting…' : 'Start session'}
-            </button>
+            <>
+              <button
+                type="button"
+                className="btn"
+                disabled={
+                  busy || !ws || !title.trim() || (branchMode === 'new' && !branchName.trim())
+                }
+                onClick={() => create(false)}
+              >
+                {busy ? 'Creating…' : 'Create task'}
+              </button>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={
+                  busy ||
+                  !ws ||
+                  !title.trim() ||
+                  !agentChoice ||
+                  (branchMode === 'new' && !branchName.trim())
+                }
+              >
+                {busy ? 'Starting…' : 'Create and start'}
+              </button>
+            </>
           )}
         </div>
       </form>
@@ -644,7 +661,7 @@ export function MissionControlPage() {
 
   return (
     <section className="page">
-      <PageHeader title="Sessions">
+      <PageHeader title="Tasks">
         <Segmented
           value={tab}
           options={[
@@ -670,7 +687,7 @@ export function MissionControlPage() {
           <input
             className="input board-search"
             autoFocus
-            placeholder="Search sessions"
+            placeholder="Search tasks"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onBlur={() => !query && setSearching(false)}
@@ -678,14 +695,14 @@ export function MissionControlPage() {
         ) : (
           <button
             className="icon-btn icon-btn-outline"
-            title="Search sessions"
+            title="Search tasks"
             onClick={() => setSearching(true)}
           >
             <Search size={14} />
           </button>
         )}
         <button className="btn btn-primary" onClick={() => openNewSession()}>
-          <Plus size={14} /> New session
+          <Plus size={14} /> New task
         </button>
       </PageHeader>
       {tab === 'active' && <Alerts sessions={live} />}
@@ -698,12 +715,12 @@ export function MissionControlPage() {
       ) : (
         <EmptyState
           icon={<KovanMark size={46} strokeWidth={1.1} />}
-          title={tab === 'active' ? 'No sessions here yet' : 'No finished sessions yet'}
+          title={tab === 'active' ? 'No tasks here yet' : 'No finished tasks yet'}
         >
           <p className="empty-text">
             {tab === 'active'
-              ? 'A session is one task your team works on together. Teammates join with their own AI agents, and everyone sees what each agent does as it happens.'
-              : 'Ended sessions land here with their transcript and final diff.'}
+              ? 'A task is one piece of work your team works on together. Teammates join with their own AI agents, and everyone sees what each agent does as it happens.'
+              : 'Finished tasks land here with their transcript and final diff.'}
           </p>
           {tab === 'active' &&
             (signedIn && workspaces.length === 0 ? (
@@ -712,7 +729,7 @@ export function MissionControlPage() {
               </button>
             ) : (
               <button className="btn btn-primary btn-sm" onClick={() => openNewSession()}>
-                New session
+                New task
               </button>
             ))}
         </EmptyState>

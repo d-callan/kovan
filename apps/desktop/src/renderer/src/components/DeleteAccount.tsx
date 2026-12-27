@@ -6,7 +6,6 @@ import { deleteAccount, loadDeletionPlan } from '../services/team';
 
 const WORD = 'delete';
 
-const usd = (n: number) => `$${n < 1 ? n.toFixed(4) : n.toFixed(2)}`;
 
 /**
  * Deleting the account: what goes and what stays is shown first (the server works it out), and
@@ -70,10 +69,9 @@ export function DeleteAccountDialog({ onClose }: { onClose: () => void }) {
                   <li>Your account, its sign-ins, and the phones that get your notifications.</li>
                   {plan.deleted.length > 0 && (
                     <li>
-                      Workspaces only you are in, with their sessions, transcripts, AI teammates,
-                      and the API keys, webhooks and machines made for them (other systems using
-                      those stop working):{' '}
-                      <strong>{plan.deleted.map((w) => w.name).join(', ')}</strong>.
+                      Workspaces only you are in, with their tasks, transcripts, AI teammates, and
+                      the API keys, webhooks and machines made for them (other systems using those
+                      stop working): <strong>{plan.deleted.map((w) => w.name).join(', ')}</strong>.
                     </li>
                   )}
                   <li>What you wrote in shared workspaces: your comments and your agent lanes.</li>

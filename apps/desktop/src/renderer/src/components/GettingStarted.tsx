@@ -254,13 +254,13 @@ function Detail({ id }: { id: StepId }) {
     case 'first-session':
       return (
         <>
-          <h3>Start your first session</h3>
+          <h3>Start your first team task</h3>
           <p>
-            A session is one task your team works on together, on its own Git branch. Everyone in it
-            brings their own AI agent, and all of them see what each agent does as it happens.
+            A task is one piece of work your team works on together, on its own Git branch. Everyone
+            in it brings their own AI agent, and all of them see what each agent does as it happens.
           </p>
           {!signedIn ? (
-            <SignInFirst what="A shared session" />
+            <SignInFirst what="A shared task" />
           ) : (
             <div className="gs-actions">
               <button
@@ -270,10 +270,10 @@ function Detail({ id }: { id: StepId }) {
                   showView('sessions');
                 }}
               >
-                New session
+                New task
               </button>
               <span className="callout" style={{ margin: 0 }}>
-                Working alone? The agent chat is enough; sessions are for working with others.
+                Working alone? The agent chat is enough; team tasks are for working with others.
               </span>
             </div>
           )}

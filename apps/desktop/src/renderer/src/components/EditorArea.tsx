@@ -68,8 +68,8 @@ function EmptyEditor() {
             />
             <div className="quick-foot">
               <span className="quick-hint">
-                It goes to the agent you configured. Set up a shared session when you want people or
-                AI participants to work beside it.
+                It goes to the agent you configured. Set up a team task when you want people or AI
+                participants to work beside it.
               </span>
               <button className="btn btn-primary" disabled={busy || !text.trim()}>
                 {busy ? 'Starting…' : 'Send'}
@@ -78,7 +78,7 @@ function EmptyEditor() {
           </form>
           <div className="quick-links">
             <button className="link-btn" onClick={startSession}>
-              New session, set up by hand
+              New team task
             </button>
             <button className="link-btn" onClick={startChat}>
               Just a chat with one agent
@@ -100,7 +100,7 @@ function EmptyEditor() {
           <button className="start-card" onClick={startSession}>
             <Users size={20} />
             <span className="start-card-text">
-              <span className="start-card-title">New session, set up by hand</span>
+              <span className="start-card-title">New team task</span>
               <span className="start-card-desc">
                 One task you work on with your team. Everyone joins with their own AI agent.
               </span>

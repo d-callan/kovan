@@ -294,7 +294,7 @@ function Lane({
         {items.length === 0 ? (
           <div className="lane-empty">
             {mine && live
-              ? t('Prompt your agent below. Everyone in the session sees this lane live.')
+              ? t('Prompt your agent below. Everyone in the task sees this lane live.')
               : t("Nothing from {name}'s agent yet.", { name: participant.name })}
           </div>
         ) : (
@@ -671,7 +671,12 @@ function SessionTab({ session }: { session: Session }) {
                   disabled={room?.joining}
                   onClick={() => void joinSession(session, joinChoice)}
                 >
-                  <LogIn size={13} /> {room?.joining ? 'Checking…' : 'Join with your agent'}
+                  <LogIn size={13} />{' '}
+                  {room?.joining
+                    ? 'Checking…'
+                    : session.taskState === 'ready' || session.taskState === 'draft'
+                      ? 'Pick up with your agent'
+                      : 'Join with your agent'}
                 </button>
               </>
             ) : (
@@ -1383,7 +1388,12 @@ function LaneJoinControl({ session, joining }: { session: Session; joining: bool
         disabled={joining}
         onClick={() => void joinSession(session, choice)}
       >
-        <LogIn size={14} /> {joining ? 'Checking…' : 'Join with your agent'}
+        <LogIn size={14} />{' '}
+        {joining
+          ? 'Checking…'
+          : session.taskState === 'ready' || session.taskState === 'draft'
+            ? 'Pick up with your agent'
+            : 'Join with your agent'}
       </button>
     </>
   );
@@ -1407,7 +1417,7 @@ export function SessionRoom() {
   if (!room || !session)
     return (
       <section className="page">
-        <div className="room-loading muted">Opening the session…</div>
+        <div className="room-loading muted">Opening the task…</div>
       </section>
     );
 
@@ -1453,7 +1463,7 @@ export function SessionRoom() {
       <header className="room-head">
         <button
           className="icon-btn"
-          title="Back to Sessions"
+          title="Back to Tasks"
           onClick={() => {
             closeSession();
             showView('sessions');
@@ -1515,7 +1525,7 @@ export function SessionRoom() {
               {room.diff ? (
                 <DiffText diff={room.diff} />
               ) : (
-                <div className="lane-empty">No final diff was saved for this session.</div>
+                <div className="lane-empty">No final diff was saved for this task.</div>
               )}
             </div>
           ) : (
@@ -1546,8 +1556,8 @@ export function SessionRoom() {
                 <div className="lanes-empty">
                   <div className="empty-title">No agents here yet</div>
                   <p className="empty-text">
-                    Join with your agent to take a lane. Everyone in the session sees every lane
-                    live; watchers are visible too.
+                    Join with your agent to take a lane. Everyone in the task sees every lane live;
+                    watchers are visible too.
                   </p>
                   {session.status === 'active' &&
                     !session.participants.some(

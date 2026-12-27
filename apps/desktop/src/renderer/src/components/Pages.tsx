@@ -131,8 +131,8 @@ export function AgentsPage() {
         <EmptyState icon={<Workflow size={40} strokeWidth={1.2} />} title="No agents at work">
           <p className="empty-text">
             {workspaces.length === 0
-              ? 'This map shows every AI agent working in your team, session by session. Add a workspace and start a session to see them here.'
-              : 'This map shows every AI agent working in your team, session by session. None is working right now.'}
+              ? 'This map shows every AI agent working in your team, task by task. Add a workspace and create a task to see them here.'
+              : 'This map shows every AI agent working in your team, task by task. None is working right now.'}
           </p>
           {workspaces.length === 0 ? (
             signedIn && (
@@ -142,7 +142,7 @@ export function AgentsPage() {
             )
           ) : (
             <button className="btn btn-primary btn-sm" onClick={() => showView('sessions')}>
-              Go to sessions
+              Go to tasks
             </button>
           )}
         </EmptyState>

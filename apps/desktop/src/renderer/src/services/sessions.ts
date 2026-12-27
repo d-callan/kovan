@@ -6,6 +6,7 @@ import {
   type ServerMessage,
   type Session,
   type SessionApproval,
+  type TaskLifecycleState,
   type Workspace,
 } from '@kovan/shared';
 import type { HttpMethod } from '../../../shared/api';
@@ -27,7 +28,7 @@ import { loadPlan } from './collab';
 import { loadAiAgents } from './agents';
 import { loadActivity } from './flow';
 import { openTeamWorkspace, reloadMembers } from './team';
-import { loadProjects } from './projects';
+import { loadProjects, openProject } from './projects';
 import { attachSync, loadSubagents } from './sync';
 import { openWorkspace } from './workspace';
 
@@ -581,6 +582,8 @@ export interface NewSessionInput {
   agent?: AgentOption;
   /** The project this task belongs to, when one is chosen. */
   projectId?: string | null;
+  /** Active starts work now; ready is a specified machineless task waiting to be picked up. */
+  taskState?: Extract<TaskLifecycleState, 'active' | 'ready'>;
 }
 
 /** Starts a session in a shared workspace and takes the first lane in it. */
@@ -603,10 +606,19 @@ export async function startSession(input: NewSessionInput): Promise<boolean> {
     const { session } = await request<{ session: Session }>(
       'POST',
       `/api/workspaces/${input.workspace.id}/sessions`,
-      { title: input.title, branch, projectId: input.projectId ?? null },
+      {
+        title: input.title,
+        branch,
+        projectId: input.projectId ?? null,
+        taskState: input.taskState ?? 'active',
+      },
     );
     completeStep('first-session');
-    await openSession(session.id);
+    if ((input.taskState ?? 'active') === 'ready' && session.projectId) {
+      await openProject(session.projectId);
+    } else {
+      await openSession(session.id);
+    }
     if (input.join !== false && input.agent) await joinSession(session, input.agent);
     return true;
   } catch (error) {

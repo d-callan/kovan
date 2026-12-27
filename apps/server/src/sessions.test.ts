@@ -389,6 +389,23 @@ describe('sessions', () => {
     });
     expect(ready.status).toBe(200);
     expect(ready.body.session.taskState).toBe('ready');
+
+    // A ready task can be created without a lane or delegated machine: it waits in the project
+    // until a person picks it up or a later orchestration surface dispatches it.
+    const machineless = (
+      await api(alice, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+        title: 'A ready task',
+        branch: 'kovan/ready-task',
+        taskState: 'ready',
+      })
+    ).body.session as {
+      taskState: string;
+      machine: unknown;
+      machineRun: unknown;
+      participants: unknown[];
+    };
+    expect(machineless).toMatchObject({ taskState: 'ready', machine: null, machineRun: null });
+    expect(machineless.participants).toEqual([]);
   });
 
   it('deletes an ended session for good, for an owner or the person who started it', async () => {
