@@ -5,6 +5,7 @@ import type {
   ProjectParticipant,
   ProjectPlan,
   ProjectGraduation,
+  ProjectAgentRequest,
   ServerMessage,
   Session,
 } from '@kovan/shared';
@@ -63,6 +64,7 @@ export async function openProject(projectId: string): Promise<void> {
       messages: [],
       plan: null,
       graduation: null,
+      agentRequests: [],
       error: null,
     },
   });
@@ -72,11 +74,14 @@ export async function openProject(projectId: string): Promise<void> {
 /** Refreshes the open project home; access loss or removal shows honestly. */
 export async function reloadProjectHome(projectId: string): Promise<void> {
   try {
-    const home = await request<HomeResponse>('GET', `/api/projects/${projectId}/home`);
+    const [home, reqs] = await Promise.all([
+      request<HomeResponse>('GET', `/api/projects/${projectId}/home`),
+      request<{ requests: ProjectAgentRequest[] }>('GET', `/api/projects/${projectId}/agent-requests`),
+    ]);
     const current = getState().projectHome;
     if (current?.projectId !== projectId) return;
     setState({
-      projectHome: { projectId, ...home, error: null },
+      projectHome: { projectId, ...home, agentRequests: reqs.requests, error: null },
     });
   } catch (error) {
     const current = getState().projectHome;
@@ -129,7 +134,22 @@ export async function returnToPlanning(projectId: string): Promise<void> {
   await reloadProjectHome(projectId);
 }
 
+/** The owner approves or declines lending their teammate; approval dispatches the work. */
+export async function answerAgentRequest(
+  projectId: string,
+  requestId: string,
+  approve: boolean,
+): Promise<void> {
+  await request('POST', `/api/agent-requests/${requestId}/answer`, { approve });
+  await reloadProjectHome(projectId);
+}
+
 function handleProjectRealtime(message: ServerMessage): void {
+  if (message.type === 'project.agent-request') {
+    const open = getState().projectHome;
+    if (open?.projectId === message.projectId) void reloadProjectHome(open.projectId);
+    return;
+  }
   if (message.type === 'project.graduation') {
     const openHome = getState().projectHome;
     if (openHome?.projectId === message.projectId) void reloadProjectHome(openHome.projectId);

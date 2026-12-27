@@ -1,14 +1,15 @@
 import { t } from '../i18n';
-import { ArrowLeft, Plus, Users } from 'lucide-react';
+import { ArrowLeft, Bot, Plus, Users } from 'lucide-react';
 import { openNewSession, openSession, sessionState } from '../services/sessions';
 import {
+  answerAgentRequest,
   approveGraduation,
   postProjectMessage,
   rescindGraduation,
   returnToPlanning,
   saveProjectPlan,
+  reloadProjectHome,
 } from '../services/projects';
-import { reloadProjectHome } from '../services/projects';
 import { useState } from 'react';
 import { reportError } from '../store';
 import { showView, useStore } from '../store';
@@ -54,6 +55,43 @@ export function ProjectView() {
       </div>
       {home.error && <p className="setting-desc danger-text">{home.error}</p>}
       {project?.summary && <p className="setting-desc project-summary">{project.summary}</p>}
+
+      {home.agentRequests.length > 0 && (
+        <section className="project-section">
+          <h2 className="settings-subhead">
+            <Bot size={13} /> {t('Teammate requests')}
+          </h2>
+          {home.agentRequests.map((r) => (
+            <div key={r.id} className="project-request">
+              <span className="project-request-text">
+                {r.mine
+                  ? t('{name} asks to borrow {agent}', { name: r.requesterName, agent: r.agentName })
+                  : r.status === 'pending'
+                    ? t('Waiting for the owner of {agent} to approve your request', {
+                        agent: r.agentName,
+                      })
+                    : t('{agent}: {status}', { agent: r.agentName, status: r.status })}
+              </span>
+              {r.mine && r.status === 'pending' && (
+                <span className="project-request-actions">
+                  <button
+                    className="btn btn-sm btn-primary"
+                    onClick={() => void answerAgentRequest(home.projectId, r.id, true)}
+                  >
+                    {t('Approve')}
+                  </button>
+                  <button
+                    className="btn btn-sm"
+                    onClick={() => void answerAgentRequest(home.projectId, r.id, false)}
+                  >
+                    {t('Decline')}
+                  </button>
+                </span>
+              )}
+            </div>
+          ))}
+        </section>
+      )}
 
       <section className="project-section">
         <h2 className="settings-subhead">

@@ -28,6 +28,7 @@ import type {
   ProjectMessage,
   ProjectPlan,
   ProjectGraduation,
+  ProjectAgentRequest,
   PresenceEntry,
   Session,
   SessionApproval,
@@ -126,6 +127,8 @@ export interface ProjectHome {
   plan: ProjectPlan | null;
   /** Which owner-participants must approve graduation, and who already has. */
   graduation: ProjectGraduation | null;
+  /** Teammate-borrowing requests: ones the caller must answer, and ones they're waiting on. */
+  agentRequests: ProjectAgentRequest[];
   error: string | null;
 }
 
