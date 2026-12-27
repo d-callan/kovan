@@ -473,6 +473,161 @@ describe('sessions', () => {
     expect(machineless.participants).toEqual([]);
   });
 
+  it('lets people edit draft proposals and reorder their dependencies safely', async () => {
+    const makeDraft = async (title: string) => {
+      const made = await api(alice, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+        title,
+        branch: null,
+        taskState: 'draft',
+      });
+      expect(made.status).toBe(200);
+      return made.body.session as { id: string; projectId: string };
+    };
+    const foundation = await makeDraft('Foundation proposal');
+    const follower = await makeDraft('Follower proposal');
+
+    const edited = await api(alice, 'PATCH', `/api/sessions/${follower.id}/task-draft`, {
+      title: 'Follower proposal, revised',
+      detail: 'Build only after the foundation.\nOPENAI_API_KEY=abcdef123456',
+      dependsOn: [foundation.id],
+    });
+    expect(edited.status).toBe(200);
+    expect(edited.body.session).toMatchObject({
+      title: 'Follower proposal, revised',
+      dependsOn: [foundation.id],
+      taskState: 'draft',
+    });
+    expect(edited.body.session.detail).toContain('OPENAI_API_KEY=[redacted]');
+    expect(edited.body.session.detail).not.toContain('abcdef123456');
+    expect(
+      (await api(alice, 'GET', `/api/sessions/${follower.id}/activity`)).body.activity.some(
+        (entry: { kind: string; text: string }) =>
+          entry.kind === 'task_draft_edited' && entry.text === 'alice edited the task proposal',
+      ),
+    ).toBe(true);
+
+    // The dependency now blocks pickup; removing it is the honest human reorder/edit path.
+    expect(
+      (
+        await api(alice, 'POST', `/api/sessions/${follower.id}/join`, {
+          mode: 'join',
+          harness: 'kovan',
+          model: 'm',
+        })
+      ).status,
+    ).toBe(409);
+    const unblocked = await api(alice, 'PATCH', `/api/sessions/${follower.id}/task-draft`, {
+      title: 'Follower proposal, revised',
+      detail: 'Build only after the foundation.',
+      dependsOn: [],
+    });
+    expect(unblocked.status).toBe(200);
+    expect(unblocked.body.session.dependsOn).toEqual([]);
+    expect(
+      (
+        await api(alice, 'POST', `/api/sessions/${follower.id}/join`, {
+          mode: 'join',
+          harness: 'kovan',
+          model: 'm',
+        })
+      ).status,
+    ).toBe(200);
+
+    // Invalid graphs are rejected rather than silently creating impossible ordering.
+    const dependent = await makeDraft('Ordering experiment');
+    expect(
+      (
+        await api(alice, 'PATCH', `/api/sessions/${dependent.id}/task-draft`, {
+          title: 'Ordering experiment',
+          detail: '',
+          dependsOn: [dependent.id],
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await api(alice, 'PATCH', `/api/sessions/${dependent.id}/task-draft`, {
+          title: 'Ordering experiment',
+          detail: '',
+          dependsOn: [foundation.id, foundation.id],
+        })
+      ).status,
+    ).toBe(400);
+    // The edit is a whole-proposal replacement: omitted detail/dependencies cannot erase them.
+    expect(
+      (
+        await api(alice, 'PATCH', `/api/sessions/${dependent.id}/task-draft`, {
+          title: 'Ordering experiment',
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await api(alice, 'PATCH', `/api/sessions/${dependent.id}/task-draft`, {
+          title: 'Ordering experiment',
+          detail: '',
+          dependsOn: [foundation.id],
+        })
+      ).status,
+    ).toBe(200);
+    const cycle = await api(alice, 'PATCH', `/api/sessions/${foundation.id}/task-draft`, {
+      title: 'Foundation proposal',
+      detail: '',
+      dependsOn: [dependent.id],
+    });
+    expect(cycle.status).toBe(400);
+    expect(cycle.body.error.message).toContain('must not cycle');
+
+    // Dependencies cannot cross project boundaries.
+    const otherProject = await api(alice, 'POST', `/api/workspaces/${workspaceId}/projects`, {
+      name: 'Other proposal project',
+      summary: '',
+    });
+    expect(otherProject.status).toBe(201);
+    const outside = (
+      await api(alice, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+        projectId: otherProject.body.project.id,
+        title: 'Outside project task',
+        branch: null,
+        taskState: 'draft',
+      })
+    ).body.session as { id: string };
+    const crossProject = await api(alice, 'PATCH', `/api/sessions/${dependent.id}/task-draft`, {
+      title: 'Ordering experiment',
+      detail: '',
+      dependsOn: [outside.id],
+    });
+    expect(crossProject.status).toBe(400);
+    expect(crossProject.body.error.message).toContain('another task in this project');
+
+    // Viewers cannot revise proposals, and accepted work is no longer proposal text.
+    expect(
+      (
+        await api(carol, 'PATCH', `/api/sessions/${dependent.id}/task-draft`, {
+          title: 'Viewer rewrite',
+          detail: '',
+          dependsOn: [],
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await api(alice, 'PATCH', `/api/sessions/${dependent.id}/task-state`, {
+          state: 'ready',
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await api(alice, 'PATCH', `/api/sessions/${dependent.id}/task-draft`, {
+          title: 'Too late',
+          detail: '',
+          dependsOn: [],
+        })
+      ).status,
+    ).toBe(409);
+  });
+
   it('deletes an ended session for good, for an owner or the person who started it', async () => {
     const s = await newSession('Gone');
     // A running session is ended first.

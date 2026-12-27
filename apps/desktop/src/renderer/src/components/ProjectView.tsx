@@ -23,6 +23,7 @@ import {
   saveProjectPlan,
   reloadProjectHome,
   setTaskLifecycle,
+  updateTaskDraft,
 } from '../services/projects';
 import { useEffect, useState } from 'react';
 import { reportError } from '../store';
@@ -246,6 +247,132 @@ function DelegateTaskDialog({
   );
 }
 
+/** Edits a still-unaccepted proposal, including which project tasks must finish first. */
+function EditTaskDraftDialog({
+  projectId,
+  session,
+  tasks,
+  onClose,
+}: {
+  projectId: string;
+  session: Session;
+  tasks: Session[];
+  onClose(): void;
+}) {
+  const [title, setTitle] = useState(session.title);
+  const [detail, setDetail] = useState(session.detail);
+  const [dependsOn, setDependsOn] = useState<string[]>(session.dependsOn);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const candidates = tasks.filter(
+    (candidate) => candidate.id !== session.id && candidate.kind === 'task',
+  );
+  const toggle = (taskId: string, checked: boolean) => {
+    setDependsOn((current) =>
+      checked ? [...new Set([...current, taskId])] : current.filter((id) => id !== taskId),
+    );
+  };
+  const submit = () => {
+    const cleanTitle = title.trim();
+    if (!cleanTitle || busy || dependsOn.length > 20) return;
+    setBusy(true);
+    setError(null);
+    updateTaskDraft(projectId, session.id, {
+      title: cleanTitle,
+      detail: detail.trim(),
+      dependsOn,
+    })
+      .then(onClose)
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div className="overlay modal-overlay" onMouseDown={onClose}>
+      <form
+        className="modal dialog"
+        onMouseDown={(e) => e.stopPropagation()}
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <DialogKeys onClose={onClose} />
+        <div className="modal-head">
+          <h2 className="modal-title">{t('Edit draft task')}</h2>
+          <p className="modal-desc">
+            {t('Change the proposal before accepting it. Dependencies say what must finish first.')}
+          </p>
+          <button type="button" className="icon-btn modal-close" title="Close" onClick={onClose}>
+            <X size={15} />
+          </button>
+        </div>
+        <div className="dialog-body">
+          <label className="field-label">
+            {t('Task title')}
+            <input
+              className="input"
+              autoFocus
+              maxLength={120}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+          </label>
+          <label className="field-label">
+            {t('Details')}
+            <textarea
+              className="input"
+              rows={5}
+              maxLength={8000}
+              placeholder={t('Scope, acceptance notes and context')}
+              value={detail}
+              onChange={(e) => setDetail(e.target.value)}
+            />
+          </label>
+          <div className="choice-list">
+            <div className="choice-list-head">{t('Must finish before this task')}</div>
+            {candidates.length === 0 && (
+              <div className="choice-list-note">{t('No other tasks in this project yet.')}</div>
+            )}
+            {candidates.map((candidate) => {
+              const checked = dependsOn.includes(candidate.id);
+              return (
+                <label key={candidate.id} className="choice-list-row">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    disabled={!checked && dependsOn.length >= 20}
+                    onChange={(e) => toggle(candidate.id, e.target.checked)}
+                  />
+                  <span>
+                    {candidate.title}{' '}
+                    <span className="muted small">{t(TASK_STATE_LABEL[candidate.taskState])}</span>
+                  </span>
+                </label>
+              );
+            })}
+            <div className="choice-list-note">
+              {t('Dependencies are ordering constraints, not automatic execution.')}
+            </div>
+          </div>
+          {error && <p className="setting-desc danger-text">{error}</p>}
+        </div>
+        <div className="dialog-foot">
+          <button type="button" className="btn" onClick={onClose}>
+            {t('Cancel')}
+          </button>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={busy || !title.trim() || dependsOn.length > 20}
+          >
+            {busy ? t('Saving…') : t('Save proposal')}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 /** Turns plan or proposal text into draft tasks. Drafts execute nothing until a person acts. */
 function TaskDraftsDialog({
   projectId,
@@ -332,6 +459,7 @@ function TaskDraftsDialog({
 export function ProjectView() {
   const home = useStore((s) => s.projectHome);
   const [delegating, setDelegating] = useState<Session | null>(null);
+  const [editing, setEditing] = useState<Session | null>(null);
   if (!home) return null;
   const project = home.project;
   return (
@@ -446,6 +574,11 @@ export function ProjectView() {
                         : t('ended')}
                   </span>
                 </button>
+                {s.kind === 'task' && s.taskState === 'draft' && (
+                  <button className="btn btn-sm" onClick={() => setEditing(s)}>
+                    <Pencil size={12} /> {t('Edit')}
+                  </button>
+                )}
                 {s.kind === 'task' &&
                   (s.taskState === 'draft' ? (
                     <DraftReviewActions projectId={home.projectId} session={s} />
@@ -525,6 +658,14 @@ export function ProjectView() {
           projectId={home.projectId}
           session={delegating}
           onClose={() => setDelegating(null)}
+        />
+      )}
+      {editing && (
+        <EditTaskDraftDialog
+          projectId={home.projectId}
+          session={editing}
+          tasks={home.sessions}
+          onClose={() => setEditing(null)}
         />
       )}
     </div>

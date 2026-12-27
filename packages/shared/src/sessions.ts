@@ -235,6 +235,25 @@ export const UpdateTaskLifecycleSchema = z.object({
 });
 export type UpdateTaskLifecycle = z.infer<typeof UpdateTaskLifecycleSchema>;
 
+/** A person-reviewed draft proposal: its scope text and the tasks that must finish first. */
+export const UpdateTaskDraftSchema = z
+  .object({
+    title: z.string().trim().min(1).max(120),
+    detail: z.string().trim().max(8000),
+    dependsOn: z.array(z.string().uuid()).max(20),
+  })
+  .check((ctx) => {
+    const dependsOn = ctx.value.dependsOn;
+    if (new Set(dependsOn).size !== dependsOn.length)
+      ctx.issues.push({
+        code: 'custom',
+        path: ['dependsOn'],
+        message: 'A draft cannot list the same dependency twice.',
+        input: dependsOn,
+      });
+  });
+export type UpdateTaskDraft = z.infer<typeof UpdateTaskDraftSchema>;
+
 /** A machine's view of a live session's changes: everything since the base branch, new files too. */
 export const SessionChangesInputSchema = z.object({
   diff: z.string().max(400_000).nullable(),

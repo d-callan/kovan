@@ -1430,4 +1430,16 @@ export const TR: Readonly<Record<string, string>> = {
   'Create a task that belongs to this project': 'Bu projeye ait bir görev oluştur',
   'No tasks in this project yet. Create one when the work is clear enough to pick up.':
     'Bu projede henüz görev yok. İş üstlenilecek kadar netleşince bir tane oluşturun.',
+  'Edit draft task': 'Taslak görevi düzenle',
+  'Change the proposal before accepting it. Dependencies say what must finish first.':
+    'Öneriyi kabul etmeden önce değiştirin. Bağımlılıklar önce neyin bitmesi gerektiğini söyler.',
+  'Task title': 'Görev başlığı',
+  Details: 'Ayrıntılar',
+  'Scope, acceptance notes and context': 'Kapsam, kabul notları ve bağlam',
+  'Must finish before this task': 'Bu görevden önce bitmeli',
+  'No other tasks in this project yet.': 'Bu projede henüz başka görev yok.',
+  'Dependencies are ordering constraints, not automatic execution.':
+    'Bağımlılıklar sıralama kısıtlarıdır; otomatik yürütme değildir.',
+  'Saving…': 'Kaydediliyor…',
+  'Save proposal': 'Öneriyi kaydet',
 };

@@ -3640,6 +3640,35 @@ textarea.input {
   font: 12px/1.5 var(--font-mono);
 }
 
+.choice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 180px;
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--line2);
+  border-radius: 6px;
+}
+
+.choice-list-head {
+  color: var(--fg4);
+  font-size: 11px;
+}
+
+.choice-list-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--fg2, var(--fg));
+  font-size: 12px;
+}
+
+.choice-list-note {
+  color: var(--fg4);
+  font-size: 11px;
+}
+
 .issue-similar {
   display: flex;
   flex-direction: column;

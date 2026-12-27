@@ -158,13 +158,34 @@ describe('workspace API keys', () => {
         })
       ).status,
     ).toBe(403);
+    const drafted = await api(
+      controller,
+      'POST',
+      `/api/projects/${defaultProject.id}/task-drafts`,
+      {
+        tasks: [{ title: 'Controlled draft' }],
+      },
+    );
+    expect(drafted.status).toBe(201);
+    const draft = drafted.body.sessions[0];
     expect(
       (
-        await api(controller, 'POST', `/api/projects/${defaultProject.id}/task-drafts`, {
-          tasks: [{ title: 'Controlled draft' }],
+        await api(reader, 'PATCH', `/api/sessions/${draft.id}/task-draft`, {
+          title: 'Read-only rewrite',
+          detail: '',
+          dependsOn: [],
         })
       ).status,
-    ).toBe(201);
+    ).toBe(403);
+    expect(
+      (
+        await api(controller, 'PATCH', `/api/sessions/${draft.id}/task-draft`, {
+          title: 'Controlled draft, revised',
+          detail: '',
+          dependsOn: [],
+        })
+      ).status,
+    ).toBe(200);
 
     for (const [method, url, body] of [
       ['POST', `/api/workspaces/${workspaceId}/invites`, { githubLogin: 'eve', role: 'owner' }],

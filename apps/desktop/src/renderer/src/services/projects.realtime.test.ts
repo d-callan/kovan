@@ -1,11 +1,12 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ServerMessage, Session, TaskLifecycleState } from '@kovan/shared';
 
+const invoke = vi.hoisted(() => vi.fn());
 const on = vi.hoisted(() => vi.fn());
 
-vi.mock('./api', () => ({ api: { invoke: vi.fn(), on } }));
+vi.mock('./api', () => ({ api: { invoke, on } }));
 
-const { initProjects } = await import('./projects');
+const { initProjects, updateTaskDraft } = await import('./projects');
 const { getState, setState } = await import('../store');
 
 type RealtimeHandler = (message: ServerMessage) => void;
@@ -58,5 +59,44 @@ describe('project home realtime task updates', () => {
 
     realtime({ type: 'session', session: task('elsewhere', 'ready', 'p2') });
     expect(getState().projectHome?.sessions.map((s) => s.id)).toEqual(['dependent']);
+  });
+});
+
+describe('draft proposal editing', () => {
+  it('posts the revision to the draft endpoint and reloads the project home', async () => {
+    invoke.mockReset();
+    invoke.mockImplementation(async (_channel: string, method: string, path: string) => {
+      if (method === 'PATCH') return { session: task('draft-task', 'draft') };
+      if (method === 'GET' && path === '/api/projects/p1/home')
+        return {
+          project: null,
+          participants: [],
+          sessions: [],
+          activity: [],
+          messages: [],
+          plan: null,
+          graduation: null,
+        };
+      if (method === 'GET' && path === '/api/projects/p1/agent-requests') return { requests: [] };
+      throw new Error(`unexpected request ${method} ${path}`);
+    });
+
+    await updateTaskDraft('p1', 'draft-task', {
+      title: 'Revised proposal',
+      detail: 'Build the small version first.',
+      dependsOn: ['00000000-0000-4000-8000-000000000001'],
+    });
+
+    expect(invoke).toHaveBeenCalledWith(
+      'brain:request',
+      'PATCH',
+      '/api/sessions/draft-task/task-draft',
+      {
+        title: 'Revised proposal',
+        detail: 'Build the small version first.',
+        dependsOn: ['00000000-0000-4000-8000-000000000001'],
+      },
+    );
+    expect(invoke).toHaveBeenCalledWith('brain:request', 'GET', '/api/projects/p1/home');
   });
 });

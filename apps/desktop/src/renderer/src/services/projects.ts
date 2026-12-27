@@ -9,6 +9,7 @@ import type {
   ServerMessage,
   Session,
   TaskLifecycleState,
+  UpdateTaskDraft,
 } from '@kovan/shared';
 import type { HttpMethod } from '../../../shared/api';
 import { api } from './api';
@@ -124,6 +125,16 @@ export async function createProjectTaskDrafts(projectId: string, titles: string[
   await request('POST', `/api/projects/${projectId}/task-drafts`, {
     tasks: titles.map((title) => ({ title })),
   });
+  await reloadProjectHome(projectId);
+}
+
+/** Saves a person-reviewed draft proposal, including its dependency ordering. */
+export async function updateTaskDraft(
+  projectId: string,
+  sessionId: string,
+  input: UpdateTaskDraft,
+): Promise<void> {
+  await request('PATCH', `/api/sessions/${sessionId}/task-draft`, input);
   await reloadProjectHome(projectId);
 }
 

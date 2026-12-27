@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { taskDraftGraphProblem } from './projects.js';
+import { taskDependencyGraphHasCycle, taskDraftGraphProblem } from './projects.js';
 
 describe('taskDraftGraphProblem', () => {
   it('accepts dependencies inside a batch and rejects malformed cycles', () => {
@@ -28,5 +28,24 @@ describe('taskDraftGraphProblem', () => {
         { title: 'Follower', after: [0, 0] },
       ]),
     ).toContain('twice');
+  });
+});
+
+describe('taskDependencyGraphHasCycle', () => {
+  it('finds direct and indirect cycles in stored task dependency edges', () => {
+    expect(
+      taskDependencyGraphHasCycle([
+        { taskId: 'build', dependsOnTaskId: 'model' },
+        { taskId: 'verify', dependsOnTaskId: 'build' },
+      ]),
+    ).toBe(false);
+    expect(
+      taskDependencyGraphHasCycle([
+        { taskId: 'build', dependsOnTaskId: 'model' },
+        { taskId: 'verify', dependsOnTaskId: 'build' },
+        { taskId: 'model', dependsOnTaskId: 'verify' },
+      ]),
+    ).toBe(true);
+    expect(taskDependencyGraphHasCycle([{ taskId: 'self', dependsOnTaskId: 'self' }])).toBe(true);
   });
 });

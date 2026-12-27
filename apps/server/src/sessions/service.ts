@@ -19,6 +19,7 @@ import {
   type SessionChanges,
   type TaskLifecycleState,
   canMoveTaskLifecycle,
+  taskDependencyGraphHasCycle,
 } from '@kovan/shared';
 import { NO_PUSH, type PushSink } from '../push/service.js';
 import { and, asc, desc, eq, inArray, isNull, ne, sql, sum } from 'drizzle-orm';
@@ -28,6 +29,7 @@ import type {
   JoinSessionSchema,
   SessionChangesInputSchema,
   StartSessionSchema,
+  UpdateTaskDraftSchema,
 } from '@kovan/shared';
 import { authorize, getRole } from '../authz.js';
 import type { Encryptor } from '../crypto.js';
@@ -75,6 +77,7 @@ export type SessionRow = typeof sessions.$inferSelect;
 type StartInput = z.infer<typeof StartSessionSchema>;
 type JoinInput = z.infer<typeof JoinSessionSchema>;
 type EndInput = z.infer<typeof EndSessionSchema>;
+type UpdateTaskDraftInput = z.infer<typeof UpdateTaskDraftSchema>;
 
 interface LaneLive {
   state: LaneState;
@@ -1083,6 +1086,88 @@ export class SessionService {
       if (!role) this.lanes.get(r.sessionId)?.delete(userId);
       await this.announce(r.sessionId);
     }
+  }
+
+  /**
+   * Edits a task that is still a draft proposal: its scope and which project tasks must finish
+   * first. Once accepted, execution order is no longer proposal text that can silently change.
+   */
+  async updateTaskDraft(
+    sessionId: string,
+    userId: string,
+    input: UpdateTaskDraftInput,
+  ): Promise<Session> {
+    const row = await this.row(sessionId);
+    await this.authorizeSession(row, userId, 'session.join');
+    if (row.kind !== 'task') throw badRequest('Planning presence has no draft task proposal');
+    if (row.taskState !== 'draft')
+      throw conflict('Only a draft task can still be edited as a proposal.');
+    if (!row.projectId) throw badRequest('Only project task proposals can be edited.');
+    if (new Set(input.dependsOn).size !== input.dependsOn.length)
+      throw badRequest('A draft cannot list the same dependency twice.');
+    if (input.dependsOn.includes(sessionId)) throw badRequest('A draft cannot depend on itself.');
+    const projectId = row.projectId;
+
+    await this.db.transaction(async (tx) => {
+      // Dependency edits in one project serialize together, so two complementary edits cannot
+      // commit a cycle they each validated against the other's old graph.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${projectId}))`);
+      const dependencyRows =
+        input.dependsOn.length === 0
+          ? []
+          : await tx
+              .select({
+                id: sessions.id,
+                projectId: sessions.projectId,
+                kind: sessions.kind,
+              })
+              .from(sessions)
+              .where(inArray(sessions.id, input.dependsOn));
+      if (
+        dependencyRows.length !== input.dependsOn.length ||
+        dependencyRows.some(
+          (dependency) => dependency.projectId !== projectId || dependency.kind !== 'task',
+        )
+      )
+        throw badRequest('Every dependency must be another task in this project.');
+      const existingEdges = await tx
+        .select({
+          taskId: taskDependencies.taskId,
+          dependsOnTaskId: taskDependencies.dependsOnTaskId,
+        })
+        .from(taskDependencies)
+        .innerJoin(sessions, eq(sessions.id, taskDependencies.taskId))
+        .where(eq(sessions.projectId, projectId));
+      const nextEdges = [
+        ...existingEdges.filter((edge) => edge.taskId !== sessionId),
+        ...input.dependsOn.map((dependsOnTaskId) => ({ taskId: sessionId, dependsOnTaskId })),
+      ];
+      if (taskDependencyGraphHasCycle(nextEdges))
+        throw badRequest('Task dependencies must not cycle.');
+      const [updated] = await tx
+        .update(sessions)
+        .set({
+          title: input.title,
+          detail: redactText(input.detail),
+          updatedAt: new Date(),
+        })
+        .where(and(eq(sessions.id, sessionId), eq(sessions.taskState, 'draft')))
+        .returning({ id: sessions.id });
+      if (!updated)
+        throw conflict('The task state changed while you were editing it; reload and try again.');
+      await tx.delete(taskDependencies).where(eq(taskDependencies.taskId, sessionId));
+      if (input.dependsOn.length > 0)
+        await tx.insert(taskDependencies).values(
+          input.dependsOn.map((dependsOnTaskId) => ({
+            taskId: sessionId,
+            dependsOnTaskId,
+          })),
+        );
+    });
+
+    const actor = await this.nameOf(userId);
+    await this.activity(row, userId, 'task_draft_edited', `${actor} edited the task proposal`);
+    return this.announce(sessionId);
   }
 
   /**

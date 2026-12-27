@@ -92,6 +92,33 @@ export const CreateProjectTaskDraftsSchema = z.object({
 });
 export type CreateProjectTaskDrafts = z.infer<typeof CreateProjectTaskDraftsSchema>;
 
+/** Whether depends-on edges (task → the task it waits for) contain a cycle. */
+export function taskDependencyGraphHasCycle(
+  edges: readonly { taskId: string; dependsOnTaskId: string }[],
+): boolean {
+  const dependenciesByTask = new Map<string, string[]>();
+  for (const edge of edges) {
+    dependenciesByTask.set(edge.taskId, [
+      ...(dependenciesByTask.get(edge.taskId) ?? []),
+      edge.dependsOnTaskId,
+    ]);
+  }
+  const visiting = new Set<string>();
+  const visited = new Set<string>();
+  const visit = (taskId: string): boolean => {
+    if (visited.has(taskId)) return false;
+    if (visiting.has(taskId)) return true;
+    visiting.add(taskId);
+    for (const dependency of dependenciesByTask.get(taskId) ?? [])
+      if (visit(dependency)) return true;
+    visiting.delete(taskId);
+    visited.add(taskId);
+    return false;
+  };
+  for (const taskId of dependenciesByTask.keys()) if (visit(taskId)) return true;
+  return false;
+}
+
 /**
  * The first problem in a batch's dependency graph, or null. Dependencies point inside the batch,
  * never duplicate or cycle; because tasks are created together, positions are their pre-creation ids.
