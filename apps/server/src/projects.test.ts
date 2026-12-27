@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { machineRuns, orgMembers, projectInvites } from './db/schema.js';
+import { machineRuns, orgMembers, projectInvites, sessions as sessionRows } from './db/schema.js';
 import { auth, connect, oauthLogin, startHarness, type Harness } from './test/harness.js';
 
 let h: Harness;
@@ -497,6 +497,18 @@ describe('project collaborator invitations', () => {
     );
 
     // The single owner approves: with unanimity the project graduates immediately.
+    // A live planning session exists for the project: graduation must close it.
+    const [planningRow] = await h.ctx.db
+      .insert(sessionRows)
+      .values({
+        workspaceId,
+        projectId,
+        kind: 'planning',
+        title: 'Planning — fixture',
+        branch: null,
+        createdBy: fullMember.id,
+      })
+      .returning();
     const approved = await api(
       fullMember.token,
       'POST',
@@ -507,6 +519,11 @@ describe('project collaborator invitations', () => {
     expect(approved.body.graduation.complete).toBe(true);
     const after = await api(fullMember.token, 'GET', `/api/projects/${projectId}`);
     expect(after.body.project.mode).toBe('implementation');
+    const [closed] = await h.ctx.db
+      .select({ status: sessionRows.status })
+      .from(sessionRows)
+      .where(eq(sessionRows.id, planningRow!.id));
+    expect(closed!.status).toBe('ended');
 
     // Approving again is a no-op; rescinding after graduation is rejected honestly.
     const again = await api(
@@ -588,8 +605,9 @@ describe('project collaborator invitations', () => {
     });
     await new Promise((r) => setTimeout(r, 400));
     const home2 = await api(alice.token, 'GET', `/api/projects/${projectId}/home`);
-    const planningSessions = (home2.body.sessions as { kind: string }[]).filter(
-      (x) => x.kind === 'planning',
+    // Active ones: earlier tests graduated this project once, ending that era's sessions.
+    const planningSessions = (home2.body.sessions as { kind: string; status?: string }[]).filter(
+      (x) => x.kind === 'planning' && x.status !== 'ended',
     );
     expect(planningSessions.length).toBe(1);
 

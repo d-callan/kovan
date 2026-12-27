@@ -176,6 +176,20 @@ export class Projects {
       .update(projects)
       .set({ mode: 'implementation' })
       .where(eq(projects.id, projectId));
+    // Graduation ends planning: every agent's continuous planning session in the project
+    // closes with it. Returning to planning starts fresh sessions on the next mention —
+    // harness continuity does not survive the transition, which is honest: a graduated
+    // project's execution context is implementation work now.
+    await this.db
+      .update(sessions)
+      .set({ status: 'ended' })
+      .where(
+        and(
+          eq(sessions.projectId, projectId),
+          eq(sessions.kind, 'planning'),
+          eq(sessions.status, 'active'),
+        ),
+      );
     return true;
   }
 

@@ -35,6 +35,16 @@ export const AGY_SPEC: AcpHarnessSpec = {
   launchModelFlag: false,
 };
 
+/**
+ * Harnesses that can resume a persistent session — the plan-mode eligibility rule.
+ * Conservative by omission: a harness not listed here does not play in plan mode until
+ * its resume support is verified, exactly the project's settled constraint.
+ */
+export const HARNESS_RESUME: Record<string, boolean> = {
+  antigravity: true,
+  devin: true,
+};
+
 export const DEVIN_SPEC: AcpHarnessSpec = {
   label: 'devin',
   mcpInjection: 'devin-config',

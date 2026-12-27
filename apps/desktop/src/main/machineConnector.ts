@@ -4,6 +4,7 @@ import { hostname } from 'node:os';
 import type { AgentAccount, AgentOption, ExternalHarness } from '../shared/agent.js';
 import { EXTERNAL_HARNESSES } from '../shared/agent.js';
 import type { ExternalAgent } from './harnesses/detect.js';
+import { HARNESS_RESUME } from './harnesses/acp.js';
 
 export interface MachineConnectorDeps {
   signedIn(): boolean;
@@ -257,6 +258,7 @@ export class MachineConnector {
           ready: agent.supported && account,
           works: configured.has(harness),
           models: modelsFor(harness),
+          resume: HARNESS_RESUME[harness] ?? false,
         },
       ];
     });
@@ -267,6 +269,7 @@ export class MachineConnector {
         ready: configured.has('kovan'),
         works: configured.has('kovan'),
         models: modelsFor('kovan'),
+        resume: false,
       },
       ...external,
     ];

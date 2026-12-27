@@ -144,6 +144,7 @@ describe('machine connector', () => {
       ready: true,
       works: true,
       models: ['auto'],
+      resume: false,
     });
     expect(agents).toContainEqual({
       name: 'claude-code',
@@ -151,6 +152,7 @@ describe('machine connector', () => {
       ready: true,
       works: true,
       models: ['sonnet'],
+      resume: false,
     });
     expect(agents.some((a) => a.name === 'opencode')).toBe(false);
     expect(checkout).toHaveBeenCalledWith(session);

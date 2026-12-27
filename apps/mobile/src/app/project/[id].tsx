@@ -1,4 +1,4 @@
-import type { Project, ProjectMessage, ProjectPlan } from '@kovan/shared';
+import type { Project, ProjectAgentRequest, ProjectMessage, ProjectPlan } from '@kovan/shared';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -30,6 +30,7 @@ export default function ProjectScreen() {
   const { connection, listen } = useLive();
   const [project, setProject] = useState<Project | null>(null);
   const [plan, setPlan] = useState<ProjectPlan | null>(null);
+  const [requests, setRequests] = useState<ProjectAgentRequest[]>([]);
   const [planOpen, setPlanOpen] = useState(false);
   const [planDraft, setPlanDraft] = useState<string | null>(null);
   const [planError, setPlanError] = useState<string | null>(null);
@@ -42,7 +43,11 @@ export default function ProjectScreen() {
 
   const load = useCallback(async () => {
     try {
-      const home = await api<HomeResponse>('GET', `/api/projects/${id}/home`);
+      const [home, reqs] = await Promise.all([
+        api<HomeResponse>('GET', `/api/projects/${id}/home`),
+        api<{ requests: ProjectAgentRequest[] }>('GET', `/api/projects/${id}/agent-requests`),
+      ]);
+      setRequests(reqs.requests);
       setProject(home.project);
       setPlan(home.plan);
       setMessages(home.messages);
@@ -60,6 +65,10 @@ export default function ProjectScreen() {
   useEffect(
     () =>
       listen((message) => {
+        if (message.type === 'project.agent-request' && message.projectId === id) {
+          void load();
+          return;
+        }
         if (message.type === 'project.plan' && message.projectId === id) {
           void load();
           return;
@@ -73,6 +82,15 @@ export default function ProjectScreen() {
       }),
     [listen, id, load],
   );
+
+  const answer = async (requestId: string, approve: boolean) => {
+    try {
+      await api('POST', `/api/agent-requests/${requestId}/answer`, { approve });
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
 
   const savePlan = async () => {
     if (!plan || planDraft === null || planBusy) return;
@@ -134,6 +152,33 @@ export default function ProjectScreen() {
                   {project.summary}
                 </T>
               ) : null}
+              {requests.map((r) => (
+                <View key={r.id} style={styles.planCard}>
+                  <T style={styles.planTitle}>
+                    {r.mine
+                      ? t('{name} asks to borrow {agent}', {
+                          name: r.requesterName,
+                          agent: r.agentName,
+                        })
+                      : r.status === 'pending'
+                        ? t('Waiting for the owner of {agent} to approve your request', {
+                            agent: r.agentName,
+                          })
+                        : t('{agent}: {status}', { agent: r.agentName, status: r.status })}
+                  </T>
+                  {r.mine && r.status === 'pending' && (
+                    <View style={styles.planActions}>
+                      <Button small title={t('Approve')} onPress={() => void answer(r.id, true)} />
+                      <Button
+                        small
+                        kind="secondary"
+                        title={t('Decline')}
+                        onPress={() => void answer(r.id, false)}
+                      />
+                    </View>
+                  )}
+                </View>
+              ))}
               {plan && (
                 <View style={styles.planCard}>
                   <View style={styles.planHead}>

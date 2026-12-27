@@ -184,6 +184,8 @@ export const MachineAgentSchema = z.object({
   works: z.boolean().default(false),
   /** Models explicitly configured for this harness on the machine; account details stay local. */
   models: z.array(z.string().trim().min(1).max(200)).max(50).default([]),
+  /** The harness can resume a persistent session — required for planning-mode participation. */
+  resume: z.boolean().default(false),
 });
 
 /** A checkout a machine holds: which repository, and where. */

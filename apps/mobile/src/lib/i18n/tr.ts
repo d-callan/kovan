@@ -631,4 +631,9 @@ export const tr: Readonly<Record<string, string>> = {
   'Saving…': 'Kaydediliyor…',
   'Save revision': 'Revizyonu kaydet',
   'Based on revision {n}': '{n}. revizyon üzerine',
+  'Teammate requests': 'Ekip üyesi istekleri',
+  '{name} asks to borrow {agent}': '{name}, {agent} üyesini ödünç almak istiyor',
+  'Waiting for the owner of {agent} to approve your request':
+    '{agent} sahibinin isteğinizi onaylaması bekleniyor',
+  '{agent}: {status}': '{agent}: {status}',
 };
