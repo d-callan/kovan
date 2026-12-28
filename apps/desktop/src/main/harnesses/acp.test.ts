@@ -1,6 +1,6 @@
 import type { AgentEvent } from '@kovan/harness';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -47,7 +47,7 @@ function acpRunner(
 ) {
   return new AcpRunner({
     binary: shim,
-    root: root ?? tmpdir(),
+    root: root ?? mkdtempSync(join(tmpdir(), 'kovan-acp-root-')),
     model: 'default',
     mode: 'allow',
     spec,

@@ -6,9 +6,7 @@ let h: Harness;
 type Person = { token: string; id: string };
 let alice: Person; // owner of "solo-ws", alone at first
 let bob: Person; // invited later
-let eve: Person; // in her own workspace only
 let soloId: string;
-let eveWs: string;
 
 async function api(person: Person, method: string, url: string, payload?: object) {
   const res = await h.app.inject({
@@ -29,7 +27,6 @@ beforeAll(async () => {
   };
   alice = await login('alice', '1');
   bob = await login('bob', '2');
-  eve = await login('eve', '5');
   const workspace = async (who: Person, name: string) => {
     const orgId = (await api(who, 'GET', '/api/me')).body.orgs[0].id;
     return (await api(who, 'POST', '/api/workspaces', { orgId, name, repoUrl: null })).body
@@ -38,7 +35,6 @@ beforeAll(async () => {
   const ws = await workspace(alice, 'solo-ws');
   soloId = ws.id;
   expect(ws.mode).toBe('adaptive');
-  eveWs = (await workspace(eve, 'eve-ws')).id;
 });
 
 afterAll(async () => {
