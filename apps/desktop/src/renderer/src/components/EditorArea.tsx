@@ -31,7 +31,7 @@ function EmptyEditor() {
     if (started) setText('');
   };
   const startSession = () => {
-    showView('sessions');
+    showView('tasks');
     openNewSession();
   };
   const startChat = () => {

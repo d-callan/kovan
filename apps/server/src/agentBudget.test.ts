@@ -6,8 +6,8 @@ type Person = { token: string; id: string };
 let ana: Person; // owner
 let bora: Person; // editor
 let wsId: string;
-let sessionId: string;
-let otherSession: string;
+let taskId: string;
+let otherTask: string;
 
 async function api(person: Person, method: string, url: string, payload?: object) {
   const res = await h.app.inject({
@@ -39,10 +39,10 @@ beforeAll(async () => {
     role: 'editor',
   });
   const session = async (ws: string, title: string) =>
-    (await api(ana, 'POST', `/api/workspaces/${ws}/sessions`, { title, branch: `kovan/${title}` }))
-      .body.session.id as string;
-  sessionId = await session(wsId, 'totals');
-  otherSession = await session(other, 'elsewhere');
+    (await api(ana, 'POST', `/api/workspaces/${ws}/tasks`, { title, branch: `kovan/${title}` }))
+      .body.task.id as string;
+  taskId = await session(wsId, 'totals');
+  otherTask = await session(other, 'elsewhere');
 });
 
 afterAll(() => h.close());
@@ -73,8 +73,8 @@ describe("an AI teammate's monthly limit", () => {
   it('counts what its direct tasks cost, and says to stop at the limit', async () => {
     const { agents } = (await api(ana, 'GET', `/api/workspaces/${wsId}/agents`)).body;
     const id = agents.find((a: { name: string }) => a.name === 'Wren').id as string;
-    const spend = (amount: number, session = sessionId) =>
-      api(bora, 'POST', `/api/agents/${id}/spend`, { sessionId: session, amount });
+    const spend = (amount: number, session = taskId) =>
+      api(bora, 'POST', `/api/agents/${id}/spend`, { taskId: session, amount });
     expect((await spend(0)).body).toEqual({ monthSpent: 0, over: null });
     expect((await spend(0.03)).body).toEqual({ monthSpent: 0.03, over: null });
     const over = await spend(0.03);
@@ -85,7 +85,7 @@ describe("an AI teammate's monthly limit", () => {
     const listed = (await api(ana, 'GET', `/api/workspaces/${wsId}/agents`)).body.agents[0];
     expect(listed.monthSpent).toBeCloseTo(0.06);
     // Only for its own workspace's sessions.
-    expect((await spend(0.01, otherSession)).status).toBe(400);
+    expect((await spend(0.01, otherTask)).status).toBe(400);
   });
 
   it("counts toward the workspace's limit too", async () => {
@@ -95,7 +95,7 @@ describe("an AI teammate's monthly limit", () => {
     });
     const id = moss.body.agent.id as string;
     await api(ana, 'PATCH', `/api/workspaces/${wsId}`, { agentMonthlyLimit: 0.07 });
-    const r = await api(bora, 'POST', `/api/agents/${id}/spend`, { sessionId, amount: 0.02 });
+    const r = await api(bora, 'POST', `/api/agents/${id}/spend`, { taskId, amount: 0.02 });
     expect(r.body.over).toBe("The workspace's monthly agent limit is reached ($0.0800 of $0.0700)");
     const stats = await api(ana, 'GET', `/api/workspaces/${wsId}/agent-spend`);
     expect(stats.body.stats.monthSpent).toBeCloseTo(0.08);

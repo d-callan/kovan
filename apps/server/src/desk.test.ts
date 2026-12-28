@@ -7,7 +7,7 @@ let alice: Person; // owner
 let bob: Person; // editor
 let dave: Person; // viewer
 let workspaceId: string;
-let sessionId: string;
+let taskId: string;
 
 async function api(person: Person, method: string, url: string, payload?: object) {
   const res = await h.app.inject({
@@ -41,20 +41,19 @@ beforeAll(async () => {
       githubLogin: login,
       role,
     });
-  sessionId = (
-    await api(alice, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+  taskId = (
+    await api(alice, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
       title: 'Lobby race',
       branch: 'kovan/lobby',
     })
-  ).body.session.id;
-  for (const p of [alice, bob])
-    await api(p, 'POST', `/api/sessions/${sessionId}/join`, { mode: 'join' });
+  ).body.task.id;
+  for (const p of [alice, bob]) await api(p, 'POST', `/api/tasks/${taskId}/join`, { mode: 'join' });
 });
 afterAll(async () => {
   await h.close();
 });
 
-const takeover = () => ({ action: { kind: 'takeover', sessionId, laneUserId: bob.id } });
+const takeover = () => ({ action: { kind: 'takeover', taskId, laneUserId: bob.id } });
 
 describe('work asked for on the phone, done by the desktop', () => {
   it('says so at once when none of the person’s computers is connected', async () => {
@@ -135,7 +134,7 @@ describe('work asked for on the phone, done by the desktop', () => {
     expect(
       (
         await api(alice, 'POST', '/api/desk', {
-          action: { kind: 'takeover', sessionId, laneUserId: alice.id },
+          action: { kind: 'takeover', taskId, laneUserId: alice.id },
         })
       ).status,
     ).toBe(400);
@@ -145,7 +144,7 @@ describe('work asked for on the phone, done by the desktop', () => {
           action: {
             kind: 'continue',
             handoffId: '00000000-0000-4000-8000-000000000000',
-            sessionId,
+            taskId,
           },
         })
       ).status,
@@ -153,7 +152,7 @@ describe('work asked for on the phone, done by the desktop', () => {
     expect(
       (
         await api(dave, 'POST', '/api/desk', {
-          action: { kind: 'handoff', sessionId, toUserId: alice.id },
+          action: { kind: 'handoff', taskId, toUserId: alice.id },
         })
       ).status,
     ).toBe(403);
@@ -164,10 +163,10 @@ describe('work asked for on the phone, done by the desktop', () => {
   it('sends a prompt for the person’s own agent to their desktop', async () => {
     const laptop = await connect(h, alice.token);
     await laptop.waitFor((m) => m.type === 'welcome');
-    const prompt = { action: { kind: 'prompt', sessionId, text: '  Add a median helper  ' } };
+    const prompt = { action: { kind: 'prompt', taskId, text: '  Add a median helper  ' } };
     expect((await api(alice, 'POST', '/api/desk', prompt)).status).toBe(200);
     expect(await laptop.waitFor((m) => m.type === 'desk')).toMatchObject({
-      request: { action: { kind: 'prompt', sessionId, text: 'Add a median helper' } },
+      request: { action: { kind: 'prompt', taskId, text: 'Add a median helper' } },
     });
     // Viewers can't have an agent in the session; an empty prompt is no prompt.
     const daveDesk = await connect(h, dave.token);
@@ -177,7 +176,7 @@ describe('work asked for on the phone, done by the desktop', () => {
     expect(
       (
         await api(alice, 'POST', '/api/desk', {
-          action: { kind: 'prompt', sessionId, text: '   ' },
+          action: { kind: 'prompt', taskId, text: '   ' },
         })
       ).status,
     ).toBe(400);
@@ -186,7 +185,7 @@ describe('work asked for on the phone, done by the desktop', () => {
 
   it('passes guidance from the phone to the machine running the lane', async () => {
     // Bob's machine is gone: he hears nothing, the phone hears why.
-    const offline = await api(alice, 'POST', `/api/sessions/${sessionId}/steer`, {
+    const offline = await api(alice, 'POST', `/api/tasks/${taskId}/steer`, {
       laneUserId: bob.id,
       text: 'Use the cache',
     });
@@ -195,7 +194,7 @@ describe('work asked for on the phone, done by the desktop', () => {
 
     const bobDesk = await connect(h, bob.token);
     await bobDesk.waitFor((m) => m.type === 'welcome');
-    const sent = await api(alice, 'POST', `/api/sessions/${sessionId}/steer`, {
+    const sent = await api(alice, 'POST', `/api/tasks/${taskId}/steer`, {
       laneUserId: bob.id,
       text: 'Use the cache',
     });
@@ -208,7 +207,7 @@ describe('work asked for on the phone, done by the desktop', () => {
     // A viewer can watch but not steer.
     expect(
       (
-        await api(dave, 'POST', `/api/sessions/${sessionId}/steer`, {
+        await api(dave, 'POST', `/api/tasks/${taskId}/steer`, {
           laneUserId: bob.id,
           text: 'hi',
         })

@@ -155,7 +155,7 @@ const brain = new BrainClient(
       ) {
         for (const ctx of contexts.values())
           ctx.agents?.answerFromTeam(
-            message.approval.sessionId,
+            message.approval.taskId,
             message.approval.requestId,
             message.approval.status === 'approved',
             message.approval.answeredBy === brain.status().user?.id
@@ -167,7 +167,7 @@ const brain = new BrainClient(
       if (message.type === 'teammate.reply')
         for (const ctx of contexts.values())
           ctx.agents?.teammateReply(
-            message.sessionId,
+            message.taskId,
             {
               agentId: message.agentId,
               name: message.name,
@@ -185,7 +185,7 @@ const brain = new BrainClient(
       if (message.type === 'steer' && message.laneUserId !== brain.status().user?.id)
         void teammates
           .direct({
-            sessionId: message.sessionId,
+            taskId: message.taskId,
             agentId: message.laneUserId,
             text: message.text,
             id: message.id,
@@ -307,16 +307,16 @@ machineConnector = new MachineConnector({
       })
     ).root,
   prompt: (session, text, execution) => flow.prompt(session, text, execution),
-  laneRunning: (sessionId) => flow.running(sessionId),
-  laneReply: (sessionId) => {
+  laneRunning: (taskId) => flow.running(taskId),
+  laneReply: (taskId) => {
     for (const ctx of contexts.values()) {
-      const id = ctx.agents?.laneConversation(sessionId);
+      const id = ctx.agents?.laneConversation(taskId);
       if (id) return ctx.agents!.laneContext(id, 'reply capture').lastReply;
     }
     return null;
   },
-  laneId: (sessionId) => flow.laneId(sessionId),
-  stopLane: (sessionId) => flow.stop(sessionId),
+  laneId: (taskId) => flow.laneId(taskId),
+  stopLane: (taskId) => flow.stop(taskId),
   appVersion: app.getVersion(),
 });
 
@@ -399,9 +399,9 @@ function connectAgentsTo(root: string) {
 }
 
 /** Whether this person's agent is mid-turn in a session's lane, in any window. */
-function laneRunning(sessionId: string): boolean {
+function laneRunning(taskId: string): boolean {
   for (const ctx of contexts.values()) {
-    const id = ctx.agents?.laneConversation(sessionId);
+    const id = ctx.agents?.laneConversation(taskId);
     if (id && ctx.agents!.running(id)) return true;
   }
   return false;
@@ -421,11 +421,11 @@ const liveDiffs = new LiveDiffs({
 });
 const sessionSync = new SessionSync({
   userData: app.getPath('userData'),
-  changed: (sessionId, root) => liveDiffs.changed(sessionId, root),
+  changed: (taskId, root) => liveDiffs.changed(taskId, root),
   me: () => brain.status().user,
   request: (method, path) => brain.request(method, path),
-  laneEvent: (sessionId, event) => {
-    if (brain.status().signedIn) brain.laneEvent(sessionId, event, []);
+  laneEvent: (taskId, event) => {
+    if (brain.status().signedIn) brain.laneEvent(taskId, event, []);
   },
   emit: (root, state) => {
     for (const ctx of contexts.values())
@@ -437,7 +437,7 @@ const subagents = new SubagentRunner({
   request: (method, path, body) => brain.request(method, path, body),
   checkouts,
   run: (run) => runDetached(run),
-  changed: (sessionId, root) => liveDiffs.changed(sessionId, root),
+  changed: (taskId, root) => liveDiffs.changed(taskId, root),
 });
 function runDetached(run: Parameters<AgentManager['runDetached']>[0]) {
   const ctx = [...contexts.values()].find((c) => c.agents);
@@ -455,8 +455,8 @@ const arena = new ArenaRunner({
 const teammates = new TeammateRunner({
   request: (method, path, body) => brain.request(method, path, body),
   me: () => brain.status().user,
-  laneEvent: (sessionId, event, touched, agentId) => {
-    if (brain.status().signedIn) brain.laneEvent(sessionId, event, touched, agentId);
+  laneEvent: (taskId, event, touched, agentId) => {
+    if (brain.status().signedIn) brain.laneEvent(taskId, event, touched, agentId);
   },
   subagents,
   execution: async (_agent, preference?) => {
@@ -507,7 +507,7 @@ const teammates = new TeammateRunner({
 const desk = new Desk({
   request: (method, path, body) => brain.request(method, path, body),
   machineId: () => brain.machineId,
-  canCarry: (sessionId, workspaceId) => flow.canCarry(sessionId, workspaceId),
+  canCarry: (taskId, workspaceId) => flow.canCarry(taskId, workspaceId),
   hasWorkspace: async (workspaceId) => Boolean((await bindings.all())[workspaceId]),
   mayUseMachine: async (session) => {
     if (!session.machine) return true;
@@ -515,9 +515,9 @@ const desk = new Desk({
     await machineConnector?.tick();
     return machineConnector?.isAssigned(session.id) ?? false;
   },
-  takeover: (sessionId, laneUserId) => flow.takeover(sessionId, laneUserId),
+  takeover: (taskId, laneUserId) => flow.takeover(taskId, laneUserId),
   continueWith: (handoffId) => flow.continueWith(handoffId),
-  handoff: (sessionId, toUserId) => flow.handoff(sessionId, toUserId),
+  handoff: (taskId, toUserId) => flow.handoff(taskId, toUserId),
   prompt: (session, text) => flow.prompt(session, text),
 });
 const github = new GithubClient({
@@ -681,7 +681,7 @@ async function createWindow(folder: string | null = null): Promise<BrowserWindow
       const config = ctx.agents?.configOf(conversationId);
       if (!config?.session) throw new Error('Subagents run beside a task lane.');
       const sub = await subagents.start({
-        sessionId: config.session.id,
+        taskId: config.session.id,
         parentRoot: config.root,
         task,
         model: config.model,
@@ -691,7 +691,7 @@ async function createWindow(folder: string | null = null): Promise<BrowserWindow
       });
       return { id: sub.id };
     },
-    laneIdle: (sessionId) => sessionSync.laneIdle(sessionId),
+    laneIdle: (taskId) => sessionSync.laneIdle(taskId),
     reportUsage: (root, conversationId, receipt) => {
       if (!brain.status().signedIn) return;
       void (async () => {

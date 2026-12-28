@@ -1,5 +1,5 @@
 import { OpenRouterClient } from '@kovan/model-gateway';
-import type { Plan, Session } from '@kovan/shared';
+import type { Plan, Task } from '@kovan/shared';
 import type { OverlapWarning } from '../shared/api.js';
 import type { BrainClient } from './brain.js';
 
@@ -51,9 +51,9 @@ export async function checkOverlap(
   openRouterKey: string | null,
 ): Promise<OverlapWarning[]> {
   const me = brain.status().user?.id;
-  const { sessions } = await brain.request<{ sessions: Session[] }>(
+  const { tasks: sessions } = await brain.request<{ tasks: Task[] }>(
     'GET',
-    `/api/workspaces/${input.workspaceId}/sessions`,
+    `/api/workspaces/${input.workspaceId}/tasks`,
   );
   const others = sessions.filter(
     (s) => !s.participants.some((p) => p.userId === me && p.mode === 'join'),
@@ -64,12 +64,12 @@ export async function checkOverlap(
   await Promise.all(
     others.map(async (s) => {
       const r = await brain
-        .request<{ plan: Plan }>('GET', `/api/sessions/${s.id}/plan`)
+        .request<{ plan: Plan }>('GET', `/api/tasks/${s.id}/plan`)
         .catch(() => null);
       if (r) plans.set(s.id, r.plan);
     }),
   );
-  const people = (s: Session) => s.participants.filter((p) => p.mode === 'join').map((p) => p.name);
+  const people = (s: Task) => s.participants.filter((p) => p.mode === 'join').map((p) => p.name);
   const warnings: OverlapWarning[] = [];
   for (const s of others) {
     const planned = new Set((plans.get(s.id)?.steps ?? []).flatMap((st) => st.files));
@@ -79,7 +79,7 @@ export async function checkOverlap(
       [...paths].find((p) => s.touchedFiles.includes(p) || planned.has(p));
     if (hit)
       warnings.push({
-        sessionId: s.id,
+        taskId: s.id,
         title: s.title,
         people: people(s),
         kind: 'overlapping',
@@ -89,14 +89,14 @@ export async function checkOverlap(
       });
     else if (input.branch && s.branch === input.branch)
       warnings.push({
-        sessionId: s.id,
+        taskId: s.id,
         title: s.title,
         people: people(s),
         kind: 'overlapping',
         reason: `it works on your branch, ${s.branch}`,
       });
   }
-  const rest = others.filter((s) => !warnings.some((w) => w.sessionId === s.id));
+  const rest = others.filter((s) => !warnings.some((w) => w.taskId === s.id));
   if (rest.length === 0 || input.text.trim().length < 8) return warnings;
   const described = rest.map(
     (s) => `${s.title}. ${(plans.get(s.id)?.steps ?? []).map((st) => st.title).join('. ')}`,
@@ -137,7 +137,7 @@ export async function checkOverlap(
     const s = rest[i];
     if (s)
       warnings.push({
-        sessionId: s.id,
+        taskId: s.id,
         title: s.title,
         people: people(s),
         kind: 'adjacent',

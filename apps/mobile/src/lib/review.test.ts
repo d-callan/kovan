@@ -5,7 +5,7 @@ import { laneSpend, onCode, upsertComment } from './reviewData';
 const comment = (id: string, extra: Partial<Comment> = {}): Comment => ({
   id,
   workspaceId: 'w',
-  sessionId: 's',
+  taskId: 's',
   parentId: null,
   anchor: { kind: 'hunk', path: 'a.ts', startLine: 3, endLine: 3, snippet: 'x', commit: null },
   kind: 'comment',

@@ -7,7 +7,7 @@ import {
   writeWorkingFile,
   type SyncResult,
 } from '@kovan/git-engine';
-import type { LaneEvent, Participant, ServerMessage, Session } from '@kovan/shared';
+import type { LaneEvent, Participant, ServerMessage, Task } from '@kovan/shared';
 import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -25,7 +25,7 @@ const EDITOR_TTL_MS = 120_000;
 const SNAPSHOT_REF = /^refs\/kovan\/snapshots\/[0-9a-f-]{36}\/[0-9a-f-]{36}$/i;
 
 export interface SessionLinkForSync {
-  sessionId: string;
+  taskId: string;
   workspaceId: string;
   branch: string;
 }
@@ -36,13 +36,13 @@ export interface SessionSyncDeps {
   /** The Brain: the session's participants and their snapshots. */
   request<T>(method: 'GET', path: string): Promise<T>;
   /** Sends one of this person's lane events for the session (they reach the whole room). */
-  laneEvent(sessionId: string, event: LaneEvent): void;
+  laneEvent(taskId: string, event: LaneEvent): void;
   /** Files in a session checkout may have changed (its live diff goes out). */
-  changed?(sessionId: string, root: string): void;
+  changed?(taskId: string, root: string): void;
   /** Shows the state in the windows that have this checkout open. */
   emit(root: string, state: SyncState): void;
   /** Whether this person's agent has a turn running in this checkout's session lane. */
-  laneRunning(sessionId: string): boolean;
+  laneRunning(taskId: string): boolean;
   /** Batch window for saved changes (tests shorten it). */
   batchMs?: number;
 }
@@ -154,7 +154,7 @@ export class SessionSync {
   /** Starts syncing a session checkout (idempotent). */
   async attach(root: string, link: SessionLinkForSync): Promise<SyncState> {
     const existing = this.attached.get(root);
-    if (existing?.sessionId === link.sessionId) return this.view(existing);
+    if (existing?.taskId === link.taskId) return this.view(existing);
     if (existing) this.detach(root);
     const a: Attached = {
       ...link,
@@ -170,12 +170,12 @@ export class SessionSync {
       seen: new Map(),
       held: new Map(),
       editors: new Map(),
-      versions: await this.readVersions(root, link.sessionId),
+      versions: await this.readVersions(root, link.taskId),
       queue: Promise.resolve(),
       syncing: false,
     };
     this.attached.set(root, a);
-    this.deps.changed?.(a.sessionId, root);
+    this.deps.changed?.(a.taskId, root);
     await this.checkBranch(a);
     this.schedulePush(a, 0);
     void this.pullAll(a);
@@ -211,22 +211,22 @@ export class SessionSync {
     const a = this.attached.get(root);
     if (!a) return;
     this.schedulePush(a, this.deps.batchMs ?? SYNC_BATCH_MS);
-    this.deps.changed?.(a.sessionId, root);
+    this.deps.changed?.(a.taskId, root);
   }
 
   /** A session changed: teammates' new snapshots come in. */
   onMessage(message: ServerMessage): void {
     const session =
-      message.type === 'session' || message.type === 'session.snapshot' ? message.session : null;
+      message.type === 'task' || message.type === 'task.snapshot' ? message.task : null;
     if (!session) return;
     for (const a of this.attached.values())
-      if (a.sessionId === session.id) void this.pullFrom(a, session);
+      if (a.taskId === session.id) void this.pullFrom(a, session);
   }
 
   /** The lane's turn ended: snapshots held back while it worked apply now. */
-  laneIdle(sessionId: string): void {
+  laneIdle(taskId: string): void {
     for (const a of this.attached.values()) {
-      if (a.sessionId !== sessionId || a.held.size === 0) continue;
+      if (a.taskId !== taskId || a.held.size === 0) continue;
       const held = [...a.held.values()];
       a.held.clear();
       for (const p of held) void this.enqueue(a, () => this.apply(a, p));
@@ -253,7 +253,7 @@ export class SessionSync {
     a.lastTree = null;
     await this.enqueue(a, () => this.push(a));
     if (!a.paused) {
-      if (was) this.deps.laneEvent(a.sessionId, { type: 'resumed' });
+      if (was) this.deps.laneEvent(a.taskId, { type: 'resumed' });
       await this.pullAll(a);
     }
     this.emit(a);
@@ -270,12 +270,12 @@ export class SessionSync {
 
   // ---------- versions ----------
 
-  private async versionsDir(root: string, sessionId: string): Promise<string> {
-    return join(await gitDir(root), 'kovan', 'versions', sessionId);
+  private async versionsDir(root: string, taskId: string): Promise<string> {
+    return join(await gitDir(root), 'kovan', 'versions', taskId);
   }
 
-  private async readVersions(root: string, sessionId: string): Promise<SyncVersion[]> {
-    const dir = await this.versionsDir(root, sessionId);
+  private async readVersions(root: string, taskId: string): Promise<SyncVersion[]> {
+    const dir = await this.versionsDir(root, taskId);
     const names = await readdir(dir).catch(() => [] as string[]);
     const list: SyncVersion[] = [];
     for (const name of names.filter((n) => n.endsWith('.json'))) {
@@ -301,7 +301,7 @@ export class SessionSync {
       deleted: theirs === null,
       ...(theirs ? { content: theirs.toString('base64') } : {}),
     };
-    const dir = await this.versionsDir(a.root, a.sessionId);
+    const dir = await this.versionsDir(a.root, a.taskId);
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, `${id}.json`), JSON.stringify(v), { mode: 0o600 });
     a.versions = [...a.versions.filter((x) => x.id !== id), stripContent(v)].sort((x, y) =>
@@ -310,7 +310,7 @@ export class SessionSync {
   }
 
   private async dropVersion(a: Attached, id: string): Promise<void> {
-    await rm(join(await this.versionsDir(a.root, a.sessionId), `${id}.json`), { force: true });
+    await rm(join(await this.versionsDir(a.root, a.taskId), `${id}.json`), { force: true });
     a.versions = a.versions.filter((v) => v.id !== id);
   }
 
@@ -319,7 +319,7 @@ export class SessionSync {
     const a = this.attached.get(root);
     if (!a || !/^[0-9a-f]{16}$/.test(id)) return null;
     const v = (await readJson(
-      join(await this.versionsDir(root, a.sessionId), `${id}.json`),
+      join(await this.versionsDir(root, a.taskId), `${id}.json`),
     )) as VersionFile | null;
     return v?.content ? Buffer.from(v.content, 'base64').toString('utf8') : null;
   }
@@ -332,7 +332,7 @@ export class SessionSync {
     if (!v) throw new Error('That version was resolved already');
     if (keep === 'theirs') {
       const raw = (await readJson(
-        join(await this.versionsDir(root, a.sessionId), `${id}.json`),
+        join(await this.versionsDir(root, a.taskId), `${id}.json`),
       )) as VersionFile | null;
       await writeWorkingFile(
         root,
@@ -377,7 +377,7 @@ export class SessionSync {
   private async push(a: Attached): Promise<void> {
     const me = this.deps.me();
     if (!a.enabled || a.paused || !me || this.attached.get(a.root) !== a) return;
-    const ref = snapshotRef(a.sessionId, me.id);
+    const ref = snapshotRef(a.taskId, me.id);
     try {
       const { sha, tree } = await snapshotCommit(a.root, `Kovan sync: ${me.name}`);
       // Only when the files (or HEAD) changed since the last snapshot that went out.
@@ -392,7 +392,7 @@ export class SessionSync {
       });
       a.lastTree = key;
       a.lastPushAt = Date.now();
-      this.deps.laneEvent(a.sessionId, { type: 'sync', sha, ref });
+      this.deps.laneEvent(a.taskId, { type: 'sync', sha, ref });
     } catch (error) {
       const trouble = syncTrouble(error);
       a.paused = {
@@ -401,7 +401,7 @@ export class SessionSync {
           trouble ??
           `Your work couldn't be sent to your teammates (${(error as Error).message.split('\n')[0]}). It's safe here; Retry to send it again.`,
       };
-      this.deps.laneEvent(a.sessionId, { type: 'paused', kind: 'sync', reason: a.paused.reason });
+      this.deps.laneEvent(a.taskId, { type: 'paused', kind: 'sync', reason: a.paused.reason });
     } finally {
       a.syncing = false;
       this.emit(a);
@@ -411,19 +411,19 @@ export class SessionSync {
   // ---------- coming in ----------
 
   private async pullAll(a: Attached): Promise<void> {
-    const { session } = await this.deps
-      .request<{ session: Session }>('GET', `/api/sessions/${a.sessionId}`)
-      .catch(() => ({ session: null }));
+    const { task: session } = await this.deps
+      .request<{ task: Task }>('GET', `/api/tasks/${a.taskId}`)
+      .catch(() => ({ task: null }));
     if (session) await this.pullFrom(a, session);
   }
 
-  private async pullFrom(a: Attached, session: Session): Promise<void> {
+  private async pullFrom(a: Attached, session: Task): Promise<void> {
     const me = this.deps.me();
     for (const p of session.participants) {
       if (p.userId === me?.id || !p.snapshotSha || !p.snapshotRef) continue;
       if (a.seen.get(p.userId) === p.snapshotSha) continue;
       if (!a.enabled || a.paused) continue; // picked up again on resume
-      if (this.deps.laneRunning(a.sessionId)) {
+      if (this.deps.laneRunning(a.taskId)) {
         a.held.set(p.userId, p);
         continue;
       }
@@ -445,7 +445,7 @@ export class SessionSync {
         });
       const sha = await revParse(a.root, `${p.snapshotSha}^{commit}`);
       if (!sha) return; // not on the remote yet; the next announcement brings it
-      const appliedRef = `refs/kovan/applied/${a.sessionId}/${p.userId}`;
+      const appliedRef = `refs/kovan/applied/${a.taskId}/${p.userId}`;
       const base = await revParse(a.root, `${appliedRef}^{commit}`);
       const result = await syncFromSnapshot(a.root, sha, base);
       await git(a.root, ['update-ref', appliedRef, sha]);
@@ -456,7 +456,7 @@ export class SessionSync {
       const trouble = syncTrouble(error);
       if (trouble) {
         a.paused = { kind: 'sync', reason: trouble };
-        this.deps.laneEvent(a.sessionId, { type: 'paused', kind: 'sync', reason: trouble });
+        this.deps.laneEvent(a.taskId, { type: 'paused', kind: 'sync', reason: trouble });
       } else console.warn('Sync from', p.name, 'failed:', error);
     } finally {
       a.syncing = false;
@@ -478,7 +478,7 @@ export class SessionSync {
     }
     for (const c of r.conflicts) {
       await this.keepVersion(a, c.path, { id: p.userId, name: p.name }, c.theirs);
-      this.deps.laneEvent(a.sessionId, { type: 'conflict', path: c.path, with: p.userId });
+      this.deps.laneEvent(a.taskId, { type: 'conflict', path: c.path, with: p.userId });
     }
   }
 
@@ -498,7 +498,7 @@ export class SessionSync {
       kind: 'branch',
       reason: `You switched to ${current ?? 'a detached HEAD'} in this task's checkout; the task works on ${a.branch}. Nothing syncs and agents wait until you resume.`,
     };
-    this.deps.laneEvent(a.sessionId, { type: 'paused', kind: 'branch', reason: a.paused.reason });
+    this.deps.laneEvent(a.taskId, { type: 'paused', kind: 'branch', reason: a.paused.reason });
     this.emit(a);
   }
 
@@ -521,7 +521,7 @@ export class SessionSync {
       if (live.length) editors[path] = live.map(([userId, w]) => ({ userId, name: w.name }));
     }
     return {
-      sessionId: a.sessionId,
+      taskId: a.taskId,
       workspaceId: a.workspaceId,
       root: a.root,
       branch: a.branch,

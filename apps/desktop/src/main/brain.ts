@@ -459,33 +459,32 @@ export class BrainClient {
     this.send({ type: 'presence', ...this.presence });
     // A fresh snapshot of each followed session replaces whatever was missed, then lane events
     // written while offline go out.
-    for (const sessionId of this.sessionSubs.keys())
-      this.send({ type: 'session.subscribe', sessionId });
+    for (const taskId of this.sessionSubs.keys()) this.send({ type: 'task.subscribe', taskId });
     this.flushOutbox();
   }
 
   /** Follows a session live (counted, so two views of one session share a subscription). */
-  followSession(sessionId: string): void {
-    const n = this.sessionSubs.get(sessionId) ?? 0;
-    this.sessionSubs.set(sessionId, n + 1);
+  followSession(taskId: string): void {
+    const n = this.sessionSubs.get(taskId) ?? 0;
+    this.sessionSubs.set(taskId, n + 1);
     // Every new view asks for a snapshot, even when the session is already followed.
-    this.send({ type: 'session.subscribe', sessionId });
+    this.send({ type: 'task.subscribe', taskId });
   }
 
-  unfollowSession(sessionId: string): void {
-    const n = (this.sessionSubs.get(sessionId) ?? 0) - 1;
+  unfollowSession(taskId: string): void {
+    const n = (this.sessionSubs.get(taskId) ?? 0) - 1;
     if (n > 0) {
-      this.sessionSubs.set(sessionId, n);
+      this.sessionSubs.set(taskId, n);
       return;
     }
-    this.sessionSubs.delete(sessionId);
-    this.send({ type: 'session.unsubscribe', sessionId });
+    this.sessionSubs.delete(taskId);
+    this.send({ type: 'task.unsubscribe', taskId });
   }
 
   /** Guidance for someone's running lane (the Brain passes it to their machine). */
-  steer(sessionId: string, laneUserId: string, id: string, text: string): boolean {
+  steer(taskId: string, laneUserId: string, id: string, text: string): boolean {
     if (this.state !== 'online') return false;
-    this.send({ type: 'lane.steer', sessionId, laneUserId, id, text });
+    this.send({ type: 'lane.steer', taskId, laneUserId, id, text });
     return true;
   }
 
@@ -493,8 +492,8 @@ export class BrainClient {
    * Queues one of this machine's lane events for the team: the person's own lane, or an AI
    * teammate's lane this machine runs.
    */
-  laneEvent(sessionId: string, event: LaneEvent, touched: string[], agentId?: string): void {
-    const key = agentId ? `${sessionId}|${agentId}` : sessionId;
+  laneEvent(taskId: string, event: LaneEvent, touched: string[], agentId?: string): void {
+    const key = agentId ? `${taskId}|${agentId}` : taskId;
     let box = this.outbox.get(key);
     if (!box) this.outbox.set(key, (box = { events: [], touched: new Set() }));
     // A newer view of an edit being typed replaces the one still waiting to go out.
@@ -518,7 +517,7 @@ export class BrainClient {
   private flushOutbox(): void {
     if (this.state !== 'online' || this.socket?.readyState !== WebSocket.OPEN) return;
     for (const [key, box] of this.outbox) {
-      const [sessionId, agentId] = key.split('|') as [string, string | undefined];
+      const [taskId, agentId] = key.split('|') as [string, string | undefined];
       while (box.events.length) {
         // Batches stay well under the server's message limit, whatever the tool output.
         const events: LaneEvent[] = [];
@@ -535,7 +534,7 @@ export class BrainClient {
         box.touched.clear();
         this.send({
           type: 'lane.events',
-          sessionId,
+          taskId,
           events,
           touched,
           ...(agentId ? { agentId } : {}),

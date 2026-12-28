@@ -42,7 +42,7 @@ interface Connection {
   subscriptions: Set<string>;
   /** Versioned so an unsubscribe/resubscribe can invalidate a catch-up still waiting in line. */
   subscriptionVersions: Map<string, number>;
-  /** Sessions followed live, with the workspace each belongs to. */
+  /** Tasks followed live, with the workspace each belongs to. */
   sessions: Map<string, string>;
   status: 'active' | 'idle';
   /** The workspace this machine has open. */
@@ -59,29 +59,29 @@ export interface HubDeps {
   log?: (message: string) => void;
 }
 
-/** Session messages are handled by the session service; the hub only routes them. */
-export interface SessionHandler {
+/** Task messages are handled by the session service; the hub only routes them. */
+export interface TaskHandler {
   snapshot(
-    sessionId: string,
+    taskId: string,
     userId: string,
     subscribe: (message: ServerMessage, workspaceId: string) => void,
   ): Promise<void>;
   laneEvents(
-    sessionId: string,
+    taskId: string,
     userId: string,
     events: LaneEvent[],
     touched: string[],
     agentId?: string,
   ): Promise<void>;
   answer(
-    sessionId: string,
+    taskId: string,
     userId: string,
     laneUserId: string,
     requestId: string,
     approved: boolean,
   ): Promise<unknown>;
   steer(
-    sessionId: string,
+    taskId: string,
     fromUserId: string,
     laneUserId: string,
     id: string,
@@ -109,14 +109,14 @@ export class Hub {
   private readonly journals = new Map<string, Journal>();
   /** Access checks are asynchronous; jobs per workspace stay serial so events keep emission order. */
   private readonly fanoutQueues = new Map<string, Promise<void>>();
-  private sessionHandler: SessionHandler | null = null;
+  private sessionHandler: TaskHandler | null = null;
 
   constructor(private readonly deps: HubDeps) {
     this.heartbeat = setInterval(() => this.sweep(), HEARTBEAT_MS);
     this.heartbeat.unref();
   }
 
-  attachSessions(handler: SessionHandler): void {
+  attachTasks(handler: TaskHandler): void {
     this.sessionHandler = handler;
   }
 
@@ -253,20 +253,20 @@ export class Hub {
         for (const workspaceId of before) this.broadcastPresence(workspaceId);
         return;
       }
-      case 'session.subscribe': {
+      case 'task.subscribe': {
         const user = conn.user;
-        await this.sessions().snapshot(message.sessionId, user.id, (snapshot, workspaceId) => {
-          conn.sessions.set(message.sessionId, workspaceId);
+        await this.sessions().snapshot(message.taskId, user.id, (snapshot, workspaceId) => {
+          conn.sessions.set(message.taskId, workspaceId);
           this.send(conn, snapshot);
         });
         return;
       }
-      case 'session.unsubscribe':
-        conn.sessions.delete(message.sessionId);
+      case 'task.unsubscribe':
+        conn.sessions.delete(message.taskId);
         return;
       case 'lane.events':
         await this.sessions().laneEvents(
-          message.sessionId,
+          message.taskId,
           conn.user.id,
           message.events,
           message.touched,
@@ -275,7 +275,7 @@ export class Hub {
         return;
       case 'lane.steer':
         await this.sessions().steer(
-          message.sessionId,
+          message.taskId,
           conn.user.id,
           message.laneUserId,
           message.id,
@@ -284,7 +284,7 @@ export class Hub {
         return;
       case 'approval.answer':
         await this.sessions().answer(
-          message.sessionId,
+          message.taskId,
           conn.user.id,
           message.laneUserId,
           message.requestId,
@@ -448,15 +448,15 @@ export class Hub {
     }
   }
 
-  private sessions(): SessionHandler {
-    if (!this.sessionHandler) throw new Error('Sessions are not available');
+  private sessions(): TaskHandler {
+    if (!this.sessionHandler) throw new Error('Tasks are not available');
     return this.sessionHandler;
   }
 
   /** To everyone following a session, plus (optionally) all of one person's machines. */
-  sendSession(sessionId: string, message: ServerMessage, alsoUserId?: string): void {
+  sendTask(taskId: string, message: ServerMessage, alsoUserId?: string): void {
     for (const conn of this.connections) {
-      if (conn.sessions.has(sessionId) || (alsoUserId && conn.user?.id === alsoUserId))
+      if (conn.sessions.has(taskId) || (alsoUserId && conn.user?.id === alsoUserId))
         this.send(conn, message);
     }
   }
@@ -484,7 +484,7 @@ export class Hub {
    */
   sendRoom(
     workspaceId: string,
-    sessionId: string,
+    taskId: string,
     message: ServerMessage,
     alsoUserId?: string,
     projectId: string | null = null,
@@ -493,8 +493,7 @@ export class Hub {
     void this.enqueueFanout(workspaceId, async () => {
       await Promise.all(
         [...this.connections].map(async (conn) => {
-          const direct =
-            conn.sessions.has(sessionId) || (alsoUserId && conn.user?.id === alsoUserId);
+          const direct = conn.sessions.has(taskId) || (alsoUserId && conn.user?.id === alsoUserId);
           let workspaceVisible = false;
           if (!direct && conn.subscriptions.has(workspaceId)) {
             if (!conn.user) workspaceVisible = false;
@@ -549,9 +548,8 @@ export class Hub {
   }
 
   /** Stops one live session view, for example after project participation is revoked. */
-  dropSession(userId: string, sessionId: string): void {
-    for (const conn of this.connections)
-      if (conn.user?.id === userId) conn.sessions.delete(sessionId);
+  dropTask(userId: string, taskId: string): void {
+    for (const conn of this.connections) if (conn.user?.id === userId) conn.sessions.delete(taskId);
   }
 
   /** Stops sending a workspace to someone who lost access to it. */
@@ -565,8 +563,8 @@ export class Hub {
       );
       if (conn.subscriptions.delete(workspaceId)) changed = true;
       // Their live session views in that workspace stop too.
-      for (const [sessionId, ws] of conn.sessions)
-        if (ws === workspaceId) conn.sessions.delete(sessionId);
+      for (const [taskId, ws] of conn.sessions)
+        if (ws === workspaceId) conn.sessions.delete(taskId);
     }
     if (changed) this.broadcastPresence(workspaceId);
   }

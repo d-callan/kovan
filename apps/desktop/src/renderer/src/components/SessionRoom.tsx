@@ -4,7 +4,7 @@ import {
   type LaneEvent,
   type Machine,
   type Participant,
-  type Session,
+  type Task,
 } from '@kovan/shared';
 import { t } from '../i18n';
 import {
@@ -76,25 +76,25 @@ import { Avatar } from './ui';
 // Stable empty values: a selector returning a fresh [] or {} re-renders forever.
 const NONE_LIST: never[] = [];
 
-function useUnfinishedDependencies(session: Session): Session[] {
+function useUnfinishedDependencies(session: Task): Task[] {
   const active = useStore((s) => s.sessions[session.workspaceId] ?? NONE_LIST);
   const ended = useStore((s) => s.history[session.workspaceId] ?? NONE_LIST);
   const project = useStore((s) =>
     s.projectHome?.projectId === session.projectId ? s.projectHome.sessions : NONE_LIST,
   );
   return useMemo(() => {
-    const candidates = new Map<string, Session>();
+    const candidates = new Map<string, Task>();
     for (const task of [...active, ...ended, ...project]) candidates.set(task.id, task);
     return session.dependsOn
       .map((id) => candidates.get(id))
       .filter(
-        (dependency): dependency is Session =>
+        (dependency): dependency is Task =>
           dependency !== undefined && !['done', 'archived'].includes(dependency.taskState),
       );
   }, [active, ended, project, session]);
 }
 
-function waitingToStart(session: Session, dependencies: Session[]): boolean {
+function waitingToStart(session: Task, dependencies: Task[]): boolean {
   return (
     (session.taskState === 'draft' || session.taskState === 'ready') && dependencies.length > 0
   );
@@ -114,7 +114,7 @@ const STATE_LABEL = {
   done: 'Done',
 } as const;
 
-function machineRunText(session: Session): string {
+function machineRunText(session: Task): string {
   const run = session.machineRun;
   if (!run) return 'Waiting for the machine connector';
   if (run.status === 'failed') return `Machine run failed: ${run.error ?? 'unknown error'}`;
@@ -136,7 +136,7 @@ function machineRunText(session: Session): string {
   return 'Waiting for the machine connector';
 }
 
-function canRetryMachineRun(session: Session): boolean {
+function canRetryMachineRun(session: Task): boolean {
   const run = session.machineRun;
   return Boolean(
     run &&
@@ -146,7 +146,7 @@ function canRetryMachineRun(session: Session): boolean {
   );
 }
 
-function canCancelMachineRun(session: Session): boolean {
+function canCancelMachineRun(session: Task): boolean {
   const run = session.machineRun;
   return Boolean(
     run && ['queued', 'claimed', 'running'].includes(run.status) && !run.cancellationRequestedAt,
@@ -185,7 +185,7 @@ function DependencyOverrideChoice({
   checked,
   onChange,
 }: {
-  blockers: Session[];
+  blockers: Task[];
   checked: boolean;
   onChange(checked: boolean): void;
 }) {
@@ -269,7 +269,7 @@ function Lane({
   othersAgents,
   width,
 }: {
-  session: Session;
+  session: Task;
   participant: Participant;
   events: LaneEvent[];
   mine: boolean;
@@ -390,7 +390,7 @@ function Lane({
 }
 
 /** In an AI teammate's lane: give it a task, or guide the one it is on. */
-function TaskBox({ session, participant }: { session: Session; participant: Participant }) {
+function TaskBox({ session, participant }: { session: Task; participant: Participant }) {
   const role = useStore((s) => s.teamWorkspaces.find((w) => w.id === session.workspaceId)?.role);
   const [text, setText] = useState('');
   const canAsk = Boolean(role && can(role, 'agent.steer'));
@@ -449,7 +449,7 @@ function TaskBox({ session, participant }: { session: Session; participant: Part
  * In a teammate's lane: guide their running agent (it runs on their account), or take over
  * their work — their agent stops at a safe checkpoint and yours carries on.
  */
-function SteerBox({ session, participant }: { session: Session; participant: Participant }) {
+function SteerBox({ session, participant }: { session: Task; participant: Participant }) {
   const role = useStore((s) => s.teamWorkspaces.find((w) => w.id === session.workspaceId)?.role);
   const [text, setText] = useState('');
   const canSteer = Boolean(role && can(role, 'agent.steer'));
@@ -608,7 +608,7 @@ function ConfigureAgentsButton() {
   );
 }
 
-function SessionTab({ session }: { session: Session }) {
+function SessionTab({ session }: { session: Task }) {
   const room = useStore((s) => s.room);
   const user = useStore((s) => s.user);
   const presence = useStore((s) => s.presence[session.workspaceId] ?? NONE_LIST);
@@ -617,9 +617,7 @@ function SessionTab({ session }: { session: Session }) {
   const [moving, setMoving] = useState(false);
   const [moveTargets, setMoveTargets] = useState<Machine[] | null>(null);
   const [moveTarget, setMoveTarget] = useState('');
-  const canDelete = Boolean(
-    role && (can(role, 'session.delete') || session.createdBy === user?.id),
-  );
+  const canDelete = Boolean(role && (can(role, 'task.delete') || session.createdBy === user?.id));
   const roster = useStore((st) => st.aiAgents[session.workspaceId]);
   const roles = new Map((roster ?? []).filter((a) => a.role).map((a) => [a.id, a.role!]));
   const me = session.participants.find((p) => p.userId === user?.id);
@@ -750,7 +748,7 @@ function SessionTab({ session }: { session: Session }) {
               <LogOut size={13} /> Leave
             </button>
           )}
-          {role && can(role, 'session.join') && (
+          {role && can(role, 'task.join') && (
             <button
               className="btn btn-sm btn-danger-ghost"
               onClick={() => void endSession(session)}
@@ -958,7 +956,7 @@ const ACTIVITY_FILTERS: { id: string; label: string; kinds: string[] | null }[] 
   },
 ];
 
-function ActivityFeed({ session }: { session: Session }) {
+function ActivityFeed({ session }: { session: Task }) {
   const feed = useStore((s) => s.activity[session.id]);
   const [filter, setFilter] = useState('all');
   const kinds = ACTIVITY_FILTERS.find((f) => f.id === filter)?.kinds ?? null;
@@ -991,7 +989,7 @@ function ActivityFeed({ session }: { session: Session }) {
 }
 
 /** Who spent what in this session, from the turns in the lanes. */
-function UsagePanel({ session }: { session: Session }) {
+function UsagePanel({ session }: { session: Task }) {
   const lanes = useStore((s) => s.room?.lanes ?? NONE_MAP);
   const conversation = useStore((s) => s.conversation);
   const me = useStore((s) => s.user?.id);
@@ -1026,7 +1024,7 @@ function UsagePanel({ session }: { session: Session }) {
   );
 }
 
-function QueuePanel({ session }: { session: Session }) {
+function QueuePanel({ session }: { session: Task }) {
   const conversation = useStore((s) => s.conversation);
   const queued = useStore((s) =>
     conversation?.session?.id === session.id ? s.queues[conversation.id] : undefined,
@@ -1045,12 +1043,12 @@ function QueuePanel({ session }: { session: Session }) {
   );
 }
 
-function LocksPanel({ session }: { session: Session }) {
+function LocksPanel({ session }: { session: Task }) {
   const me = useStore((s) => s.user?.id);
   const role = useStore((s) => s.teamWorkspaces.find((w) => w.id === session.workspaceId)?.role);
   const [path, setPath] = useState('');
   const name = (id: string) => session.participants.find((p) => p.userId === id)?.name ?? 'someone';
-  const canLock = Boolean(role && can(role, 'session.join')) && session.status === 'active';
+  const canLock = Boolean(role && can(role, 'task.join')) && session.status === 'active';
   return (
     <div className="locks">
       {session.locks.map((l) => (
@@ -1090,7 +1088,7 @@ function LocksPanel({ session }: { session: Session }) {
   );
 }
 
-function HandOffMenu({ session }: { session: Session }) {
+function HandOffMenu({ session }: { session: Task }) {
   const members = useStore((s) => s.members[session.workspaceId]?.members ?? NONE_LIST);
   const me = useStore((s) => s.user?.id);
   const workspace = useStore((s) => s.teamWorkspaces.find((w) => w.id === session.workspaceId));
@@ -1233,7 +1231,7 @@ function SubagentRow({ sub, mine }: { sub: Subagent; mine: boolean }) {
   );
 }
 
-function SubagentsPanel({ session }: { session: Session }) {
+function SubagentsPanel({ session }: { session: Task }) {
   const subs = useStore((s) => s.subagents[session.id]) ?? NONE_LIST;
   const me = useStore((s) => s.user?.id);
   const lane = useStore((s) =>
@@ -1274,7 +1272,7 @@ function SubagentsPanel({ session }: { session: Session }) {
 
 const NO_AGENTS: never[] = [];
 /** Adds an AI participant to the session roster; it does not start work until asked. */
-function AddAiTeammate({ session }: { session: Session }) {
+function AddAiTeammate({ session }: { session: Task }) {
   const agents = useStore((s) => s.aiAgents[session.workspaceId]) ?? NO_AGENTS;
   const order = useStore((s) => s.settings.agentOrder);
   const accounts = useStore((s) => s.agentAccounts);
@@ -1331,7 +1329,7 @@ function AddAiTeammate({ session }: { session: Session }) {
   );
 }
 
-function Rail({ session, width }: { session: Session; width: number }) {
+function Rail({ session, width }: { session: Task; width: number }) {
   const [open, setOpen] = useState<Record<string, boolean>>({
     people: true,
     comments: true,
@@ -1356,7 +1354,7 @@ function Rail({ session, width }: { session: Session; width: number }) {
   const joined = session.participants.some((p) => p.userId === me && p.mode === 'join');
   const openComments = (comments ?? []).filter(
     (c) =>
-      c.sessionId === session.id &&
+      c.taskId === session.id &&
       !c.parentId &&
       c.status === 'open' &&
       (c.anchor.kind === 'session' || c.anchor.kind === 'transcript'),
@@ -1433,7 +1431,7 @@ function Rail({ session, width }: { session: Session; width: number }) {
   );
 }
 
-function LaneJoinControl({ session, joining }: { session: Session; joining: boolean }) {
+function LaneJoinControl({ session, joining }: { session: Task; joining: boolean }) {
   const choices = useStore((s) => s.settings.agentOrder);
   const [key, setKey] = useState('');
   const choice = choices.find((o) => joinKey(o) === key) ?? choices[0] ?? null;
@@ -1476,8 +1474,8 @@ export function SessionRoom() {
   const conversation = useStore((s) => s.conversation);
   const session = room?.session ?? null;
   // Another session opens on its lanes.
-  const sessionId = session?.id;
-  useEffect(() => setState({ roomTab: 'lanes' }), [sessionId]);
+  const taskId = session?.id;
+  useEffect(() => setState({ roomTab: 'lanes' }), [taskId]);
   // Hooks stay above the early return: the room loads after the first render.
   const [laneWidths, setLaneWidths] = useState<Record<string, number>>({});
   const [railWidth, setRailWidth] = useState(() => readLocal('kovan.roomRailWidth', RAIL_WIDTH));
@@ -1534,7 +1532,7 @@ export function SessionRoom() {
           title="Back to Tasks"
           onClick={() => {
             closeSession();
-            showView('sessions');
+            showView('tasks');
           }}
         >
           <ArrowLeft size={15} />

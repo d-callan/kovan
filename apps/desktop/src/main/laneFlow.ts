@@ -1,4 +1,4 @@
-import type { Handoff, Outcome, ServerMessage, Session } from '@kovan/shared';
+import type { Handoff, Outcome, ServerMessage, Task } from '@kovan/shared';
 import { randomUUID } from 'node:crypto';
 import type { SessionLink } from '../shared/agent.js';
 import type { TakeoverResult } from '../shared/api.js';
@@ -14,7 +14,7 @@ export interface LaneFlowDeps {
   contexts: () => WindowContext[];
   settings: () => Promise<Settings>;
   /** The session's checkout on this machine, made when needed. */
-  checkout: (session: Session) => Promise<string>;
+  checkout: (session: Task) => Promise<string>;
 }
 
 function ago(iso: string | null): string {
@@ -40,11 +40,11 @@ export class LaneFlow {
 
   /** The window that has the session's lane, or that has its workspace open. */
   private async windowFor(
-    sessionId: string,
+    taskId: string,
     workspaceId: string,
   ): Promise<{ ctx: WindowContext; conversation: string | null } | null> {
     for (const ctx of this.deps.contexts()) {
-      const conversation = ctx.agents?.laneConversation(sessionId) ?? null;
+      const conversation = ctx.agents?.laneConversation(taskId) ?? null;
       if (conversation) return { ctx, conversation };
     }
     const root = (await this.deps.bindings.all())[workspaceId];
@@ -53,8 +53,8 @@ export class LaneFlow {
   }
 
   /** Whether this machine can carry a session's lane: a window has it or its workspace open. */
-  async canCarry(sessionId: string, workspaceId: string): Promise<boolean> {
-    const found = await this.windowFor(sessionId, workspaceId);
+  async canCarry(taskId: string, workspaceId: string): Promise<boolean> {
+    const found = await this.windowFor(taskId, workspaceId);
     return Boolean(found?.ctx.agents);
   }
 
@@ -63,7 +63,7 @@ export class LaneFlow {
     if (!me) return;
     if (message.type === 'steer' && message.laneUserId === me.id) {
       for (const ctx of this.deps.contexts()) {
-        const conversation = ctx.agents?.laneConversation(message.sessionId);
+        const conversation = ctx.agents?.laneConversation(message.taskId);
         if (!conversation) continue;
         ctx.agents!.steer(conversation, {
           id: message.id,
@@ -89,7 +89,7 @@ export class LaneFlow {
 
   /** Someone takes over this machine's lane: stop at a safe checkpoint, snapshot, hand it over. */
   private async checkpoint(h: Handoff, workspaceId: string): Promise<void> {
-    const found = await this.windowFor(h.sessionId, workspaceId);
+    const found = await this.windowFor(h.taskId, workspaceId);
     const me = this.me()!;
     let snapshot: { sha: string; ref: string } | null = null;
     let context = {
@@ -106,7 +106,7 @@ export class LaneFlow {
     if (root)
       snapshot = await pushSnapshot(
         root,
-        snapshotRef(h.sessionId, me.id),
+        snapshotRef(h.taskId, me.id),
         `Kovan snapshot: ${me.name}, handed over`,
       ).catch(() => null);
     await this.deps.brain.request('POST', `/api/handoffs/${h.id}/ready`, {
@@ -116,10 +116,10 @@ export class LaneFlow {
   }
 
   /** Asks to take over a teammate's lane; continues at once when it's ready. */
-  async takeover(sessionId: string, laneUserId: string): Promise<TakeoverResult> {
+  async takeover(taskId: string, laneUserId: string): Promise<TakeoverResult> {
     const { handoff } = await this.deps.brain.request<{ handoff: Handoff }>(
       'POST',
-      `/api/sessions/${sessionId}/takeover`,
+      `/api/tasks/${taskId}/takeover`,
       { laneUserId },
     );
     if (handoff.status !== 'ready') {
@@ -130,12 +130,12 @@ export class LaneFlow {
   }
 
   /** Gives this person's own lane to a teammate (who may not have an agent at all). */
-  async handoff(sessionId: string, toUserId: string): Promise<Handoff> {
-    const { session } = await this.deps.brain.request<{ session: Session }>(
+  async handoff(taskId: string, toUserId: string): Promise<Handoff> {
+    const { task: session } = await this.deps.brain.request<{ task: Task }>(
       'GET',
-      `/api/sessions/${sessionId}`,
+      `/api/tasks/${taskId}`,
     );
-    const found = await this.windowFor(sessionId, session.workspaceId);
+    const found = await this.windowFor(taskId, session.workspaceId);
     const me = this.me()!;
     let context = {
       lastPrompts: [] as string[],
@@ -151,13 +151,13 @@ export class LaneFlow {
     const snapshot = root
       ? await pushSnapshot(
           root,
-          snapshotRef(sessionId, me.id),
+          snapshotRef(taskId, me.id),
           `Kovan snapshot: ${me.name}, handed over`,
         ).catch(() => null)
       : null;
     const { handoff } = await this.deps.brain.request<{ handoff: Handoff }>(
       'POST',
-      `/api/sessions/${sessionId}/handoff`,
+      `/api/tasks/${taskId}/handoff`,
       { toUserId, snapshot: { sha: snapshot?.sha ?? null, ref: snapshot?.ref ?? null }, context },
     );
     return handoff;
@@ -165,7 +165,7 @@ export class LaneFlow {
 
   /** This person's lane in a session: joined with their agent if they weren't yet. */
   private async ensureLane(
-    session: Session,
+    session: Task,
     ctx: WindowContext,
     root: string,
     execution?: { harness: string; model: string | null },
@@ -186,7 +186,7 @@ export class LaneFlow {
           : 'Configure a runnable agent before joining a task.',
       );
     if (!session.participants.some((p) => p.userId === me.id && p.mode === 'join'))
-      await this.deps.brain.request('POST', `/api/sessions/${session.id}/join`, {
+      await this.deps.brain.request('POST', `/api/tasks/${session.id}/join`, {
         mode: 'join',
         harness: agent.harness,
         model: agent.model,
@@ -219,16 +219,16 @@ export class LaneFlow {
    * (made when needed), in a window that has the session or its workspace open, else any window.
    */
   /** Whether this person's lane in a session has a turn running on this machine now. */
-  running(sessionId: string): boolean {
+  running(taskId: string): boolean {
     for (const ctx of this.deps.contexts()) {
-      const conversation = ctx.agents?.laneConversation(sessionId);
+      const conversation = ctx.agents?.laneConversation(taskId);
       if (conversation && ctx.agents!.running(conversation)) return true;
     }
     return false;
   }
 
   async prompt(
-    session: Session,
+    session: Task,
     text: string,
     execution?: { harness: string; model: string | null },
   ): Promise<'started' | 'steered'> {
@@ -261,18 +261,18 @@ export class LaneFlow {
   }
 
   /** The local conversation id carrying this session's lane, when it is live here. */
-  laneId(sessionId: string): string | null {
+  laneId(taskId: string): string | null {
     for (const ctx of this.deps.contexts()) {
-      const conversation = ctx.agents?.laneConversation(sessionId);
+      const conversation = ctx.agents?.laneConversation(taskId);
       if (conversation) return conversation;
     }
     return null;
   }
 
   /** Stops the local lane carrying this session, when it is live here. */
-  stop(sessionId: string): boolean {
+  stop(taskId: string): boolean {
     for (const ctx of this.deps.contexts()) {
-      const conversation = ctx.agents?.laneConversation(sessionId);
+      const conversation = ctx.agents?.laneConversation(taskId);
       if (conversation) {
         ctx.agents!.stop(conversation);
         return true;
@@ -290,11 +290,11 @@ export class LaneFlow {
       handoff: Handoff;
       resumeStep: { index: number; total: number; title: string } | null;
     }>('POST', `/api/handoffs/${handoffId}/accept`);
-    const { session } = await this.deps.brain.request<{ session: Session }>(
+    const { task: session } = await this.deps.brain.request<{ task: Task }>(
       'GET',
-      `/api/sessions/${h.sessionId}`,
+      `/api/tasks/${h.taskId}`,
     );
-    const found = await this.windowFor(h.sessionId, session.workspaceId);
+    const found = await this.windowFor(h.taskId, session.workspaceId);
     if (!found?.ctx.workspace || !found.ctx.agents)
       throw new Error('Open the workspace in a window to continue the work there.');
     const root = found.ctx.workspace.root;
@@ -308,7 +308,7 @@ export class LaneFlow {
       .request<{ outcomes: Outcome[] }>('GET', `/api/workspaces/${session.workspaceId}/flow`)
       .catch(() => ({ outcomes: [] as Outcome[] }));
     const unknown = outcomes.filter(
-      (o) => o.sessionId === session.id && o.laneUserId === h.fromUserId,
+      (o) => o.taskId === session.id && o.laneUserId === h.fromUserId,
     );
     const from = session.participants.find((p) => p.userId === h.fromUserId)?.name ?? 'a teammate';
     const c = h.context;

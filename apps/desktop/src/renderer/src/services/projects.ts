@@ -10,7 +10,7 @@ import type {
   ProjectAgentRequest,
   OrgRole,
   ServerMessage,
-  Session,
+  Task,
   TaskLifecycleState,
   UpdateTaskDraft,
   UpdateTaskOwner,
@@ -30,7 +30,7 @@ function request<T>(method: HttpMethod, path: string, body?: unknown): Promise<T
 interface HomeResponse {
   project: Project;
   participants: ProjectParticipant[];
-  sessions: Session[];
+  tasks: Task[];
   activity: Activity[];
   messages: ProjectMessage[];
   plan: ProjectPlan;
@@ -107,8 +107,15 @@ export async function reloadProjectHome(projectId: string): Promise<void> {
     ]);
     const current = getState().projectHome;
     if (current?.projectId !== projectId) return;
+    const { tasks, ...rest } = home;
     setState({
-      projectHome: { projectId, ...home, agentRequests: reqs.requests, error: null },
+      projectHome: {
+        projectId,
+        ...rest,
+        sessions: tasks,
+        agentRequests: reqs.requests,
+        error: null,
+      },
     });
   } catch (error) {
     const current = getState().projectHome;
@@ -153,40 +160,40 @@ export async function createProjectTaskDrafts(projectId: string, titles: string[
 /** Saves a person-reviewed draft proposal, including its dependency ordering. */
 export async function updateTaskDraft(
   projectId: string,
-  sessionId: string,
+  taskId: string,
   input: UpdateTaskDraft,
 ): Promise<void> {
-  await request('PATCH', `/api/sessions/${sessionId}/task-draft`, input);
+  await request('PATCH', `/api/tasks/${taskId}/task-draft`, input);
   await reloadProjectHome(projectId);
 }
 
 /** Merges draft proposals into one surviving draft; nothing starts executing. */
 export async function mergeTaskDrafts(
   projectId: string,
-  sessionId: string,
+  taskId: string,
   input: MergeTaskDrafts,
 ): Promise<void> {
-  await request('POST', `/api/sessions/${sessionId}/task-draft/merge`, input);
+  await request('POST', `/api/tasks/${taskId}/task-draft/merge`, input);
   await reloadProjectHome(projectId);
 }
 
 /** Reassigns the accountable person for accepted work; ownership grants no execution authority. */
 export async function updateTaskOwner(
   projectId: string,
-  sessionId: string,
+  taskId: string,
   input: UpdateTaskOwner,
 ): Promise<void> {
-  await request('PATCH', `/api/sessions/${sessionId}/task-owner`, input);
+  await request('PATCH', `/api/tasks/${taskId}/task-owner`, input);
   await reloadProjectHome(projectId);
 }
 
 /** Moves a durable task through its lifecycle; execution state remains the session's own. */
 export async function setTaskLifecycle(
   projectId: string,
-  sessionId: string,
+  taskId: string,
   state: TaskLifecycleState,
 ): Promise<void> {
-  await request('PATCH', `/api/sessions/${sessionId}/task-state`, { state });
+  await request('PATCH', `/api/tasks/${taskId}/task-state`, { state });
   await reloadProjectHome(projectId);
 }
 
@@ -220,15 +227,14 @@ export async function answerAgentRequest(
 }
 
 function handleProjectRealtime(message: ServerMessage): void {
-  if (message.type === 'session') {
+  if (message.type === 'task') {
     const home = getState().projectHome;
-    if (!home || message.session.projectId !== home.projectId) return;
-    const without = home.sessions.filter((task) => task.id !== message.session.id);
+    if (!home || message.task.projectId !== home.projectId) return;
+    const without = home.sessions.filter((task) => task.id !== message.task.id);
     setState({
       projectHome: {
         ...home,
-        sessions:
-          message.session.taskState === 'archived' ? without : [message.session, ...without],
+        sessions: message.task.taskState === 'archived' ? without : [message.task, ...without],
       },
     });
     return;

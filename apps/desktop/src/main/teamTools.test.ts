@@ -50,8 +50,8 @@ function fakeBrain() {
           ],
         };
       if (path === '/api/projects/p1/participants' && method === 'GET') return { participants: [] };
-      if (path === '/api/sessions/s1' && method === 'GET')
-        return { session: { id: 's1', projectId: 'p1', workspaceId: WS } };
+      if (path === '/api/tasks/s1' && method === 'GET')
+        return { task: { id: 's1', projectId: 'p1', workspaceId: WS } };
       if (path === '/api/projects/p1' && method === 'GET')
         return { project: { id: 'p1', orgId: 'o1', isDefault: false } };
       if (path === '/api/orgs/o1/members' && method === 'GET')
@@ -61,7 +61,7 @@ function fakeBrain() {
       if (path === '/api/projects/p1/task-drafts' && method === 'POST') {
         const tasks = (body?.['tasks'] as { title: string }[] | undefined) ?? [];
         return {
-          sessions: tasks.map((task, index) => ({ id: `t${index + 1}`, title: task.title })),
+          tasks: tasks.map((task, index) => ({ id: `t${index + 1}`, title: task.title })),
         };
       }
       throw new Error(`unexpected ${method} ${path}`);

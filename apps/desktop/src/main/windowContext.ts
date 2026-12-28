@@ -69,7 +69,7 @@ export class WindowContext {
           isRepo: true,
           repoRoot: checkout.mainRoot,
           session: {
-            id: checkout.sessionId,
+            id: checkout.taskId,
             workspaceId: checkout.workspaceId,
             branch: checkout.branch,
             title: checkout.title,

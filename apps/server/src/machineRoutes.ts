@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { requireUser } from './auth/guard.js';
 import { authorize } from './authz.js';
 import type { AppContext } from './context.js';
-import { projects, sessions as sessionRows } from './db/schema.js';
+import { projects, tasks as sessionRows } from './db/schema.js';
 
 const Ws = z.object({ id: z.string().uuid() });
 
@@ -19,7 +19,7 @@ export function registerMachineRoutes(app: FastifyInstance, ctx: AppContext): vo
   app.get('/api/workspaces/:id/machines', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = Ws.parse(req.params);
-    await authorize(db, id, user.id, 'session.view');
+    await authorize(db, id, user.id, 'task.view');
     return { machines: await machines.list(id, user.id) };
   });
 
@@ -27,7 +27,7 @@ export function registerMachineRoutes(app: FastifyInstance, ctx: AppContext): vo
   app.post('/api/workspaces/:id/machines', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = Ws.parse(req.params);
-    await authorize(db, id, user.id, 'session.join');
+    await authorize(db, id, user.id, 'task.join');
     const machine = await machines.register(
       { workspaceId: id },
       user.id,
@@ -67,13 +67,12 @@ export function registerMachineRoutes(app: FastifyInstance, ctx: AppContext): vo
       ...(body.processId !== undefined ? { processId: body.processId } : {}),
     });
     const run = reported.run;
-    if (reported.changed && body.outcome === 'started')
-      await sessions.executionStarted(run.sessionId);
+    if (reported.changed && body.outcome === 'started') await sessions.executionStarted(run.taskId);
     if (reported.changed && body.outcome === 'failed' && reported.agentUserId) {
       const [session] = await db
         .select({ projectId: sessionRows.projectId, kind: sessionRows.kind })
         .from(sessionRows)
-        .where(eq(sessionRows.id, run.sessionId));
+        .where(eq(sessionRows.id, run.taskId));
       if (session?.kind === 'planning')
         await sessions.planningNotice({
           projectId: session.projectId,
@@ -81,7 +80,7 @@ export function registerMachineRoutes(app: FastifyInstance, ctx: AppContext): vo
           body: `Kovan could not start this planning run: ${run.error ?? 'the machine could not start the work'}`,
         });
     }
-    await sessions.announce(run.sessionId);
+    await sessions.announce(run.taskId);
     return { run };
   });
 
@@ -109,56 +108,56 @@ export function registerMachineRoutes(app: FastifyInstance, ctx: AppContext): vo
         type: 'project.message',
         message,
       });
-    await sessions.announce(replied.run.sessionId);
+    await sessions.announce(replied.run.taskId);
     return reply.code(201).send({ run: replied.run, message });
   });
 
-  app.post('/api/sessions/:id/machine-delegate', async (req) => {
+  app.post('/api/tasks/:id/machine-delegate', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
     const input = DelegateMachineSchema.parse(req.body);
     const row = await sessions.visible(id, user.id);
-    await sessions.authorizeSession(row, user.id, 'session.start');
+    await sessions.authorizeTask(row, user.id, 'task.start');
     const delegated = await machines.delegate(id, user.id, input);
     await sessions.recordTaskDependencyOverride(row, user.id, delegated.overriddenDependencies);
-    return { session: await sessions.announce(id) };
+    return { task: await sessions.announce(id) };
   });
 
-  app.post('/api/sessions/:id/machine-retry', async (req) => {
+  app.post('/api/tasks/:id/machine-retry', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
     const row = await sessions.visible(id, user.id);
-    await sessions.authorizeSession(row, user.id, 'session.start');
+    await sessions.authorizeTask(row, user.id, 'task.start');
     await machines.retry(id, user.id);
-    return { session: await sessions.announce(id) };
+    return { task: await sessions.announce(id) };
   });
 
-  app.post('/api/sessions/:id/machine-reassign', async (req) => {
+  app.post('/api/tasks/:id/machine-reassign', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
     const { machine } = z.object({ machine: z.string().uuid() }).parse(req.body);
     const row = await sessions.visible(id, user.id);
-    await sessions.authorizeSession(row, user.id, 'session.start');
+    await sessions.authorizeTask(row, user.id, 'task.start');
     await machines.reassign(id, user.id, machine);
-    return { session: await sessions.announce(id) };
+    return { task: await sessions.announce(id) };
   });
 
-  app.post('/api/sessions/:id/machine-cancel', async (req) => {
+  app.post('/api/tasks/:id/machine-cancel', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
     const row = await sessions.visible(id, user.id);
-    await sessions.authorizeSession(row, user.id, 'session.join');
+    await sessions.authorizeTask(row, user.id, 'task.join');
     await machines.cancel(id, user.id);
-    return { session: await sessions.announce(id) };
+    return { task: await sessions.announce(id) };
   });
 
-  app.put('/api/sessions/:id/checkout', async (req) => {
+  app.put('/api/tasks/:id/checkout', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = z.object({ id: z.string() }).parse(req.params);
     const { path } = z.object({ path: z.string().min(1).max(500) }).parse(req.body);
     await sessions.visible(id, user.id);
     await machines.setCheckout(id, user.id, path);
-    return { session: await sessions.announce(id) };
+    return { task: await sessions.announce(id) };
   });
 
   app.delete('/api/workspaces/:id/machines/:machineId', async (req) => {
@@ -166,7 +165,7 @@ export function registerMachineRoutes(app: FastifyInstance, ctx: AppContext): vo
     const { id, machineId } = z
       .object({ id: z.string().uuid(), machineId: z.string().uuid() })
       .parse(req.params);
-    await authorize(db, id, user.id, 'session.view');
+    await authorize(db, id, user.id, 'task.view');
     const gone = await machines.remove({ workspaceId: id }, machineId, user.id);
     await audit.record({
       workspaceId: id,

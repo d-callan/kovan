@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import type { Session, User, Workspace } from '@kovan/shared';
+import type { Task, User, Workspace } from '@kovan/shared';
 
 const invoke = vi.hoisted(() => vi.fn());
 const openProject = vi.hoisted(() => vi.fn());
@@ -22,7 +22,7 @@ const { delegateMachineRun, joinSession, startSession } = await import('./sessio
 const { setState } = await import('../store');
 
 const workspace = { id: 'w1', name: 'Repo' } as Workspace;
-const readySession = { id: 's1', projectId: 'p1' } as Session;
+const readySession = { id: 's1', projectId: 'p1' } as Task;
 
 describe('startSession ready-task creation', () => {
   beforeEach(() => {
@@ -31,7 +31,7 @@ describe('startSession ready-task creation', () => {
     sendPrompt.mockReset();
     setState({ bindings: { w1: '/checkout' } });
     invoke.mockImplementation(async (channel: string) => {
-      if (channel === 'brain:request') return { session: readySession };
+      if (channel === 'brain:request') return { task: readySession };
       throw new Error(`unexpected ipc call ${channel}`);
     });
   });
@@ -51,7 +51,7 @@ describe('startSession ready-task creation', () => {
     expect(invoke).toHaveBeenCalledWith(
       'brain:request',
       'POST',
-      '/api/workspaces/w1/sessions',
+      '/api/workspaces/w1/tasks',
       expect.objectContaining({
         title: 'Write the onboarding plan',
         detail: 'Cover the first-run path and acceptance criteria.',
@@ -75,11 +75,11 @@ describe('startSession ready-task creation', () => {
       status: 'active',
       taskState: 'ready',
       participants: [],
-    } as unknown as Session;
+    } as unknown as Task;
     const joined = {
       ...task,
       participants: [{ userId: 'me', mode: 'join', harness: 'devin', model: 'default' }],
-    } as unknown as Session;
+    } as unknown as Task;
     const lane = {
       id: 'c1',
       title: 'Write the onboarding plan',
@@ -103,17 +103,17 @@ describe('startSession ready-task creation', () => {
       conversation: null,
     });
     invoke.mockImplementation(async (channel: string) => {
-      if (channel === 'session:precheck') return { ok: true };
-      if (channel === 'brain:request') return { session: joined };
-      if (channel === 'session:checkoutOf') return '/repo';
-      if (channel === 'session:lane') return lane;
+      if (channel === 'task:precheck') return { ok: true };
+      if (channel === 'brain:request') return { task: joined };
+      if (channel === 'task:checkoutOf') return '/repo';
+      if (channel === 'task:lane') return lane;
       throw new Error(`unexpected ipc call ${channel}`);
     });
 
     const ok = await joinSession(task, { harness: 'devin', model: 'default' });
 
     expect(ok).toBe(true);
-    expect(invoke).toHaveBeenCalledWith('brain:request', 'POST', '/api/sessions/s1/join', {
+    expect(invoke).toHaveBeenCalledWith('brain:request', 'POST', '/api/tasks/s1/join', {
       mode: 'join',
       harness: 'devin',
       model: 'default',
@@ -132,18 +132,13 @@ describe('startSession ready-task creation', () => {
     });
 
     expect(ok).toBe(true);
-    expect(invoke).toHaveBeenCalledWith(
-      'brain:request',
-      'POST',
-      '/api/sessions/s1/machine-delegate',
-      {
-        machine: 'm1',
-        instructions: 'Implement the ready task.',
-        machineHarness: null,
-        machineModel: null,
-        overrideDependencies: false,
-      },
-    );
+    expect(invoke).toHaveBeenCalledWith('brain:request', 'POST', '/api/tasks/s1/machine-delegate', {
+      machine: 'm1',
+      instructions: 'Implement the ready task.',
+      machineHarness: null,
+      machineModel: null,
+      overrideDependencies: false,
+    });
   });
 
   it('posts an explicit dependency override when the person chooses one', async () => {
@@ -157,7 +152,7 @@ describe('startSession ready-task creation', () => {
     expect(invoke).toHaveBeenCalledWith(
       'brain:request',
       'POST',
-      '/api/sessions/s1/machine-delegate',
+      '/api/tasks/s1/machine-delegate',
       expect.objectContaining({ overrideDependencies: true }),
     );
   });

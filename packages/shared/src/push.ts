@@ -57,7 +57,7 @@ export interface PushDevice {
  */
 export interface PushData {
   kind: PushKind;
-  sessionId: string;
+  taskId: string;
   laneUserId?: string;
   requestId?: string;
   stepId?: string;

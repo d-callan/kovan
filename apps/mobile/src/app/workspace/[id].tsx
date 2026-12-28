@@ -1,4 +1,4 @@
-import type { Project, Session } from '@kovan/shared';
+import type { Project, Task } from '@kovan/shared';
 import { Link, Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
@@ -20,7 +20,7 @@ export default function WorkspaceBoard() {
   const { user, api } = useSession();
   const { board, connection, reload } = useLive();
   const [tab, setTab] = useState<'live' | 'history'>('live');
-  const [history, setHistory] = useState<Session[] | null>(null);
+  const [history, setHistory] = useState<Task[] | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -33,12 +33,9 @@ export default function WorkspaceBoard() {
 
   const loadHistory = useCallback(async () => {
     try {
-      const res = await api<{ sessions: Session[] }>(
-        'GET',
-        `/api/workspaces/${id}/sessions?status=ended`,
-      );
+      const res = await api<{ tasks: Task[] }>('GET', `/api/workspaces/${id}/tasks?status=ended`);
       setHistory(
-        res.sessions.sort((a, b) =>
+        res.tasks.sort((a, b) =>
           (b.endedAt ?? b.updatedAt).localeCompare(a.endedAt ?? a.updatedAt),
         ),
       );
@@ -108,7 +105,7 @@ export default function WorkspaceBoard() {
                 onPress={() => setAllAlerts(!allAlerts)}
               />
             )}
-            {tab === 'live' && allowed(board, id, 'session.start') && (
+            {tab === 'live' && allowed(board, id, 'task.start') && (
               <>
                 <Button
                   small

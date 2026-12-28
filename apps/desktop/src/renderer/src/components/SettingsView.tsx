@@ -3845,9 +3845,9 @@ function MachineList({ base }: { base: string }) {
 }
 
 const EVENT_TEXT: Record<WorkspaceEventType, string> = {
-  'session.started': 'Task execution started',
-  'session.finished': 'Task execution finished',
-  'session.failed': 'A turn failed',
+  'task.started': 'Task execution started',
+  'task.finished': 'Task execution finished',
+  'task.failed': 'A turn failed',
   'approval.requested': 'Approval asked for',
   'pr.opened': 'Pull request opened',
   'pr.merged': 'Pull request merged',

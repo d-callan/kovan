@@ -1,10 +1,10 @@
-import type { Activity, LaneEvent, Plan, ServerMessage, Session } from '@kovan/shared';
+import type { Activity, LaneEvent, Plan, ServerMessage, Task } from '@kovan/shared';
 import { useCallback, useEffect, useState } from 'react';
 import { useLive } from './live';
 import { useSession } from './session';
 
 export interface Room {
-  session: Session | null;
+  session: Task | null;
   /** Each lane's events, by whose lane it is. */
   lanes: Record<string, LaneEvent[]>;
   plan: Plan | null;
@@ -24,16 +24,16 @@ const EMPTY: Room = {
 /** A room after one live message; anything about another session leaves it as it was. */
 export function applyRoomMessage(room: Room, id: string, message: ServerMessage): Room {
   switch (message.type) {
-    case 'session':
-      return message.session.id === id ? { ...room, session: message.session } : room;
-    case 'session.snapshot': {
-      if (message.session.id !== id) return room;
+    case 'task':
+      return message.task.id === id ? { ...room, session: message.task } : room;
+    case 'task.snapshot': {
+      if (message.task.id !== id) return room;
       const lanes: Record<string, LaneEvent[]> = {};
       for (const lane of message.lanes) lanes[lane.userId] = lane.events;
-      return { ...room, session: message.session, lanes };
+      return { ...room, session: message.task, lanes };
     }
     case 'lane.events': {
-      if (message.sessionId !== id) return room;
+      if (message.taskId !== id) return room;
       // Live typing is for editors; the transcript keeps the finished edit.
       const kept = message.events.filter((e) => e.type !== 'tool_progress');
       if (kept.length === 0) return room;
@@ -46,9 +46,9 @@ export function applyRoomMessage(room: Room, id: string, message: ServerMessage)
       };
     }
     case 'plan':
-      return message.plan.sessionId === id ? { ...room, plan: message.plan } : room;
+      return message.plan.taskId === id ? { ...room, plan: message.plan } : room;
     case 'activity':
-      if (message.activity.sessionId !== id) return room;
+      if (message.activity.taskId !== id) return room;
       if (room.activity.some((a) => a.id === message.activity.id)) return room;
       return { ...room, activity: [message.activity, ...room.activity] };
     default:
@@ -74,14 +74,14 @@ export function useRoom(id: string): Room & { reload(): Promise<void> } {
 
   const reload = useCallback(async () => {
     try {
-      const { session } = await api<{ session: Session }>('GET', `/api/sessions/${id}`);
+      const { task: session } = await api<{ task: Task }>('GET', `/api/tasks/${id}`);
       const [plan, activity, transcript] = await Promise.all([
-        api<{ plan: Plan }>('GET', `/api/sessions/${id}/plan`),
-        api<{ activity: Activity[] }>('GET', `/api/sessions/${id}/activity`),
+        api<{ plan: Plan }>('GET', `/api/tasks/${id}/plan`),
+        api<{ activity: Activity[] }>('GET', `/api/tasks/${id}/activity`),
         session.status === 'ended'
           ? api<{ lanes: { userId: string; events: LaneEvent[] }[] }>(
               'GET',
-              `/api/sessions/${id}/transcript`,
+              `/api/tasks/${id}/transcript`,
             )
           : null,
       ]);

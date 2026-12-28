@@ -31,7 +31,7 @@ const key = async (name: string, scopes: string[]) =>
 const register = (token: string, body: object) =>
   api(token, 'POST', `/api/workspaces/${workspaceId}/machines`, body);
 const start = (title: string, machine?: string | null, as = founder) =>
-  api(as, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+  api(as, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
     title,
     branch: `kovan/${title.toLowerCase().replace(/\W+/g, '-')}`,
     ...(machine === undefined ? {} : { machine, instructions: `Work on ${title}.` }),
@@ -47,9 +47,10 @@ const machinesNow = async () =>
 
 /** Frees every machine's slots: ends what runs. */
 async function endAll() {
-  const live = (await api(founder, 'GET', `/api/workspaces/${workspaceId}/sessions`)).body
-    .sessions as { id: string }[];
-  for (const s of live) await api(alice, 'POST', `/api/sessions/${s.id}/end`, {});
+  const live = (await api(founder, 'GET', `/api/workspaces/${workspaceId}/tasks`)).body.tasks as {
+    id: string;
+  }[];
+  for (const s of live) await api(alice, 'POST', `/api/tasks/${s.id}/end`, {});
 }
 
 const PI = {
@@ -154,11 +155,11 @@ describe('machines', () => {
   it('take work by id or "auto", within their slots, queueing when machines are offline', async () => {
     const pi = (await machinesNow()).find((m) => m.name === 'pi')!;
     // A session without a machine is a desktop's, as before.
-    expect((await start('Desktop')).body.session).toMatchObject({ machine: null });
+    expect((await start('Desktop')).body.task).toMatchObject({ machine: null });
 
     const first = await start('Cart total', 'auto');
     expect(first.status).toBe(200);
-    expect(first.body.session.machine).toEqual({ id: pi.id, name: 'pi' });
+    expect(first.body.task.machine).toEqual({ id: pi.id, name: 'pi' });
     expect((await machinesNow()).find((m) => m.name === 'pi')).toMatchObject({
       running: 1,
       slots: 1,
@@ -168,7 +169,7 @@ describe('machines', () => {
     });
     expect(beat.body.machine.connectorVersion).toBe('connector-test');
     expect(beat.body.runs).toHaveLength(1);
-    expect(beat.body.runs[0]).toMatchObject({ sessionId: first.body.session.id, status: 'queued' });
+    expect(beat.body.runs[0]).toMatchObject({ taskId: first.body.task.id, status: 'queued' });
     // Its one slot is taken.
     const busy = await start('Second', 'auto');
     expect(busy.status).toBe(409);
@@ -185,7 +186,7 @@ describe('machines', () => {
         repos: [{ remote: 'https://github.com/acme/shop', path: '/Users/me/shop' }],
       })
     ).body.machine;
-    expect((await start('Second', 'auto')).body.session.machine.name).toBe('mac');
+    expect((await start('Second', 'auto')).body.task.machine.name).toBe('mac');
 
     // Free every slot, then let both machines miss three reports: offline. Work queues
     // instead of failing — an explicit choice waits for that machine, and "auto" falls back
@@ -198,7 +199,7 @@ describe('machines', () => {
     expect((await machinesNow()).find((m) => m.name === 'mac')!.online).toBe(false);
     const offline = await start('Third', mac.id);
     expect(offline.status).toBe(200);
-    expect(offline.body.session.machine).toEqual({ id: mac.id, name: 'mac' });
+    expect(offline.body.task.machine).toEqual({ id: mac.id, name: 'mac' });
 
     await h.ctx.db
       .update(machines)
@@ -207,15 +208,15 @@ describe('machines', () => {
     const queued = await start('Fourth', 'auto');
     expect(queued.status).toBe(200);
     // pi is empty (0 of 1) against mac's one queued run (1 of 2): the less loaded offline machine.
-    expect(queued.body.session.machine.name).toBe('pi');
+    expect(queued.body.task.machine.name).toBe('pi');
     // Sleeping machines hand out their backlog when the connector reports back.
     const wakeMac = await api(macKey, 'POST', `/api/machines/${mac.id}/heartbeat`, {});
-    expect(wakeMac.body.runs.map((r: { sessionId: string }) => r.sessionId)).toEqual([
-      offline.body.session.id,
+    expect(wakeMac.body.runs.map((r: { taskId: string }) => r.taskId)).toEqual([
+      offline.body.task.id,
     ]);
     const wakePi = await api(piKey, 'POST', `/api/machines/${pi.id}/heartbeat`, {});
-    expect(wakePi.body.runs.map((r: { sessionId: string }) => r.sessionId)).toEqual([
-      queued.body.session.id,
+    expect(wakePi.body.runs.map((r: { taskId: string }) => r.taskId)).toEqual([
+      queued.body.task.id,
     ]);
 
     // Nobody outside the workspace learns anything about its machines.
@@ -225,37 +226,37 @@ describe('machines', () => {
 
   it('delegates a machineless ready task as its explicit activation', async () => {
     await endAll();
-    const made = await api(alice, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+    const made = await api(alice, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
       title: 'Ready for a machine',
       branch: 'kovan/ready-for-a-machine',
       taskState: 'ready',
     });
     expect(made.status).toBe(200);
-    const session = made.body.session;
+    const session = made.body.task;
     expect(session).toMatchObject({ taskState: 'ready', machine: null, machineRun: null });
 
     const pi = (await machinesNow()).find((m) => m.name === 'pi')!;
     // Another member cannot spend Alice's machine capacity; personal machines stay owner-only.
     expect(
       (
-        await api(bob, 'POST', `/api/sessions/${session.id}/machine-delegate`, {
+        await api(bob, 'POST', `/api/tasks/${session.id}/machine-delegate`, {
           machine: pi.id,
           instructions: "Try to use Alice's machine.",
         })
       ).status,
     ).toBe(404);
-    const delegated = await api(alice, 'POST', `/api/sessions/${session.id}/machine-delegate`, {
+    const delegated = await api(alice, 'POST', `/api/tasks/${session.id}/machine-delegate`, {
       machine: pi.id,
       instructions: 'Implement the ready task and run its tests.',
       machineHarness: 'claude-code',
       machineModel: 'sonnet',
     });
     expect(delegated.status).toBe(200);
-    expect(delegated.body.session).toMatchObject({
+    expect(delegated.body.task).toMatchObject({
       taskState: 'active',
       machine: { id: pi.id, name: 'pi' },
     });
-    expect(delegated.body.session.machineRun).toMatchObject({
+    expect(delegated.body.task.machineRun).toMatchObject({
       machineId: pi.id,
       instructions: 'Implement the ready task and run its tests.',
       harness: 'claude-code',
@@ -264,12 +265,12 @@ describe('machines', () => {
       attempt: 1,
     });
     const beat = await api(piKey, 'POST', `/api/machines/${pi.id}/heartbeat`, {});
-    expect(beat.body.runs.map((r: { sessionId: string }) => r.sessionId)).toContain(session.id);
+    expect(beat.body.runs.map((r: { taskId: string }) => r.taskId)).toContain(session.id);
 
     // First delegation is singular; existing machine work uses retry/reassign/cancel instead.
     expect(
       (
-        await api(alice, 'POST', `/api/sessions/${session.id}/machine-delegate`, {
+        await api(alice, 'POST', `/api/tasks/${session.id}/machine-delegate`, {
           machine: pi.id,
           instructions: 'Try to duplicate it.',
         })
@@ -280,33 +281,33 @@ describe('machines', () => {
   it('enforces execution dependencies before the first machine delegation', async () => {
     await endAll();
     const blocker = (
-      await api(alice, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+      await api(alice, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
         title: 'Dependency foundation',
         branch: 'kovan/dependency-foundation',
         taskState: 'draft',
       })
-    ).body.session as { id: string };
+    ).body.task as { id: string };
     const dependent = (
-      await api(alice, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+      await api(alice, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
         title: 'Dependency follower',
         branch: 'kovan/dependency-follower',
         taskState: 'ready',
       })
-    ).body.session as { id: string };
+    ).body.task as { id: string };
     await h.ctx.db
       .insert(taskDependencies)
       .values({ taskId: dependent.id, dependsOnTaskId: blocker.id });
     const pi = (await machinesNow()).find((m) => m.name === 'pi')!;
 
-    const blocked = await api(alice, 'POST', `/api/sessions/${dependent.id}/machine-delegate`, {
+    const blocked = await api(alice, 'POST', `/api/tasks/${dependent.id}/machine-delegate`, {
       machine: pi.id,
       instructions: 'Start the follower early.',
     });
     expect(blocked.status).toBe(409);
     expect(blocked.body.error.code).toBe('dependencies_unfinished');
     expect(blocked.body.error.message).toContain('Dependency foundation');
-    const stillWaiting = await api(alice, 'GET', `/api/sessions/${dependent.id}`);
-    expect(stillWaiting.body.session).toMatchObject({
+    const stillWaiting = await api(alice, 'GET', `/api/tasks/${dependent.id}`);
+    expect(stillWaiting.body.task).toMatchObject({
       taskState: 'ready',
       machine: null,
       machineRun: null,
@@ -314,28 +315,27 @@ describe('machines', () => {
 
     expect(
       (
-        await api(alice, 'POST', `/api/sessions/${blocker.id}/machine-delegate`, {
+        await api(alice, 'POST', `/api/tasks/${blocker.id}/machine-delegate`, {
           machine: pi.id,
           instructions: 'Build the foundation.',
         })
       ).status,
     ).toBe(200);
-    expect((await api(alice, 'POST', `/api/sessions/${blocker.id}/end`, {})).status).toBe(200);
+    expect((await api(alice, 'POST', `/api/tasks/${blocker.id}/end`, {})).status).toBe(200);
     expect(
-      (await api(alice, 'PATCH', `/api/sessions/${blocker.id}/task-state`, { state: 'done' }))
-        .status,
+      (await api(alice, 'PATCH', `/api/tasks/${blocker.id}/task-state`, { state: 'done' })).status,
     ).toBe(200);
 
-    const delegated = await api(alice, 'POST', `/api/sessions/${dependent.id}/machine-delegate`, {
+    const delegated = await api(alice, 'POST', `/api/tasks/${dependent.id}/machine-delegate`, {
       machine: pi.id,
       instructions: 'Now build the follower.',
     });
     expect(delegated.status).toBe(200);
-    expect(delegated.body.session).toMatchObject({
+    expect(delegated.body.task).toMatchObject({
       taskState: 'active',
       machine: { id: pi.id },
     });
-    expect(delegated.body.session.machineRun).toMatchObject({
+    expect(delegated.body.task.machineRun).toMatchObject({
       instructions: 'Now build the follower.',
       status: 'queued',
     });
@@ -344,47 +344,47 @@ describe('machines', () => {
   it('lets a person explicitly override dependency ordering for machine delegation', async () => {
     await endAll();
     const blocker = (
-      await api(alice, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+      await api(alice, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
         title: 'Machine override foundation',
         branch: 'kovan/machine-override-foundation',
         taskState: 'draft',
       })
-    ).body.session as { id: string };
+    ).body.task as { id: string };
     const dependent = (
-      await api(alice, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+      await api(alice, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
         title: 'Machine override follower',
         branch: 'kovan/machine-override-follower',
         taskState: 'ready',
       })
-    ).body.session as { id: string };
+    ).body.task as { id: string };
     await h.ctx.db
       .insert(taskDependencies)
       .values({ taskId: dependent.id, dependsOnTaskId: blocker.id });
     const pi = (await machinesNow()).find((m) => m.name === 'pi')!;
 
-    const blocked = await api(alice, 'POST', `/api/sessions/${dependent.id}/machine-delegate`, {
+    const blocked = await api(alice, 'POST', `/api/tasks/${dependent.id}/machine-delegate`, {
       machine: pi.id,
       instructions: 'Start the follower early.',
     });
     expect(blocked.status).toBe(409);
     expect(blocked.body.error.code).toBe('dependencies_unfinished');
 
-    const delegated = await api(alice, 'POST', `/api/sessions/${dependent.id}/machine-delegate`, {
+    const delegated = await api(alice, 'POST', `/api/tasks/${dependent.id}/machine-delegate`, {
       machine: pi.id,
       instructions: 'Start the follower early, deliberately.',
       overrideDependencies: true,
     });
     expect(delegated.status).toBe(200);
-    expect(delegated.body.session).toMatchObject({
+    expect(delegated.body.task).toMatchObject({
       taskState: 'active',
       machine: { id: pi.id },
     });
-    expect(delegated.body.session.machineRun).toMatchObject({
+    expect(delegated.body.task.machineRun).toMatchObject({
       instructions: 'Start the follower early, deliberately.',
       status: 'queued',
     });
     expect(
-      (await api(alice, 'GET', `/api/sessions/${dependent.id}/activity`)).body.activity.some(
+      (await api(alice, 'GET', `/api/tasks/${dependent.id}/activity`)).body.activity.some(
         (entry: { kind: string; text: string; detail: string | null }) =>
           entry.kind === 'task_dependency_overridden' &&
           entry.text === 'alice started the task before its dependencies finished' &&
@@ -395,7 +395,7 @@ describe('machines', () => {
 
   it('claims, leases, retries and completes first-class machine runs', async () => {
     await endAll();
-    const made = await api(founder, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+    const made = await api(founder, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
       title: 'Instructed',
       branch: 'kovan/instructed',
       taskState: 'draft',
@@ -405,7 +405,7 @@ describe('machines', () => {
       machineModel: 'sonnet',
     });
     expect(made.status).toBe(200);
-    const session = made.body.session;
+    const session = made.body.task;
     expect(session.taskState).toBe('draft');
     const key = session.machine.name === 'pi' ? piKey : macKey;
     const wrongKey = key === piKey ? macKey : piKey;
@@ -414,7 +414,7 @@ describe('machines', () => {
     expect(beat.body.runs).toHaveLength(1);
     const run = beat.body.runs[0];
     expect(run).toMatchObject({
-      sessionId: session.id,
+      taskId: session.id,
       machineId: session.machine.id,
       instructions: 'Fix the cart total and run its tests.',
       harness: 'claude-code',
@@ -442,7 +442,7 @@ describe('machines', () => {
       activeRuns: [run.id],
     });
     expect(live.status).toBe(200);
-    let view = (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session;
+    let view = (await api(founder, 'GET', `/api/tasks/${session.id}`)).body.task;
     expect(view.taskState).toBe('active');
     expect(view.machineRun).toMatchObject({
       id: run.id,
@@ -452,24 +452,20 @@ describe('machines', () => {
       processId: 'lane-1',
       active: true,
     });
-    expect(await h.ctx.machines.leaseStates()).toEqual([{ sessionId: session.id, active: true }]);
-    expect((await api(alice, 'POST', `/api/sessions/${session.id}/machine-retry`)).status).toBe(
-      409,
-    );
+    expect(await h.ctx.machines.leaseStates()).toEqual([{ taskId: session.id, active: true }]);
+    expect((await api(alice, 'POST', `/api/tasks/${session.id}/machine-retry`)).status).toBe(409);
 
     const expired = new Date(Date.now() - ONLINE_MS - 1000);
     await h.ctx.db
       .update(machineRuns)
       .set({ startedAt: expired, runHeartbeatAt: expired })
       .where(eq(machineRuns.id, run.id));
-    view = (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session;
+    view = (await api(founder, 'GET', `/api/tasks/${session.id}`)).body.task;
     expect(view.machineOnline).toBe(true);
     expect(view.machineRun.active).toBe(false);
-    expect(await h.ctx.machines.leaseStates()).toEqual([{ sessionId: session.id, active: false }]);
-    expect((await api(bob, 'POST', `/api/sessions/${session.id}/machine-retry`)).status).toBe(403);
-    expect((await api(alice, 'POST', `/api/sessions/${session.id}/machine-retry`)).status).toBe(
-      200,
-    );
+    expect(await h.ctx.machines.leaseStates()).toEqual([{ taskId: session.id, active: false }]);
+    expect((await api(bob, 'POST', `/api/tasks/${session.id}/machine-retry`)).status).toBe(403);
+    expect((await api(alice, 'POST', `/api/tasks/${session.id}/machine-retry`)).status).toBe(200);
 
     const retry = await api(key, 'POST', `/api/machines/${session.machine.id}/heartbeat`, {});
     expect(retry.body.runs[0]).toMatchObject({
@@ -488,14 +484,14 @@ describe('machines', () => {
       ).status,
     ).toBe(200);
 
-    await api(alice, 'POST', `/api/sessions/${session.id}/join`, { mode: 'join' });
+    await api(alice, 'POST', `/api/tasks/${session.id}/join`, { mode: 'join' });
     const c = await connect(h, alice);
     await c.waitFor((m) => m.type === 'welcome');
-    c.send({ type: 'session.subscribe', sessionId: session.id });
-    await c.waitFor((m) => m.type === 'session.snapshot');
+    c.send({ type: 'task.subscribe', taskId: session.id });
+    await c.waitFor((m) => m.type === 'task.snapshot');
     c.send({
       type: 'lane.events',
-      sessionId: session.id,
+      taskId: session.id,
       events: [
         { type: 'turn_start', turnId: 'machine-turn', model: 'claude-code · sonnet' },
         { type: 'turn_end', turnId: 'machine-turn', reason: 'done', cost: 0.01 },
@@ -506,11 +502,10 @@ describe('machines', () => {
     await expect
       .poll(
         async () =>
-          (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session.machineRun
-            ?.status,
+          (await api(founder, 'GET', `/api/tasks/${session.id}`)).body.task.machineRun?.status,
       )
       .toBe('succeeded');
-    const done = (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session;
+    const done = (await api(founder, 'GET', `/api/tasks/${session.id}`)).body.task;
     expect(done.machineRun).toMatchObject({
       status: 'succeeded',
       endReason: 'done',
@@ -523,13 +518,13 @@ describe('machines', () => {
 
   it('expires abandoned leases without requeueing possibly-zombie work', async () => {
     await endAll();
-    const made = await api(founder, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+    const made = await api(founder, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
       title: 'Abandoned lease',
       branch: 'kovan/abandoned-lease',
       machine: 'auto',
       instructions: 'Work until the machine disappears.',
     });
-    const session = made.body.session;
+    const session = made.body.task;
     const key = session.machine.name === 'pi' ? piKey : macKey;
     const beat = await api(key, 'POST', `/api/machines/${session.machine.id}/heartbeat`, {});
     const run = beat.body.runs[0];
@@ -552,24 +547,22 @@ describe('machines', () => {
     ).toEqual([]);
 
     // Retrying review work explicitly reopens the ended room before the connector prompts it.
-    const ended = await api(alice, 'POST', `/api/sessions/${session.id}/end`, { diff: 'diff' });
-    expect(ended.body.session).toMatchObject({ status: 'ended', taskState: 'review' });
-    expect((await api(alice, 'POST', `/api/sessions/${session.id}/machine-retry`)).status).toBe(
-      200,
-    );
-    const reopened = (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session;
+    const ended = await api(alice, 'POST', `/api/tasks/${session.id}/end`, { diff: 'diff' });
+    expect(ended.body.task).toMatchObject({ status: 'ended', taskState: 'review' });
+    expect((await api(alice, 'POST', `/api/tasks/${session.id}/machine-retry`)).status).toBe(200);
+    const reopened = (await api(founder, 'GET', `/api/tasks/${session.id}`)).body.task;
     expect(reopened).toMatchObject({ status: 'active', taskState: 'active' });
   });
 
   it('ignores a zombie lane ending with the wrong process identity', async () => {
     await endAll();
-    const made = await api(founder, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+    const made = await api(founder, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
       title: 'Process identity',
       branch: 'kovan/process-identity',
       machine: 'auto',
       instructions: 'Finish only for the current attempt.',
     });
-    const session = made.body.session;
+    const session = made.body.task;
     const key = session.machine.name === 'pi' ? piKey : macKey;
     const beat = await api(key, 'POST', `/api/machines/${session.machine.id}/heartbeat`, {});
     const run = beat.body.runs[0];
@@ -578,25 +571,25 @@ describe('machines', () => {
       outcome: 'started',
       processId: 'new-lane',
     });
-    await api(alice, 'POST', `/api/sessions/${session.id}/join`, { mode: 'join' });
+    await api(alice, 'POST', `/api/tasks/${session.id}/join`, { mode: 'join' });
     const c = await connect(h, alice);
     await c.waitFor((m) => m.type === 'welcome');
 
     c.send({
       type: 'lane.events',
-      sessionId: session.id,
+      taskId: session.id,
       events: [
         { type: 'turn_start', turnId: 'old-turn', processId: 'old-lane' },
         { type: 'turn_end', turnId: 'old-turn', reason: 'done', processId: 'old-lane' },
       ],
     });
     await new Promise((resolve) => setTimeout(resolve, 250));
-    let view = (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session;
+    let view = (await api(founder, 'GET', `/api/tasks/${session.id}`)).body.task;
     expect(view.machineRun).toMatchObject({ status: 'running', processId: 'new-lane' });
 
     c.send({
       type: 'lane.events',
-      sessionId: session.id,
+      taskId: session.id,
       events: [
         { type: 'turn_start', turnId: 'new-turn', processId: 'new-lane' },
         { type: 'turn_end', turnId: 'new-turn', reason: 'done', processId: 'new-lane' },
@@ -605,24 +598,23 @@ describe('machines', () => {
     await expect
       .poll(
         async () =>
-          (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session.machineRun
-            ?.status,
+          (await api(founder, 'GET', `/api/tasks/${session.id}`)).body.task.machineRun?.status,
       )
       .toBe('succeeded');
-    view = (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session;
+    view = (await api(founder, 'GET', `/api/tasks/${session.id}`)).body.task;
     expect(view.machineRun.endReason).toBe('done');
     c.close();
   });
 
   it('delivers cancellation to live runs and records connector acknowledgement', async () => {
     await endAll();
-    const made = await api(founder, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+    const made = await api(founder, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
       title: 'Cancellable',
       branch: 'kovan/cancellable',
       machine: 'auto',
       instructions: 'Work until asked to stop.',
     });
-    const session = made.body.session;
+    const session = made.body.task;
     const key = session.machine.name === 'pi' ? piKey : macKey;
     const beat = await api(key, 'POST', `/api/machines/${session.machine.id}/heartbeat`, {});
     const run = beat.body.runs[0];
@@ -634,11 +626,9 @@ describe('machines', () => {
     await api(key, 'POST', `/api/machines/${session.machine.id}/heartbeat`, {
       activeRuns: [run.id],
     });
-    expect((await api(bob, 'POST', `/api/sessions/${session.id}/machine-cancel`)).status).toBe(403);
-    expect((await api(alice, 'POST', `/api/sessions/${session.id}/machine-cancel`)).status).toBe(
-      200,
-    );
-    let view = (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session;
+    expect((await api(bob, 'POST', `/api/tasks/${session.id}/machine-cancel`)).status).toBe(403);
+    expect((await api(alice, 'POST', `/api/tasks/${session.id}/machine-cancel`)).status).toBe(200);
+    let view = (await api(founder, 'GET', `/api/tasks/${session.id}`)).body.task;
     expect(view.machineRun).toMatchObject({ status: 'running', active: true });
     expect(view.machineRun.cancellationRequestedAt).not.toBeNull();
     const delivered = await api(key, 'POST', `/api/machines/${session.machine.id}/heartbeat`, {
@@ -650,32 +640,32 @@ describe('machines', () => {
       processId: 'lane-cancel',
     });
     expect(ack.body.run).toMatchObject({ status: 'cancelled', endReason: 'cancelled' });
-    view = (await api(founder, 'GET', `/api/sessions/${session.id}`)).body.session;
+    view = (await api(founder, 'GET', `/api/tasks/${session.id}`)).body.task;
     expect(view.machineRun.status).toBe('cancelled');
   });
 
   it('say where their checkout is, and that shows on the session and in events', async () => {
     await endAll();
-    const s = (await start('Checkout', 'auto')).body.session;
+    const s = (await start('Checkout', 'auto')).body.task;
     const mine = s.machine.name === 'pi' ? piKey : macKey;
     const other = mine === piKey ? macKey : piKey;
     expect(
-      (await api(other, 'PUT', `/api/sessions/${s.id}/checkout`, { path: '/tmp/x' })).status,
+      (await api(other, 'PUT', `/api/tasks/${s.id}/checkout`, { path: '/tmp/x' })).status,
     ).toBe(403);
-    const set = await api(mine, 'PUT', `/api/sessions/${s.id}/checkout`, {
+    const set = await api(mine, 'PUT', `/api/tasks/${s.id}/checkout`, {
       path: '/srv/work/shop-checkout',
     });
     expect(set.status).toBe(200);
-    const view = (await api(founder, 'GET', `/api/sessions/${s.id}`)).body.session;
+    const view = (await api(founder, 'GET', `/api/tasks/${s.id}`)).body.task;
     expect(view).toMatchObject({ machine: s.machine, worktreePath: '/srv/work/shop-checkout' });
-    const desktop = (await start('Plain')).body.session;
+    const desktop = (await start('Plain')).body.task;
     expect(
-      (await api(mine, 'PUT', `/api/sessions/${desktop.id}/checkout`, { path: '/x' })).status,
+      (await api(mine, 'PUT', `/api/tasks/${desktop.id}/checkout`, { path: '/x' })).status,
     ).toBe(409);
 
     const events = (await api(founder, 'GET', `/api/workspaces/${workspaceId}/events?limit=500`))
-      .body.events as { type: string; data: { sessionId: string; machineId: string | null } }[];
-    const started = events.find((e) => e.type === 'session.started' && e.data.sessionId === s.id);
+      .body.events as { type: string; data: { taskId: string; machineId: string | null } }[];
+    const started = events.find((e) => e.type === 'task.started' && e.data.taskId === s.id);
     expect(started!.data.machineId).toBe(s.machine.id);
   });
 
@@ -688,7 +678,7 @@ describe('machines', () => {
 
     const made = await start('Move me', pi.id);
     expect(made.status).toBe(200);
-    const session = made.body.session;
+    const session = made.body.task;
     const beat = await api(piKey, 'POST', `/api/machines/${pi.id}/heartbeat`, {});
     const run = beat.body.runs[0];
     await api(piKey, 'POST', `/api/machine-runs/${run.id}/claim`);
@@ -697,12 +687,12 @@ describe('machines', () => {
       processId: 'lane-1',
     });
     await api(piKey, 'POST', `/api/machines/${pi.id}/heartbeat`, { activeRuns: [run.id] });
-    await api(piKey, 'PUT', `/api/sessions/${session.id}/checkout`, { path: '/home/pi/shop-wt' });
+    await api(piKey, 'PUT', `/api/tasks/${session.id}/checkout`, { path: '/home/pi/shop-wt' });
 
     // Live leased work cannot be moved: cancel or wait first, so a lane is never duplicated.
     expect(
       (
-        await api(alice, 'POST', `/api/sessions/${session.id}/machine-reassign`, {
+        await api(alice, 'POST', `/api/tasks/${session.id}/machine-reassign`, {
           machine: mac.id,
         })
       ).status,
@@ -718,19 +708,19 @@ describe('machines', () => {
     // Only the machine's owner can move its work.
     expect(
       (
-        await api(bob, 'POST', `/api/sessions/${session.id}/machine-reassign`, {
+        await api(bob, 'POST', `/api/tasks/${session.id}/machine-reassign`, {
           machine: mac.id,
         })
       ).status,
     ).toBe(403);
 
-    const moved = await api(alice, 'POST', `/api/sessions/${session.id}/machine-reassign`, {
+    const moved = await api(alice, 'POST', `/api/tasks/${session.id}/machine-reassign`, {
       machine: mac.id,
     });
     expect(moved.status).toBe(200);
-    expect(moved.body.session.machine).toEqual({ id: mac.id, name: 'mac' });
-    expect(moved.body.session.worktreePath).toBeNull();
-    expect(moved.body.session.machineRun).toMatchObject({
+    expect(moved.body.task.machine).toEqual({ id: mac.id, name: 'mac' });
+    expect(moved.body.task.worktreePath).toBeNull();
+    expect(moved.body.task.machineRun).toMatchObject({
       machineId: mac.id,
       status: 'queued',
       attempt: 2,
@@ -756,7 +746,7 @@ describe('machines', () => {
     expect(filler.status).toBe(200);
     expect(
       (
-        await api(alice, 'POST', `/api/sessions/${session.id}/machine-reassign`, {
+        await api(alice, 'POST', `/api/tasks/${session.id}/machine-reassign`, {
           machine: pi.id,
         })
       ).status,
@@ -764,7 +754,7 @@ describe('machines', () => {
     // Reassigning back to the same machine is a retry in place: the run already holds its slot.
     expect(
       (
-        await api(alice, 'POST', `/api/sessions/${session.id}/machine-reassign`, {
+        await api(alice, 'POST', `/api/tasks/${session.id}/machine-reassign`, {
           machine: mac.id,
         })
       ).status,
@@ -799,8 +789,8 @@ describe('machines', () => {
     // Bob can use it himself.
     const own = await start('Bob work', laptop.id, bob);
     expect(own.status).toBe(200);
-    expect(own.body.session.machine).toEqual({ id: laptop.id, name: 'bob-laptop' });
-    await api(bob, 'POST', `/api/sessions/${own.body.session.id}/end`, {});
+    expect(own.body.task.machine).toEqual({ id: laptop.id, name: 'bob-laptop' });
+    await api(bob, 'POST', `/api/tasks/${own.body.task.id}/end`, {});
 
     // Auto queues on the owner's own offline machines, but never falls back to someone else's
     // online personal machine, even when every machine Alice may use is offline.
@@ -808,8 +798,8 @@ describe('machines', () => {
     await api(bob, 'POST', `/api/machines/${laptop.id}/heartbeat`, {});
     const fallback = await start('Auto respects ownership', 'auto');
     expect(fallback.status).toBe(200);
-    expect(['pi', 'mac']).toContain(fallback.body.session.machine.name);
-    await api(alice, 'POST', `/api/sessions/${fallback.body.session.id}/end`, {});
+    expect(['pi', 'mac']).toContain(fallback.body.task.machine.name);
+    await api(alice, 'POST', `/api/tasks/${fallback.body.task.id}/end`, {});
 
     // An ordinary member manages their own machine even though they cannot manage workspace settings.
     expect(

@@ -31,7 +31,7 @@ describe('Turkish', () => {
 
     const missing = await h.app.inject({
       method: 'GET',
-      url: '/api/sessions/00000000-0000-4000-8000-000000000000',
+      url: '/api/tasks/00000000-0000-4000-8000-000000000000',
       headers: { ...auth(token), 'x-kovan-locale': 'tr' },
     });
     expect(missing.statusCode).toBe(404);
@@ -49,7 +49,7 @@ describe('Turkish', () => {
     const notice = await h.ctx.push.compose(
       {
         kind: 'finished',
-        sessionId: '00000000-0000-4000-8000-000000000000',
+        taskId: '00000000-0000-4000-8000-000000000000',
         laneUserId: userId,
         reason: 'done',
       },

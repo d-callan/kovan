@@ -9,7 +9,7 @@ import {
   taskDraftGraphProblem,
   UpdateProjectSchema,
   type ProjectInvite,
-  type Session,
+  type Task,
 } from '@kovan/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -22,9 +22,9 @@ import { actionMail } from '../mail.js';
 import {
   aiAgents,
   machineRuns,
-  sessionParticipants,
+  taskParticipants,
   taskDependencies,
-  sessions as sessionRows,
+  tasks as sessionRows,
   users,
 } from '../db/schema.js';
 
@@ -71,15 +71,15 @@ async function dispatchOne(
   text: string,
 ): Promise<void> {
   try {
-    const sessionId = await ctx.projects.planningSession(projectId, sponsor.id, agent);
+    const taskId = await ctx.projects.planningTask(projectId, sponsor.id, agent);
     // The persona has a durable lane of its continuous planning session. Today's connector
     // may still execute in the host's lane, but when it streams the persona's lane this is
     // what authorizes that machine — and it makes the planning presence visible as itself.
     await ctx.db
-      .insert(sessionParticipants)
-      .values({ sessionId, userId: agent.id, mode: 'join', hostId: sponsor.id })
+      .insert(taskParticipants)
+      .values({ taskId, userId: agent.id, mode: 'join', hostId: sponsor.id })
       .onConflictDoUpdate({
-        target: [sessionParticipants.sessionId, sessionParticipants.userId],
+        target: [taskParticipants.taskId, taskParticipants.userId],
         set: { mode: 'join', hostId: sponsor.id, leftAt: null },
       });
     const access = await ctx.projects.require(projectId, sponsor.id);
@@ -103,7 +103,7 @@ async function dispatchOne(
       .from(machineRuns)
       .where(
         and(
-          eq(machineRuns.sessionId, sessionId),
+          eq(machineRuns.taskId, taskId),
           inArray(machineRuns.status, ['queued', 'claimed', 'running']),
         ),
       )
@@ -116,7 +116,7 @@ async function dispatchOne(
     } else {
       await ctx.db
         .insert(machineRuns)
-        .values({ sessionId, machineId, instructions, agentUserId: agent.id });
+        .values({ taskId, machineId, instructions, agentUserId: agent.id });
     }
   } catch (error) {
     // A missing/busy machine or any dispatch failure must not eat the conversation message
@@ -178,7 +178,7 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext): vo
         ctx.projects.getPlan(id, user.id),
         ctx.projects.graduation(id, user.id),
       ]);
-    return { project, participants, sessions: sessionList, activity, messages, plan, graduation };
+    return { project, participants, tasks: sessionList, activity, messages, plan, graduation };
   });
 
   // Graduation: owner-participants approve the plan; unanimity flips the project to implementation.
@@ -299,10 +299,10 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext): vo
         if (dependencies.length > 0) await tx.insert(taskDependencies).values(dependencies);
         return inserted;
       });
-      const sessionsOut: Session[] = [];
+      const sessionsOut: Task[] = [];
       for (const row of rows) {
         sessionsOut.push(await ctx.sessions.announce(row.id));
-        ctx.sessions.events.session(row.id, 'session.started', { startedBy: user.name });
+        ctx.sessions.events.task(row.id, 'task.started', { startedBy: user.name });
       }
       await audit.record({
         orgId: access.project.orgId,
@@ -315,7 +315,7 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext): vo
       });
       ctx.hub.sendProject(access.project.workspaceId, id, { type: 'project.tasks', projectId: id });
       void reply.code(201);
-      return { sessions: sessionsOut };
+      return { tasks: sessionsOut };
     });
   });
 
@@ -411,7 +411,7 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext): vo
         .select({ id: sessionRows.id })
         .from(sessionRows)
         .where(eq(sessionRows.projectId, id));
-      for (const session of linked) ctx.hub.dropSession(userId, session.id);
+      for (const session of linked) ctx.hub.dropTask(userId, session.id);
     }
     await audit.record({
       orgId: before.project.orgId,

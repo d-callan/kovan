@@ -250,7 +250,7 @@ function Detail({ id }: { id: StepId }) {
           </div>
         </>
       );
-    case 'first-session':
+    case 'first-task':
       return (
         <>
           <h3>Start your first team task</h3>
@@ -266,7 +266,7 @@ function Detail({ id }: { id: StepId }) {
                 className="btn btn-primary"
                 onClick={() => {
                   setState({ newSessionOpen: true, gettingStartedOpen: false });
-                  showView('sessions');
+                  showView('tasks');
                 }}
               >
                 New task

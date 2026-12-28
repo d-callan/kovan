@@ -33,7 +33,7 @@ describe('live diffs', () => {
     live.changed('s1', '/r');
     await live.settled();
     expect(reads).toBe(1);
-    expect(sent).toEqual([{ path: '/api/sessions/s1/changes', body: { diff, commit: 'c1' } }]);
+    expect(sent).toEqual([{ path: '/api/tasks/s1/changes', body: { diff, commit: 'c1' } }]);
     live.changed('s1', '/r');
     await live.settled();
     expect(sent).toHaveLength(1);

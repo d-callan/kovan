@@ -43,7 +43,7 @@ export function PushBridge() {
       if (!data) return;
       const action = response.actionIdentifier;
       if (action === Notifications.DEFAULT_ACTION_IDENTIFIER) {
-        router.push({ pathname: '/session/[id]', params: { id: data.sessionId } });
+        router.push({ pathname: '/task/[id]', params: { id: data.taskId } });
         return;
       }
       // On Android a press while the app is in the background goes to the background task.

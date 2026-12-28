@@ -21,7 +21,7 @@ export interface LiveAgent {
   key: string;
   name: string;
   /** The shared session it works in (null: this window's own agent, in this checkout). */
-  sessionId: string | null;
+  taskId: string | null;
   sessionTitle: string | null;
   /** "alice · agent" */
   label: string;
@@ -135,7 +135,7 @@ export function observe(
     key: string;
     name: string;
     mine: boolean;
-    sessionId?: string | null;
+    taskId?: string | null;
     sessionTitle?: string | null;
   },
   event: ConversationEvent,
@@ -147,7 +147,7 @@ export function observe(
     label: `${who.name} · agent`,
     color: personColor(who.name),
     mine: who.mine,
-    sessionId: who.sessionId ?? null,
+    taskId: who.taskId ?? null,
     sessionTitle: who.sessionTitle ?? null,
     at: Date.now(),
     pending: (current?.pending ?? []).filter((p) => Date.now() - p.at < PENDING_MS),
@@ -218,7 +218,7 @@ export function observe(
         mark(current, current.path, current.anchor === null ? current.text : null);
         // In this checkout the edit is in the file now. Elsewhere (a delegated worktree's own copy, a
         // teammate's machine) it arrives later: keep it until it does.
-        const elsewhere = current.sessionId !== null && current.text;
+        const elsewhere = current.taskId !== null && current.text;
         put({
           ...current,
           phase: 'wrote',
@@ -280,8 +280,8 @@ export function showsHere(
   root: string | null | undefined,
   roots: Record<string, string | null>,
 ): boolean {
-  if (agent.sessionId === null) return true;
-  return Boolean(root) && roots[agent.sessionId] === root;
+  if (agent.taskId === null) return true;
+  return Boolean(root) && roots[agent.taskId] === root;
 }
 
 /** Looks up (once) where a session's checkout is on this machine. */
@@ -294,7 +294,7 @@ function resolveRoot(session: {
   if (session.id in getState().liveRoots) return;
   setState((s) => ({ liveRoots: { ...s.liveRoots, [session.id]: null } }));
   void api
-    .invoke('session:checkoutOf', {
+    .invoke('task:checkoutOf', {
       id: session.id,
       workspaceId: session.workspaceId,
       title: session.title,
@@ -326,7 +326,7 @@ export function initLiveAgents(): void {
     if (message.type !== 'lane.events' || message.userId === getState().user?.id) return;
     const session = Object.values(getState().sessions)
       .flat()
-      .find((x) => x.id === message.sessionId);
+      .find((x) => x.id === message.taskId);
     const name = session?.participants.find((p) => p.userId === message.userId)?.name ?? 'teammate';
     if (session) resolveRoot(session);
     for (const event of message.events)
@@ -335,7 +335,7 @@ export function initLiveAgents(): void {
           key: `${message.userId}`,
           name,
           mine: false,
-          sessionId: message.sessionId,
+          taskId: message.taskId,
           sessionTitle: session?.title ?? null,
         },
         event as unknown as ConversationEvent,

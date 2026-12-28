@@ -5,7 +5,7 @@ import {
   type Handoff,
   type Mention,
   type Outcome,
-  type SessionApproval,
+  type TaskApproval,
 } from '@kovan/shared';
 import { useMemo } from 'react';
 import type { Board } from './board';
@@ -39,10 +39,10 @@ export function useActions() {
       }
     };
     return {
-      answerApproval: (a: SessionApproval, approved: boolean) =>
+      answerApproval: (a: TaskApproval, approved: boolean) =>
         run(
           () =>
-            api('POST', `/api/sessions/${a.sessionId}/approvals`, {
+            api('POST', `/api/tasks/${a.taskId}/approvals`, {
               laneUserId: a.laneUserId,
               requestId: a.requestId,
               approved,
@@ -55,11 +55,11 @@ export function useActions() {
           approve ? t('Approved: an agent can start it.') : t('Rejected: no agent will start it.'),
         ),
       steer: (
-        sessionId: string,
+        taskId: string,
         laneUserId: string,
         text: string,
         done = t('Sent. The agent gets it at its next step.'),
-      ) => run(() => api('POST', `/api/sessions/${sessionId}/steer`, { laneUserId, text }), done),
+      ) => run(() => api('POST', `/api/tasks/${taskId}/steer`, { laneUserId, text }), done),
       recordOutcome: (o: Outcome, status: 'succeeded' | 'failed' | 'not_run') =>
         run(() => api('POST', `/api/outcomes/${o.id}`, { status }), t('Recorded.')),
       declineHandoff: (h: Handoff) =>
@@ -67,39 +67,39 @@ export function useActions() {
       desk: (action: DeskAction) =>
         run(() => api('POST', '/api/desk', { action }), t('Sent to your desktop…')),
       /** Calls an AI teammate in with @: it reads the conversation and answers in it. */
-      mention: (sessionId: string, name: string, mention: Mention) =>
+      mention: (taskId: string, name: string, mention: Mention) =>
         run(
-          () => api('POST', `/api/sessions/${sessionId}/mention`, mention),
+          () => api('POST', `/api/tasks/${taskId}/mention`, mention),
           t('Sent to {name}. Its answer comes back here.', { name }),
         ),
       /** Your own agent: a new turn on your desktop, or guidance when it is working. */
-      prompt: (sessionId: string, text: string) =>
+      prompt: (taskId: string, text: string) =>
         run(
-          () => api('POST', '/api/desk', { action: { kind: 'prompt', sessionId, text } }),
+          () => api('POST', '/api/desk', { action: { kind: 'prompt', taskId, text } }),
           t('Sent to your desktop…'),
         ),
       /** Asks the owning machine connector to retry failed or stalled work. */
-      machineRetry: (sessionId: string) =>
+      machineRetry: (taskId: string) =>
         run(
-          () => api('POST', `/api/sessions/${sessionId}/machine-retry`),
+          () => api('POST', `/api/tasks/${taskId}/machine-retry`),
           t('Asked the machine to try again.'),
         ),
       /** Asks the owning machine connector to stop the machine run. */
-      machineCancel: (sessionId: string) =>
+      machineCancel: (taskId: string) =>
         run(
-          () => api('POST', `/api/sessions/${sessionId}/machine-cancel`),
+          () => api('POST', `/api/tasks/${taskId}/machine-cancel`),
           t('Asked the machine to stop.'),
         ),
       /** Moves stalled or failed work to another of your machines. */
-      machineReassign: (sessionId: string, machineId: string) =>
+      machineReassign: (taskId: string, machineId: string) =>
         run(
-          () => api('POST', `/api/sessions/${sessionId}/machine-reassign`, { machine: machineId }),
+          () => api('POST', `/api/tasks/${taskId}/machine-reassign`, { machine: machineId }),
           t('Moved the work to its new machine.'),
         ),
       /** An AI teammate gets a lane in the session, run by your desktop on your key. */
-      addTeammate: (sessionId: string, agentId: string, name: string) =>
+      addTeammate: (taskId: string, agentId: string, name: string) =>
         run(
-          () => api('POST', `/api/sessions/${sessionId}/agents`, { agentId }),
+          () => api('POST', `/api/tasks/${taskId}/agents`, { agentId }),
           t('{name} joined. Message it below; your desktop runs it.', { name }),
         ),
     };

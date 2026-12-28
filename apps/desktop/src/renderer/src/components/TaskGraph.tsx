@@ -1,5 +1,5 @@
 import { t } from '../i18n';
-import { can, graphColumns, type PlanStep, type Session } from '@kovan/shared';
+import { can, graphColumns, type PlanStep, type Task } from '@kovan/shared';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { answerStepApproval, loadPlan } from '../services/collab';
 import { workspaceMode } from '../services/team';
@@ -22,7 +22,7 @@ const usd = (n: number) => `$${n < 1 ? n.toFixed(4) : n.toFixed(2)}`;
  * spend and why it stands where it does. What can be done about a task is done here: approve
  * or reject it, or stop its agent. Everything shown comes from the Brain.
  */
-export function TaskGraph({ session }: { session: Session }) {
+export function TaskGraph({ session }: { session: Task }) {
   const plan = useStore((s) => s.plans[session.id]);
   const workspace = useStore((s) => s.teamWorkspaces.find((w) => w.id === session.workspaceId));
   const members = useStore((s) => s.members[session.workspaceId]?.members);

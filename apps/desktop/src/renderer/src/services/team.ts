@@ -233,10 +233,10 @@ function handleMessage(message: ServerMessage): void {
         const room = getState().room;
         if (room?.session?.workspaceId === message.workspaceId) {
           setState({ room: null });
-          showView('sessions');
+          showView('tasks');
         }
       } else if (before && before.role !== message.role) {
-        const canWork = can(message.role, 'session.join');
+        const canWork = can(message.role, 'task.join');
         if (!canWork && laneHere && lane)
           void api.invoke('agent:stop', lane.id).catch(() => undefined);
         notify({

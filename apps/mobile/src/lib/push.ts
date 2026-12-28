@@ -149,7 +149,7 @@ export function pushData(
   }
   return data &&
     typeof data === 'object' &&
-    typeof data.sessionId === 'string' &&
+    typeof data.taskId === 'string' &&
     typeof data.kind === 'string'
     ? (data as PushData)
     : null;
@@ -174,7 +174,7 @@ export async function answerFromNotification(
   await SecureStore.setItemAsync(HANDLED_KEY, key).catch(() => undefined);
   const yes = action === ACTION.approve;
   if (data.kind === 'approval' && data.laneUserId && data.requestId)
-    await api('POST', `/api/sessions/${data.sessionId}/approvals`, {
+    await api('POST', `/api/tasks/${data.taskId}/approvals`, {
       laneUserId: data.laneUserId,
       requestId: data.requestId,
       approved: yes,

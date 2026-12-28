@@ -5,7 +5,7 @@ import {
   orgMembers,
   taskDependencies,
   projectInvites,
-  sessions as sessionRows,
+  tasks as sessionRows,
   workspaceMembers,
 } from './db/schema.js';
 import { auth, connect, oauthLogin, startHarness, type Harness } from './test/harness.js';
@@ -182,37 +182,30 @@ describe('project collaborator invitations', () => {
   });
 
   it('lets project collaborators create, list, see, and watch only project-linked sessions', async () => {
-    const created = await api(
-      collaborator.token,
-      'POST',
-      `/api/workspaces/${workspaceId}/sessions`,
-      {
-        projectId,
-        title: 'Project session',
-        branch: 'kovan/project-session',
-      },
-    );
+    const created = await api(collaborator.token, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
+      projectId,
+      title: 'Project session',
+      branch: 'kovan/project-session',
+    });
     expect(created.status).toBe(200);
-    expect(created.body.session.projectId).toBe(projectId);
+    expect(created.body.task.projectId).toBe(projectId);
 
-    const listed = await api(collaborator.token, 'GET', `/api/workspaces/${workspaceId}/sessions`);
+    const listed = await api(collaborator.token, 'GET', `/api/workspaces/${workspaceId}/tasks`);
     expect(listed.status).toBe(200);
-    expect(listed.body.sessions.map((s: { id: string }) => s.id)).toEqual([
-      created.body.session.id,
-    ]);
+    expect(listed.body.tasks.map((s: { id: string }) => s.id)).toEqual([created.body.task.id]);
     expect(
-      (await api(collaborator.token, 'GET', `/api/sessions/${created.body.session.id}`)).status,
+      (await api(collaborator.token, 'GET', `/api/tasks/${created.body.task.id}`)).status,
     ).toBe(200);
     expect(
       (
-        await api(collaborator.token, 'POST', `/api/sessions/${created.body.session.id}/join`, {
+        await api(collaborator.token, 'POST', `/api/tasks/${created.body.task.id}/join`, {
           mode: 'watch',
         })
       ).status,
     ).toBe(200);
-    expect(
-      (await api(outsider.token, 'GET', `/api/sessions/${created.body.session.id}`)).status,
-    ).toBe(404);
+    expect((await api(outsider.token, 'GET', `/api/tasks/${created.body.task.id}`)).status).toBe(
+      404,
+    );
 
     // Legacy workspace access alone does not open a project-linked session any more.
     const legacyUser = await login('legacy-editor', '6', 'legacy-editor@example.com');
@@ -221,29 +214,28 @@ describe('project collaborator invitations', () => {
       role: 'editor',
     });
     for (const [method, url] of [
-      ['GET', `/api/sessions/${created.body.session.id}`],
-      ['GET', `/api/sessions/${created.body.session.id}/transcript`],
-      ['GET', `/api/sessions/${created.body.session.id}/diff`],
-      ['POST', `/api/sessions/${created.body.session.id}/end`],
+      ['GET', `/api/tasks/${created.body.task.id}`],
+      ['GET', `/api/tasks/${created.body.task.id}/transcript`],
+      ['GET', `/api/tasks/${created.body.task.id}/diff`],
+      ['POST', `/api/tasks/${created.body.task.id}/end`],
     ] as const)
       expect((await api(legacyUser.token, method, url, {})).status, `${method} ${url}`).toBe(404);
 
     expect(
       (
-        await api(collaborator.token, 'POST', `/api/sessions/${created.body.session.id}/join`, {
+        await api(collaborator.token, 'POST', `/api/tasks/${created.body.task.id}/join`, {
           mode: 'join',
         })
       ).status,
     ).toBe(200);
     expect(
-      (await api(collaborator.token, 'GET', `/api/sessions/${created.body.session.id}/transcript`))
+      (await api(collaborator.token, 'GET', `/api/tasks/${created.body.task.id}/transcript`))
         .status,
     ).toBe(200);
     expect(
-      (await api(collaborator.token, 'GET', `/api/sessions/${created.body.session.id}/diff`))
-        .status,
+      (await api(collaborator.token, 'GET', `/api/tasks/${created.body.task.id}/diff`)).status,
     ).toBe(200);
-    const legacy = await api(alice.token, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+    const legacy = await api(alice.token, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
       title: 'Legacy workspace session',
       branch: 'kovan/legacy-workspace-session',
     });
@@ -251,15 +243,12 @@ describe('project collaborator invitations', () => {
     const afterLegacy = await api(
       collaborator.token,
       'GET',
-      `/api/workspaces/${workspaceId}/sessions`,
+      `/api/workspaces/${workspaceId}/tasks`,
     );
-    expect(afterLegacy.body.sessions.map((s: { id: string }) => s.id)).toEqual([
-      created.body.session.id,
-    ]);
+    expect(afterLegacy.body.tasks.map((s: { id: string }) => s.id)).toEqual([created.body.task.id]);
 
     expect(
-      (await api(collaborator.token, 'POST', `/api/sessions/${created.body.session.id}/end`, {}))
-        .status,
+      (await api(collaborator.token, 'POST', `/api/tasks/${created.body.task.id}/end`, {})).status,
     ).toBe(200);
   });
 
@@ -325,23 +314,23 @@ describe('project collaborator invitations', () => {
       },
     );
     expect(created.status).toBe(201);
-    expect(created.body.sessions).toHaveLength(2);
-    expect(created.body.sessions.map((s: { title: string }) => s.title)).toEqual([
+    expect(created.body.tasks).toHaveLength(2);
+    expect(created.body.tasks.map((s: { title: string }) => s.title)).toEqual([
       'Map the data model',
       'Sketch the import path',
     ]);
-    expect(created.body.sessions[0].detail).toBe('Name the tables and their ownership boundaries.');
-    expect(created.body.sessions[0].dependsOn).toEqual([]);
-    expect(created.body.sessions[0].owner).toMatchObject({
+    expect(created.body.tasks[0].detail).toBe('Name the tables and their ownership boundaries.');
+    expect(created.body.tasks[0].dependsOn).toEqual([]);
+    expect(created.body.tasks[0].owner).toMatchObject({
       id: collaborator.id,
       name: 'Collaborator',
     });
-    expect(created.body.sessions[1].owner).toMatchObject({ id: alice.id, name: 'Alice' });
-    expect(created.body.sessions[1].detail).toContain('destructive migration');
-    expect(created.body.sessions[1].detail).toContain('OPENAI_API_KEY=[redacted]');
-    expect(created.body.sessions[1].detail).not.toContain('abcdef123456');
-    expect(created.body.sessions[1].dependsOn).toEqual([created.body.sessions[0].id]);
-    for (const task of created.body.sessions) {
+    expect(created.body.tasks[1].owner).toMatchObject({ id: alice.id, name: 'Alice' });
+    expect(created.body.tasks[1].detail).toContain('destructive migration');
+    expect(created.body.tasks[1].detail).toContain('OPENAI_API_KEY=[redacted]');
+    expect(created.body.tasks[1].detail).not.toContain('abcdef123456');
+    expect(created.body.tasks[1].dependsOn).toEqual([created.body.tasks[0].id]);
+    for (const task of created.body.tasks) {
       expect(task).toMatchObject({
         projectId,
         kind: 'task',
@@ -355,21 +344,21 @@ describe('project collaborator invitations', () => {
     const storedDependencies = await h.ctx.db
       .select()
       .from(taskDependencies)
-      .where(eq(taskDependencies.taskId, created.body.sessions[1].id));
+      .where(eq(taskDependencies.taskId, created.body.tasks[1].id));
     expect(storedDependencies).toHaveLength(1);
     const runs = await h.ctx.db
       .select({ id: machineRuns.id })
       .from(machineRuns)
       .where(
         inArray(
-          machineRuns.sessionId,
-          created.body.sessions.map((s: { id: string }) => s.id),
+          machineRuns.taskId,
+          created.body.tasks.map((s: { id: string }) => s.id),
         ),
       );
     expect(runs).toEqual([]);
 
-    const dependent = created.body.sessions[1];
-    const blocked = await api(collaborator.token, 'POST', `/api/sessions/${dependent.id}/join`, {
+    const dependent = created.body.tasks[1];
+    const blocked = await api(collaborator.token, 'POST', `/api/tasks/${dependent.id}/join`, {
       mode: 'join',
       harness: 'kovan',
       model: 'm',
@@ -379,7 +368,7 @@ describe('project collaborator invitations', () => {
     expect(blocked.body.error.message).toContain('Map the data model');
     expect(
       (
-        await api(collaborator.token, 'POST', `/api/sessions/${dependent.id}/join`, {
+        await api(collaborator.token, 'POST', `/api/tasks/${dependent.id}/join`, {
           mode: 'watch',
         })
       ).status,
@@ -389,14 +378,14 @@ describe('project collaborator invitations', () => {
         await api(
           collaborator.token,
           'PATCH',
-          `/api/sessions/${created.body.sessions[0].id}/task-state`,
+          `/api/tasks/${created.body.tasks[0].id}/task-state`,
           { state: 'archived' },
         )
       ).status,
     ).toBe(200);
     expect(
       (
-        await api(collaborator.token, 'POST', `/api/sessions/${dependent.id}/join`, {
+        await api(collaborator.token, 'POST', `/api/tasks/${dependent.id}/join`, {
           mode: 'join',
           harness: 'kovan',
           model: 'm',
@@ -418,9 +407,9 @@ describe('project collaborator invitations', () => {
       },
     );
     expect(created.status).toBe(201);
-    const dependent = created.body.sessions[1];
+    const dependent = created.body.tasks[1];
 
-    const blocked = await api(collaborator.token, 'POST', `/api/sessions/${dependent.id}/join`, {
+    const blocked = await api(collaborator.token, 'POST', `/api/tasks/${dependent.id}/join`, {
       mode: 'join',
       harness: 'kovan',
       model: 'm',
@@ -429,19 +418,19 @@ describe('project collaborator invitations', () => {
     expect(blocked.status).toBe(409);
     expect(blocked.body.error.code).toBe('dependencies_unfinished');
 
-    const joined = await api(collaborator.token, 'POST', `/api/sessions/${dependent.id}/join`, {
+    const joined = await api(collaborator.token, 'POST', `/api/tasks/${dependent.id}/join`, {
       mode: 'join',
       harness: 'kovan',
       model: 'm',
       overrideDependencies: true,
     });
     expect(joined.status).toBe(200);
-    expect(joined.body.session.participants).toEqual(
+    expect(joined.body.task.participants).toEqual(
       expect.arrayContaining([expect.objectContaining({ userId: collaborator.id, mode: 'join' })]),
     );
     expect(
       (
-        await api(collaborator.token, 'GET', `/api/sessions/${dependent.id}/activity`)
+        await api(collaborator.token, 'GET', `/api/tasks/${dependent.id}/activity`)
       ).body.activity.some(
         (entry: { kind: string; text: string; detail: string | null }) =>
           entry.kind === 'task_dependency_overridden' &&
@@ -452,12 +441,12 @@ describe('project collaborator invitations', () => {
   });
 
   it('serves the project home to project people only: detail, participants, sessions, activity', async () => {
-    const first = await api(collaborator.token, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+    const first = await api(collaborator.token, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
       projectId,
       title: 'Home session one',
       branch: 'kovan/home-one',
     });
-    const second = await api(fullMember.token, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+    const second = await api(fullMember.token, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
       projectId,
       title: 'Home session two',
       branch: 'kovan/home-two',
@@ -465,7 +454,7 @@ describe('project collaborator invitations', () => {
     expect(first.status).toBe(200);
     expect(second.status).toBe(200);
     // Something happening in a project session is project activity.
-    await api(collaborator.token, 'POST', `/api/sessions/${first.body.session.id}/join`, {
+    await api(collaborator.token, 'POST', `/api/tasks/${first.body.task.id}/join`, {
       mode: 'watch',
     });
 
@@ -473,20 +462,20 @@ describe('project collaborator invitations', () => {
     expect(home.status).toBe(200);
     expect(home.body.project).toMatchObject({ id: projectId, name: 'Cryo-EM analysis' });
     expect(home.body.participants.length).toBeGreaterThan(0);
-    const homeSessions = home.body.sessions as { id: string; projectId: string }[];
-    expect(homeSessions.map((x) => x.id)).toEqual(
-      expect.arrayContaining([first.body.session.id, second.body.session.id]),
+    const homeTasks = home.body.tasks as { id: string; projectId: string }[];
+    expect(homeTasks.map((x) => x.id)).toEqual(
+      expect.arrayContaining([first.body.task.id, second.body.task.id]),
     );
-    expect(homeSessions.every((x) => x.projectId === projectId)).toBe(true);
+    expect(homeTasks.every((x) => x.projectId === projectId)).toBe(true);
     // Unlinked workspace sessions never appear in the project home.
-    const legacy = await api(alice.token, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+    const legacy = await api(alice.token, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
       title: 'Unlinked home-test session',
       branch: 'kovan/unlinked-home',
     });
     expect(legacy.status).toBe(200);
-    expect(homeSessions.map((x) => x.id)).not.toContain(legacy.body.session.id);
-    const kinds = (home.body.activity as { sessionId: string; kind: string }[]).filter(
-      (a) => a.sessionId === first.body.session.id,
+    expect(homeTasks.map((x) => x.id)).not.toContain(legacy.body.task.id);
+    const kinds = (home.body.activity as { taskId: string; kind: string }[]).filter(
+      (a) => a.taskId === first.body.task.id,
     );
     expect(kinds.length).toBeGreaterThan(0);
 
@@ -777,7 +766,7 @@ describe('project collaborator invitations', () => {
     await new Promise((r) => setTimeout(r, 400));
 
     const home = await api(alice.token, 'GET', `/api/projects/${projectId}/home`);
-    const planning = (home.body.sessions as { id: string; kind: string; title: string }[]).find(
+    const planning = (home.body.tasks as { id: string; kind: string; title: string }[]).find(
       (x) => x.kind === 'planning',
     );
     expect(planning).toBeTruthy();
@@ -802,10 +791,10 @@ describe('project collaborator invitations', () => {
     await new Promise((r) => setTimeout(r, 400));
     const home2 = await api(alice.token, 'GET', `/api/projects/${projectId}/home`);
     // Active ones: earlier tests graduated this project once, ending that era's sessions.
-    const planningSessions = (home2.body.sessions as { kind: string; status?: string }[]).filter(
+    const planningTasks = (home2.body.tasks as { kind: string; status?: string }[]).filter(
       (x) => x.kind === 'planning' && x.status !== 'ended',
     );
-    expect(planningSessions.length).toBe(1);
+    expect(planningTasks.length).toBe(1);
 
     // And the second mention genuinely dispatched — the silent-failure hole this test once
     // had: the session's open run carries the new instructions.
@@ -898,16 +887,15 @@ describe('project collaborator invitations', () => {
       ).status,
     ).toBe(200);
     expect(
-      (await api(alice.token, 'POST', `/api/sessions/${planning!.id}/join`, { mode: 'join' }))
-        .status,
+      (await api(alice.token, 'POST', `/api/tasks/${planning!.id}/join`, { mode: 'join' })).status,
     ).toBe(200);
     const laneSocket = await connect(h, alice.token);
     await laneSocket.waitFor((m) => m.type === 'welcome');
-    laneSocket.send({ type: 'session.subscribe', sessionId: planning!.id });
-    await laneSocket.waitFor((m) => m.type === 'session.snapshot');
+    laneSocket.send({ type: 'task.subscribe', taskId: planning!.id });
+    await laneSocket.waitFor((m) => m.type === 'task.snapshot');
     laneSocket.send({
       type: 'lane.events',
-      sessionId: planning!.id,
+      taskId: planning!.id,
       events: [
         { type: 'turn_start', turnId: 'capture-turn', model: 'default' },
         { type: 'text', text: 'The lane itself carried this answer back.' },
@@ -920,7 +908,7 @@ describe('project collaborator invitations', () => {
     (h.ctx.sessions as unknown as { lanes: Map<string, Map<string, unknown>> }).lanes.clear();
     laneSocket.send({
       type: 'lane.events',
-      sessionId: planning!.id,
+      taskId: planning!.id,
       events: [{ type: 'turn_end', turnId: 'capture-turn', reason: 'done' }],
     });
     let captured: { body: string; userId: string } | undefined;
@@ -1105,53 +1093,44 @@ describe('project collaborator invitations', () => {
       githubLogin: 'project-surface-legacy',
       role: 'editor',
     });
-    const created = await api(
-      collaborator.token,
-      'POST',
-      `/api/workspaces/${workspaceId}/sessions`,
-      {
-        projectId,
-        title: 'Project collaboration surface',
-        branch: 'kovan/project-collaboration-surface',
-      },
-    );
+    const created = await api(collaborator.token, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
+      projectId,
+      title: 'Project collaboration surface',
+      branch: 'kovan/project-collaboration-surface',
+    });
     expect(created.status).toBe(200);
-    const sessionId = created.body.session.id as string;
+    const taskId = created.body.task.id as string;
 
     // Legacy workspace membership alone opens none of the project-linked session surfaces.
     for (const [method, url, payload] of [
-      ['GET', `/api/sessions/${sessionId}/plan`, {}],
-      ['POST', `/api/sessions/${sessionId}/plan/steps`, { steps: [{ title: 'Forbidden' }] }],
-      ['GET', `/api/workspaces/${workspaceId}/comments?sessionId=${sessionId}`, {}],
+      ['GET', `/api/tasks/${taskId}/plan`, {}],
+      ['POST', `/api/tasks/${taskId}/plan/steps`, { steps: [{ title: 'Forbidden' }] }],
+      ['GET', `/api/workspaces/${workspaceId}/comments?taskId=${taskId}`, {}],
       [
         'POST',
         `/api/workspaces/${workspaceId}/comments`,
-        { sessionId, anchor: { kind: 'session' }, body: 'Forbidden' },
+        { taskId, anchor: { kind: 'session' }, body: 'Forbidden' },
       ],
-      ['POST', `/api/sessions/${sessionId}/locks`, { path: 'src/secret.ts' }],
-      ['GET', `/api/sessions/${sessionId}/activity`, {}],
-      ['GET', `/api/sessions/${sessionId}/changes`, {}],
-      ['GET', `/api/sessions/${sessionId}/replay`, {}],
-      ['POST', `/api/sessions/${sessionId}/machine-retry`, {}],
+      ['POST', `/api/tasks/${taskId}/locks`, { path: 'src/secret.ts' }],
+      ['GET', `/api/tasks/${taskId}/activity`, {}],
+      ['GET', `/api/tasks/${taskId}/changes`, {}],
+      ['GET', `/api/tasks/${taskId}/replay`, {}],
+      ['POST', `/api/tasks/${taskId}/machine-retry`, {}],
       [
         'POST',
-        `/api/sessions/${sessionId}/machine-delegate`,
+        `/api/tasks/${taskId}/machine-delegate`,
         { machine: 'auto', instructions: 'Forbidden' },
       ],
-      ['POST', `/api/sessions/${sessionId}/machine-cancel`, {}],
-      [
-        'POST',
-        `/api/sessions/${sessionId}/steer`,
-        { laneUserId: collaborator.id, text: 'Forbidden' },
-      ],
+      ['POST', `/api/tasks/${taskId}/machine-cancel`, {}],
+      ['POST', `/api/tasks/${taskId}/steer`, { laneUserId: collaborator.id, text: 'Forbidden' }],
     ] as const)
       expect((await api(legacyUser.token, method, url, payload)).status, `${method} ${url}`).toBe(
         404,
       );
-    expect((await api(outsider.token, 'GET', `/api/sessions/${sessionId}/plan`)).status).toBe(404);
+    expect((await api(outsider.token, 'GET', `/api/tasks/${taskId}/plan`)).status).toBe(404);
 
     // Explicit project participants can use the collaboration surfaces inside their project.
-    const added = await api(collaborator.token, 'POST', `/api/sessions/${sessionId}/plan/steps`, {
+    const added = await api(collaborator.token, 'POST', `/api/tasks/${taskId}/plan/steps`, {
       steps: [{ title: 'Project-scoped step', ownerId: collaborator.id }],
     });
     expect(added.status).toBe(200);
@@ -1167,7 +1146,7 @@ describe('project collaborator invitations', () => {
     expect(
       (
         await api(collaborator.token, 'POST', `/api/workspaces/${workspaceId}/comments`, {
-          sessionId,
+          taskId,
           anchor: { kind: 'session' },
           body: 'Project-scoped comment',
         })
@@ -1176,7 +1155,7 @@ describe('project collaborator invitations', () => {
     const comments = await api(
       collaborator.token,
       'GET',
-      `/api/workspaces/${workspaceId}/comments?sessionId=${sessionId}`,
+      `/api/workspaces/${workspaceId}/comments?taskId=${taskId}`,
     );
     expect(comments.status).toBe(200);
     expect(comments.body.comments.map((c: { body: string }) => c.body)).toContain(
@@ -1184,7 +1163,7 @@ describe('project collaborator invitations', () => {
     );
     expect(
       (
-        await api(collaborator.token, 'POST', `/api/sessions/${sessionId}/locks`, {
+        await api(collaborator.token, 'POST', `/api/tasks/${taskId}/locks`, {
           path: 'src/project.ts',
         })
       ).status,
@@ -1198,9 +1177,9 @@ describe('project collaborator invitations', () => {
 
     // Full organization membership remains implicit project access.
     for (const url of [
-      `/api/sessions/${sessionId}/plan`,
-      `/api/sessions/${sessionId}/transcript`,
-      `/api/sessions/${sessionId}/replay`,
+      `/api/tasks/${taskId}/plan`,
+      `/api/tasks/${taskId}/transcript`,
+      `/api/tasks/${taskId}/replay`,
     ])
       expect((await api(fullMember.token, 'GET', url)).status, url).toBe(200);
   });
@@ -1211,18 +1190,13 @@ describe('project collaborator invitations', () => {
       githubLogin: 'project-realtime-legacy',
       role: 'editor',
     });
-    const created = await api(
-      collaborator.token,
-      'POST',
-      `/api/workspaces/${workspaceId}/sessions`,
-      {
-        projectId,
-        title: 'Project realtime isolation',
-        branch: 'kovan/project-realtime-isolation',
-      },
-    );
+    const created = await api(collaborator.token, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
+      projectId,
+      title: 'Project realtime isolation',
+      branch: 'kovan/project-realtime-isolation',
+    });
     expect(created.status).toBe(200);
-    const sessionId = created.body.session.id as string;
+    const taskId = created.body.task.id as string;
 
     const workspaceWatcher = await connect(h, legacyUser.token);
     await workspaceWatcher.waitFor((m) => m.type === 'welcome');
@@ -1249,8 +1223,8 @@ describe('project collaborator invitations', () => {
 
     const sessionWatcher = await connect(h, collaborator.token);
     await sessionWatcher.waitFor((m) => m.type === 'welcome');
-    sessionWatcher.send({ type: 'session.subscribe', sessionId });
-    await sessionWatcher.waitFor((m) => m.type === 'session.snapshot');
+    sessionWatcher.send({ type: 'task.subscribe', taskId });
+    await sessionWatcher.waitFor((m) => m.type === 'task.snapshot');
 
     workspaceWatcher.messages.length = 0;
     fullWatcher.messages.length = 0;
@@ -1267,13 +1241,12 @@ describe('project collaborator invitations', () => {
     expect(fullWatcher.messages.some((m) => m.type === 'presence')).toBe(false);
     expect(collaboratorWatcher.messages.some((m) => m.type === 'presence')).toBe(false);
 
-    const added = await api(collaborator.token, 'POST', `/api/sessions/${sessionId}/plan/steps`, {
+    const added = await api(collaborator.token, 'POST', `/api/tasks/${taskId}/plan/steps`, {
       steps: [{ title: 'Realtime isolation step' }],
     });
     expect(added.status).toBe(200);
     const projectPlan = (m: { type: string; [k: string]: unknown }) =>
-      m.type === 'plan' &&
-      (m['plan'] as { sessionId?: string } | undefined)?.sessionId === sessionId;
+      m.type === 'plan' && (m['plan'] as { taskId?: string } | undefined)?.taskId === taskId;
     await sessionWatcher.waitFor(projectPlan);
     await fullWatcher.waitFor(projectPlan);
     await collaboratorWatcher.waitFor(projectPlan);
@@ -1282,7 +1255,7 @@ describe('project collaborator invitations', () => {
       workspaceWatcher.messages.filter(
         (m) =>
           ['session', 'plan', 'activity', 'comment', 'approval', 'outcome'].includes(m.type) &&
-          JSON.stringify(m).includes(sessionId),
+          JSON.stringify(m).includes(taskId),
       ),
     ).toEqual([]);
 
@@ -1307,14 +1280,14 @@ describe('project collaborator invitations', () => {
     // Full organization members may see every project, the default included — so they DO
     // receive it now — while project-only collaborators, who hold no default-project
     // participation and no legacy membership, still must not.
-    const unlinked = await api(alice.token, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+    const unlinked = await api(alice.token, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
       title: 'Legacy realtime isolation',
       branch: 'kovan/legacy-realtime-isolation',
     });
     expect(unlinked.status).toBe(200);
-    const unlinkedId = unlinked.body.session.id as string;
+    const unlinkedId = unlinked.body.task.id as string;
     await workspaceWatcher.waitFor(
-      (m) => m.type === 'session' && JSON.stringify(m).includes(unlinkedId),
+      (m) => m.type === 'task' && JSON.stringify(m).includes(unlinkedId),
     );
     await new Promise((resolve) => setTimeout(resolve, 150));
     expect(fullWatcher.messages.some((m) => JSON.stringify(m).includes(unlinkedId))).toBe(true);
@@ -1368,12 +1341,9 @@ describe('project collaborator invitations', () => {
     );
     expect(removedLegacySeat.status).toBe(200);
     collaboratorWatcher.messages.length = 0;
-    const afterRemoval = await api(
-      collaborator.token,
-      'POST',
-      `/api/sessions/${sessionId}/plan/steps`,
-      { steps: [{ title: 'Realtime project step after legacy removal' }] },
-    );
+    const afterRemoval = await api(collaborator.token, 'POST', `/api/tasks/${taskId}/plan/steps`, {
+      steps: [{ title: 'Realtime project step after legacy removal' }],
+    });
     expect(afterRemoval.status).toBe(200);
     await collaboratorWatcher.waitFor(projectPlan);
 
@@ -1485,12 +1455,12 @@ it('routes projectless session creation into the workspace default project', asy
   expect(fallback!.mode).toBe('implementation');
 
   // Creating a session without a project lands there — the zero-friction path.
-  const made = await api(alice.token, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+  const made = await api(alice.token, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
     title: 'Zero-friction work',
     branch: 'kovan/zero-friction',
   });
   expect(made.status).toBeLessThan(300);
-  expect(made.body.session.projectId).toBe(fallback!.id);
+  expect(made.body.task.projectId).toBe(fallback!.id);
 
   // A legacy workspace member — no org role beyond collaborator, no project participation —
   // still reaches the work in the default project, exactly the bridge it exists to be.
@@ -1515,7 +1485,7 @@ it('routes projectless session creation into the workspace default project', asy
       role: 'editor',
     })
     .onConflictDoNothing();
-  const seen = await api(legacyUser.token, 'GET', `/api/sessions/${made.body.session.id}`);
+  const seen = await api(legacyUser.token, 'GET', `/api/tasks/${made.body.task.id}`);
   expect(seen.status).toBe(200);
 
   // But the default-project bridge does not leak into explicit projects: one made

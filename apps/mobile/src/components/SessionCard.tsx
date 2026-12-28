@@ -1,4 +1,4 @@
-import type { Session } from '@kovan/shared';
+import type { Task } from '@kovan/shared';
 import { router } from 'expo-router';
 import { Eye, FileCode2, Radio } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -7,7 +7,7 @@ import { t, useLocale } from '../lib/i18n';
 import { colors, fonts, radius, STATE_COLOR } from '../lib/theme';
 import { Avatar, Bar, T } from './ui';
 
-export function SessionCard({ session }: { session: Session }) {
+export function SessionCard({ session }: { session: Task }) {
   useLocale();
   const state = sessionState(session);
   const sponsors = session.running.map((r) => nameOf(session, r.userId));
@@ -18,7 +18,7 @@ export function SessionCard({ session }: { session: Session }) {
   return (
     <Pressable
       style={({ pressed }) => [s.card, pressed && { backgroundColor: colors.bg4 }]}
-      onPress={() => router.push({ pathname: '/session/[id]', params: { id: session.id } })}
+      onPress={() => router.push({ pathname: '/task/[id]', params: { id: session.id } })}
       accessibilityRole="button"
       accessibilityLabel={[
         session.title,

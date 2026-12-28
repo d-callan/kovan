@@ -16,7 +16,7 @@ import {
   machineRuns,
   machines,
   orgMembers,
-  sessions,
+  tasks as sessions,
   users,
   workspaces,
 } from './db/schema.js';
@@ -52,7 +52,7 @@ export function machineRunLeaseActive(
 export function toMachineRun(row: MachineRunRow): MachineRun {
   return {
     id: row.id,
-    sessionId: row.sessionId,
+    taskId: row.taskId,
     machineId: row.machineId,
     instructions: row.instructions,
     harness: row.harness,
@@ -258,7 +258,7 @@ export class Machines {
     const rows = await this.db
       .select({ run: machineRuns })
       .from(machineRuns)
-      .innerJoin(sessions, eq(sessions.id, machineRuns.sessionId))
+      .innerJoin(sessions, eq(sessions.id, machineRuns.taskId))
       .where(
         and(eq(machineRuns.machineId, machineId), inArray(machineRuns.status, OPEN_RUN_STATUSES)),
       )
@@ -355,7 +355,7 @@ export class Machines {
     const [session] = await this.db
       .select({ projectId: sessions.projectId })
       .from(sessions)
-      .where(eq(sessions.id, row.sessionId));
+      .where(eq(sessions.id, row.taskId));
     if (!session?.projectId) return null;
     const now = new Date();
     const [updated] = await this.db
@@ -387,7 +387,7 @@ export class Machines {
    * activation decision: the task leaves its preparatory state before the connector claims it.
    */
   async delegate(
-    sessionId: string,
+    taskId: string,
     userId: string,
     input: DelegateMachine,
   ): Promise<MachineDelegation> {
@@ -400,7 +400,7 @@ export class Machines {
         machineId: sessions.machineId,
       })
       .from(sessions)
-      .where(eq(sessions.id, sessionId));
+      .where(eq(sessions.id, taskId));
     if (!session) throw notFound('Task not found');
     if (session.kind !== 'task') throw conflict('Only implementation tasks can be delegated.');
     if (session.taskState !== 'draft' && session.taskState !== 'ready')
@@ -409,7 +409,7 @@ export class Machines {
       throw conflict('This task already has machine work; retry, reassign, or cancel that run.');
     const overriddenDependencies = await requireTaskDependenciesFinished(
       this.db,
-      sessionId,
+      taskId,
       input.overrideDependencies,
     );
     const machineId = await this.choose(session.workspaceId, userId, input.machine);
@@ -418,14 +418,14 @@ export class Machines {
       const [existing] = await tx
         .select({ id: machineRuns.id })
         .from(machineRuns)
-        .where(eq(machineRuns.sessionId, sessionId))
+        .where(eq(machineRuns.taskId, taskId))
         .limit(1);
       if (existing)
         throw conflict('This task already has machine work; retry, reassign, or cancel that run.');
       const [run] = await tx
         .insert(machineRuns)
         .values({
-          sessionId,
+          taskId,
           machineId,
           instructions: input.instructions,
           harness: input.machineHarness,
@@ -442,17 +442,17 @@ export class Machines {
           endedAt: null,
           updatedAt: now,
         })
-        .where(eq(sessions.id, sessionId));
+        .where(eq(sessions.id, taskId));
       return { run: toMachineRun(run!), overriddenDependencies };
     });
   }
 
   /** Explicitly retries failed, cancelled, queued, or stale machine instructions. */
-  async retry(sessionId: string, userId: string): Promise<MachineRun> {
+  async retry(taskId: string, userId: string): Promise<MachineRun> {
     const [row] = await this.db
       .select()
       .from(machineRuns)
-      .where(eq(machineRuns.sessionId, sessionId))
+      .where(eq(machineRuns.taskId, taskId))
       .orderBy(desc(machineRuns.createdAt))
       .limit(1);
     if (!row) throw notFound('Machine assignment not found');
@@ -490,7 +490,7 @@ export class Machines {
       .set({ status: 'active', taskState: 'active', endedAt: null, updatedAt: now })
       .where(
         and(
-          eq(sessions.id, sessionId),
+          eq(sessions.id, taskId),
           eq(sessions.kind, 'task'),
           inArray(sessions.taskState, ['draft', 'ready', 'active', 'review']),
         ),
@@ -504,11 +504,11 @@ export class Machines {
    * first, so a lane is never silently duplicated. The run requeues on the target with a new
    * attempt; the old machine's slot frees and its checkout path no longer applies.
    */
-  async reassign(sessionId: string, userId: string, machineId: string): Promise<MachineRun> {
+  async reassign(taskId: string, userId: string, machineId: string): Promise<MachineRun> {
     const [row] = await this.db
       .select()
       .from(machineRuns)
-      .where(eq(machineRuns.sessionId, sessionId))
+      .where(eq(machineRuns.taskId, taskId))
       .orderBy(desc(machineRuns.createdAt))
       .limit(1);
     if (!row) throw notFound('Machine assignment not found');
@@ -523,7 +523,7 @@ export class Machines {
     const [session] = await this.db
       .select({ workspaceId: sessions.workspaceId })
       .from(sessions)
-      .where(eq(sessions.id, sessionId));
+      .where(eq(sessions.id, taskId));
     if (!session) throw notFound('Task not found');
     const visible = await this.list(session.workspaceId, userId);
     const target = visible.find((m) => m.id === machineId);
@@ -554,7 +554,7 @@ export class Machines {
     await this.db
       .update(sessions)
       .set({ machineId: target.id, worktreePath: null, updatedAt: now })
-      .where(eq(sessions.id, sessionId));
+      .where(eq(sessions.id, taskId));
     // Reassignment is likewise an explicit decision to execute again; reopen before the
     // target connector prompts, since lane joins are closed while the room is ended.
     await this.db
@@ -562,7 +562,7 @@ export class Machines {
       .set({ status: 'active', taskState: 'active', endedAt: null, updatedAt: now })
       .where(
         and(
-          eq(sessions.id, sessionId),
+          eq(sessions.id, taskId),
           eq(sessions.kind, 'task'),
           inArray(sessions.taskState, ['draft', 'ready', 'active', 'review']),
         ),
@@ -571,11 +571,11 @@ export class Machines {
   }
 
   /** Requests cancellation. Live work is stopped by its connector; inactive queued/stale work ends now. */
-  async cancel(sessionId: string, userId: string): Promise<MachineRun> {
+  async cancel(taskId: string, userId: string): Promise<MachineRun> {
     const [row] = await this.db
       .select()
       .from(machineRuns)
-      .where(eq(machineRuns.sessionId, sessionId))
+      .where(eq(machineRuns.taskId, taskId))
       .orderBy(desc(machineRuns.createdAt))
       .limit(1);
     if (!row) throw notFound('Machine assignment not found');
@@ -643,22 +643,22 @@ export class Machines {
   }
 
   /** Current lease state for every unfinished machine run, for stall transition announcements. */
-  async leaseStates(): Promise<{ sessionId: string; active: boolean }[]> {
+  async leaseStates(): Promise<{ taskId: string; active: boolean }[]> {
     const rows = await this.db
       .select({ run: machineRuns })
       .from(machineRuns)
-      .innerJoin(sessions, eq(sessions.id, machineRuns.sessionId))
+      .innerJoin(sessions, eq(sessions.id, machineRuns.taskId))
       .where(and(eq(sessions.status, 'active'), inArray(machineRuns.status, LIVE_RUN_STATUSES)));
     return rows.map((r) => ({
-      sessionId: r.run.sessionId,
+      taskId: r.run.taskId,
       active: machineRunLeaseActive(r.run),
     }));
   }
 
   /** Active sessions assigned to machines that stopped reporting. */
-  async lost(): Promise<{ sessionId: string; machine: string }[]> {
+  async lost(): Promise<{ taskId: string; machine: string }[]> {
     return this.db
-      .select({ sessionId: sessions.id, machine: machines.name })
+      .select({ taskId: sessions.id, machine: machines.name })
       .from(sessions)
       .innerJoin(machines, eq(machines.id, sessions.machineId))
       .where(
@@ -687,18 +687,18 @@ export class Machines {
   }
 
   /** The machine running a session says where its checkout is. */
-  async setCheckout(sessionId: string, userId: string, path: string): Promise<void> {
+  async setCheckout(taskId: string, userId: string, path: string): Promise<void> {
     const [row] = await this.db
       .select({ machineId: sessions.machineId })
       .from(sessions)
-      .where(eq(sessions.id, sessionId));
+      .where(eq(sessions.id, taskId));
     if (!row) throw notFound('Task not found');
     if (!row.machineId) throw conflict('This task is not running on a registered machine.');
     await this.own(row.machineId, userId);
     await this.db
       .update(sessions)
       .set({ worktreePath: path, updatedAt: new Date() })
-      .where(eq(sessions.id, sessionId));
+      .where(eq(sessions.id, taskId));
   }
 
   /** The person a user session or credential acts for when choosing execution resources. */
@@ -753,7 +753,7 @@ export class Machines {
     const busy = await this.db
       .select({ machineId: machineRuns.machineId, n: sql<number>`count(*)::int` })
       .from(machineRuns)
-      .innerJoin(sessions, eq(sessions.id, machineRuns.sessionId))
+      .innerJoin(sessions, eq(sessions.id, machineRuns.taskId))
       .where(
         and(
           inArray(machineRuns.machineId, ids),

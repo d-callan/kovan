@@ -1,4 +1,4 @@
-import { graphColumns, type Plan, type PlanStep, type Session } from '@kovan/shared';
+import { graphColumns, type Plan, type PlanStep, type Task } from '@kovan/shared';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useActions } from '../lib/actions';
 import { usd } from '../lib/board';
@@ -57,7 +57,7 @@ export function TaskList({
   canApprove,
 }: {
   plan: Plan | null;
-  session: Session;
+  session: Task;
   canApprove: boolean;
 }) {
   useLocale();

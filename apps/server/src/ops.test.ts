@@ -78,8 +78,8 @@ describe('the outside monitor’s phones', () => {
       '3f1c2a9e-1b2c-4d5e-8f90-123456789abc',
       '9a8b7c6d-1b2c-4d5e-8f90-abcdefabcdef',
     ])
-      errors.record('GET /api/sessions/:id', new Error(`session ${id} has no lane 4`));
-    errors.record('GET /api/sessions/:id', new Error('over the cap'));
+      errors.record('GET /api/tasks/:id', new Error(`session ${id} has no lane 4`));
+    errors.record('GET /api/tasks/:id', new Error('over the cap'));
     expect(errors.dropped).toBe(1);
     await h.app.inject({
       method: 'POST',
@@ -106,7 +106,7 @@ describe('the outside monitor’s phones', () => {
     const body = res.json();
     expect(body.groups).toEqual([
       expect.objectContaining({
-        key: 'server|GET /api/sessions/:id: Error: session <id> has no lane <n>',
+        key: 'server|GET /api/tasks/:id: Error: session <id> has no lane <n>',
         count: 2,
         source: 'server',
       }),

@@ -6,7 +6,7 @@ export const DEFAULT_KEYBINDINGS: Record<string, string> = {
   'workspace.open': 'Mod+O',
   'file.save': 'Mod+S',
   'tab.close': 'Mod+W',
-  'go.sessions': 'Mod+1',
+  'go.tasks': 'Mod+1',
   'go.people': 'Mod+2',
   'go.agents': 'Mod+3',
   'go.workspace': 'Mod+4',

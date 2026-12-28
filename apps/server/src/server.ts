@@ -21,7 +21,7 @@ import { SubagentService } from './sessions/subagents.js';
 import { BillingService } from './billing/service.js';
 import { StripeClient } from './billing/stripe.js';
 import { AgentService } from './agents/service.js';
-import { SessionService } from './sessions/service.js';
+import { TaskService } from './sessions/service.js';
 import { AppleSignIn } from './auth/apple.js';
 import { Projects } from './projects/service.js';
 import { Organizations } from './organizations/service.js';
@@ -59,7 +59,7 @@ export async function createContext(config: Config, options: StartOptions = {}) 
       : {}),
   };
   const apiKeys = new ApiKeys(db);
-  const sessionAccess: { current: SessionService | null } = { current: null };
+  const sessionAccess: { current: TaskService | null } = { current: null };
   const hub = new Hub({
     // People sign in; a machine (agentd) connects with its `machine` API key.
     authenticate: async (token) => {
@@ -79,7 +79,7 @@ export async function createContext(config: Config, options: StartOptions = {}) 
       sessionAccess.current ? sessionAccess.current.projectAccess(projectId, userId) : false,
     log: (message) => console.warn(message),
   });
-  const sessions = new SessionService(db, enc, hub, (m) => console.warn(m));
+  const sessions = new TaskService(db, enc, hub, (m) => console.warn(m));
   sessionAccess.current = sessions;
   const flow = new FlowService(db, enc, hub, sessions);
   const agents = new AgentService(db, enc, hub, sessions);
@@ -133,7 +133,7 @@ export async function createContext(config: Config, options: StartOptions = {}) 
     try {
       for (const run of await machines.expireStaleRuns()) {
         if (!run.cancellationRequestedAt && run.agentUserId) {
-          const session = await sessions.row(run.sessionId);
+          const session = await sessions.row(run.taskId);
           if (session.kind === 'planning')
             await sessions.planningNotice({
               projectId: session.projectId,
@@ -141,7 +141,7 @@ export async function createContext(config: Config, options: StartOptions = {}) 
               body: `Kovan lost contact with the machine during this planning run: ${run.error ?? 'the machine stopped reporting'}`,
             });
         }
-        await sessions.announce(run.sessionId);
+        await sessions.announce(run.taskId);
       }
     } catch (error) {
       console.warn('Machine lease sweep:', error);
@@ -154,7 +154,7 @@ export async function createContext(config: Config, options: StartOptions = {}) 
   const idempotency = new Idempotency(db);
   const idempotencySweep = setInterval(() => void idempotency.sweep().catch(() => {}), 3_600_000);
   idempotencySweep.unref();
-  hub.attachSessions({
+  hub.attachTasks({
     snapshot: (...a) => sessions.snapshot(...a),
     laneEvents: (...a) => sessions.laneEvents(...a),
     answer: (...a) => sessions.answer(...a),

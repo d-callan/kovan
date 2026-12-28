@@ -9,8 +9,8 @@ import {
   LaneEventSchema,
   type LaneEvent,
   type LaneTranscript,
-  type Session,
-  type SessionApproval,
+  type Task,
+  type TaskApproval,
 } from './sessions.js';
 
 // ---------- REST shapes shared by the Brain server and the desktop app ----------
@@ -223,7 +223,7 @@ export const MachineSchema = z.object({
   name: z.string(),
   platform: z.string(),
   slots: z.number(),
-  /** Sessions assigned to it that are still active. */
+  /** Tasks assigned to it that are still active. */
   running: z.number(),
   agents: z.array(MachineAgentSchema),
   repos: z.array(z.object({ remote: z.string(), path: z.string() })),
@@ -249,9 +249,9 @@ export const MachineChoiceSchema = z.union([z.string().uuid(), z.literal('auto')
 
 /** What other systems can hear about a workspace, by webhook or from its event stream. */
 export const WORKSPACE_EVENTS = [
-  'session.started',
-  'session.finished',
-  'session.failed',
+  'task.started',
+  'task.finished',
+  'task.failed',
   'approval.requested',
   'pr.opened',
   'pr.merged',
@@ -376,22 +376,22 @@ export function normalizeRepoUrl(remote: string): string | null {
  */
 export const DeskActionSchema = z.discriminatedUnion('kind', [
   /** Take over a teammate's lane: this person's agent continues their work. */
-  z.object({ kind: z.literal('takeover'), sessionId: z.string().uuid(), laneUserId: z.string() }),
+  z.object({ kind: z.literal('takeover'), taskId: z.string().uuid(), laneUserId: z.string() }),
   /** Pick up work handed to this person. */
   z.object({
     kind: z.literal('continue'),
     handoffId: z.string().uuid(),
-    sessionId: z.string().uuid(),
+    taskId: z.string().uuid(),
   }),
   /** Hand this person's own lane to a teammate. */
-  z.object({ kind: z.literal('handoff'), sessionId: z.string().uuid(), toUserId: z.string() }),
+  z.object({ kind: z.literal('handoff'), taskId: z.string().uuid(), toUserId: z.string() }),
   /**
-   * A prompt for this person's own agent in a session: a new turn when it is idle (joining the
-   * session with a lane first if they have none), guidance when it is working.
+   * A prompt for this person's own agent in a task: a new turn when it is idle (joining the
+   * execution room with a lane first if they have none), guidance when it is working.
    */
   z.object({
     kind: z.literal('prompt'),
-    sessionId: z.string().uuid(),
+    taskId: z.string().uuid(),
     text: z.string().trim().min(1).max(10_000),
   }),
 ]);
@@ -436,13 +436,13 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
     /** The workspace this machine has open, if any. */
     workspaceId: z.string().nullable(),
   }),
-  /** Follow a session live; the server answers with a snapshot, then streams changes. */
-  z.object({ type: z.literal('session.subscribe'), sessionId: z.string() }),
-  z.object({ type: z.literal('session.unsubscribe'), sessionId: z.string() }),
+  /** Follow a task live; the server answers with a snapshot, then streams execution-room changes. */
+  z.object({ type: z.literal('task.subscribe'), taskId: z.string() }),
+  z.object({ type: z.literal('task.unsubscribe'), taskId: z.string() }),
   /** New events from the sender's own lane (their agent, on their machine). */
   z.object({
     type: z.literal('lane.events'),
-    sessionId: z.string(),
+    taskId: z.string(),
     events: z.array(LaneEventSchema).min(1).max(500),
     /** Repo-relative paths this batch changed. */
     touched: z.array(z.string().max(500)).max(200).default([]),
@@ -452,7 +452,7 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   /** Guidance for a running lane, delivered by the owner's machine (on the owner's account). */
   z.object({
     type: z.literal('lane.steer'),
-    sessionId: z.string(),
+    taskId: z.string(),
     laneUserId: z.string(),
     id: z.string().max(100),
     text: z.string().min(1).max(10_000),
@@ -460,7 +460,7 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   /** An answer to a lane's approval card; the first valid one wins. */
   z.object({
     type: z.literal('approval.answer'),
-    sessionId: z.string(),
+    taskId: z.string(),
     laneUserId: z.string(),
     requestId: z.string().max(200),
     approved: z.boolean(),
@@ -503,21 +503,21 @@ export type ServerMessage =
   | { type: 'membership'; workspaceId: string; role: z.infer<typeof RoleSchema> | null }
   | { type: 'workspace'; workspace: Workspace }
   | { type: 'members'; workspaceId: string }
-  /** An ended session was deleted for good: it is gone from every list. */
-  | { type: 'session.deleted'; workspaceId: string; sessionId: string }
+  /** An ended task was deleted for good: it is gone from every list. */
+  | { type: 'task.deleted'; workspaceId: string; taskId: string }
   | { type: 'user'; user: User }
-  /** A session in a subscribed workspace changed (board cards, alerts). */
-  | { type: 'session'; session: Session }
+  /** A task in a subscribed workspace changed (board cards, alerts). */
+  | { type: 'task'; task: Task }
   | {
-      type: 'session.snapshot';
-      session: Session;
+      type: 'task.snapshot';
+      task: Task;
       lanes: LaneTranscript[];
-      approvals: SessionApproval[];
+      approvals: TaskApproval[];
     }
-  | { type: 'lane.events'; sessionId: string; userId: string; events: LaneEvent[] }
-  /** Someone's machine sent a newer view of the session's changes (read them with a GET). */
-  | { type: 'session.changes'; sessionId: string; userId: string; updatedAt: string }
-  | { type: 'approval'; approval: SessionApproval }
+  | { type: 'lane.events'; taskId: string; userId: string; events: LaneEvent[] }
+  /** Someone's machine sent a newer view of the task's changes (read them with a GET). */
+  | { type: 'task.changes'; taskId: string; userId: string; updatedAt: string }
+  | { type: 'approval'; approval: TaskApproval }
   | { type: 'plan'; workspaceId: string; plan: Plan }
   | { type: 'comment'; comment: Comment }
   /** A message in a project's durable conversation. */
@@ -533,7 +533,7 @@ export type ServerMessage =
   | { type: 'activity'; workspaceId: string; activity: Activity }
   | {
       type: 'steer';
-      sessionId: string;
+      taskId: string;
       laneUserId: string;
       id: string;
       fromUserId: string;
@@ -545,7 +545,7 @@ export type ServerMessage =
   /** A teammate you called in with @ is working on it, or answered: for your conversation. */
   | {
       type: 'teammate.reply';
-      sessionId: string;
+      taskId: string;
       agentId: string;
       name: string;
       requestId: string;

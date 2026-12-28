@@ -496,8 +496,8 @@ export const usageRecords = pgTable(
 );
 
 /** One task, one branch: the room where teammates work side by side, each in their own lane. */
-export const sessions = pgTable(
-  'sessions',
+export const tasks = pgTable(
+  'tasks',
   {
     id: id(),
     workspaceId: uuid('workspace_id')
@@ -554,9 +554,9 @@ export const sessions = pgTable(
     endedAt: timestamp('ended_at', { withTimezone: true }),
   },
   (t) => [
-    index('sessions_workspace_status').on(t.workspaceId, t.status, t.updatedAt),
-    index('sessions_project_lifecycle').on(t.projectId, t.taskState, t.updatedAt),
-    index('sessions_owner').on(t.ownerId),
+    index('tasks_workspace_status').on(t.workspaceId, t.status, t.updatedAt),
+    index('tasks_project_lifecycle').on(t.projectId, t.taskState, t.updatedAt),
+    index('tasks_owner').on(t.ownerId),
   ],
 );
 
@@ -569,10 +569,10 @@ export const taskDependencies = pgTable(
   {
     taskId: uuid('task_id')
       .notNull()
-      .references(() => sessions.id, { onDelete: 'cascade' }),
+      .references(() => tasks.id, { onDelete: 'cascade' }),
     dependsOnTaskId: uuid('depends_on_task_id')
       .notNull()
-      .references(() => sessions.id, { onDelete: 'cascade' }),
+      .references(() => tasks.id, { onDelete: 'cascade' }),
     createdAt: createdAt(),
   },
   (t) => [
@@ -583,12 +583,12 @@ export const taskDependencies = pgTable(
 );
 
 /** Who is in a session: with their own lane ("join") or watching, visibly ("watch"). */
-export const sessionParticipants = pgTable(
-  'session_participants',
+export const taskParticipants = pgTable(
+  'task_participants',
   {
-    sessionId: uuid('session_id')
+    taskId: uuid('task_id')
       .notNull()
-      .references(() => sessions.id, { onDelete: 'cascade' }),
+      .references(() => tasks.id, { onDelete: 'cascade' }),
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
@@ -608,7 +608,7 @@ export const sessionParticipants = pgTable(
     /** For an AI teammate's lane: whose machine runs it (and pays). */
     hostId: uuid('host_id').references(() => users.id, { onDelete: 'set null' }),
   },
-  (t) => [primaryKey({ columns: [t.sessionId, t.userId] })],
+  (t) => [primaryKey({ columns: [t.taskId, t.userId] })],
 );
 
 /**
@@ -616,12 +616,12 @@ export const sessionParticipants = pgTable(
  * branch, new files included), encrypted. Phones and teammates read it; ending the session
  * keeps only the final diff.
  */
-export const sessionChanges = pgTable(
-  'session_changes',
+export const taskChanges = pgTable(
+  'task_changes',
   {
-    sessionId: uuid('session_id')
+    taskId: uuid('task_id')
       .notNull()
-      .references(() => sessions.id, { onDelete: 'cascade' }),
+      .references(() => tasks.id, { onDelete: 'cascade' }),
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
@@ -629,7 +629,7 @@ export const sessionChanges = pgTable(
     commit: text('commit'),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.sessionId, t.userId] })],
+  (t) => [primaryKey({ columns: [t.taskId, t.userId] })],
 );
 
 /** Every agent turn in a session and its one visible sponsor: whose account paid for it. */
@@ -637,9 +637,9 @@ export const turns = pgTable(
   'turns',
   {
     id: id(),
-    sessionId: uuid('session_id')
+    taskId: uuid('task_id')
       .notNull()
-      .references(() => sessions.id, { onDelete: 'cascade' }),
+      .references(() => tasks.id, { onDelete: 'cascade' }),
     sponsorId: uuid('sponsor_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
@@ -653,7 +653,7 @@ export const turns = pgTable(
     startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
     endedAt: timestamp('ended_at', { withTimezone: true }),
   },
-  (t) => [uniqueIndex('turns_session_key').on(t.sessionId, t.sponsorId, t.turnKey)],
+  (t) => [uniqueIndex('turns_task_key').on(t.taskId, t.sponsorId, t.turnKey)],
 );
 
 /** A lane's events, redacted and encrypted, in order. Deleted after the org's retention. */
@@ -661,9 +661,9 @@ export const transcriptChunks = pgTable(
   'transcript_chunks',
   {
     id: id(),
-    sessionId: uuid('session_id')
+    taskId: uuid('task_id')
       .notNull()
-      .references(() => sessions.id, { onDelete: 'cascade' }),
+      .references(() => tasks.id, { onDelete: 'cascade' }),
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
@@ -671,16 +671,16 @@ export const transcriptChunks = pgTable(
     dataEnc: text('data_enc').notNull(),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex('transcript_chunks_lane_seq').on(t.sessionId, t.userId, t.seq)],
+  (t) => [uniqueIndex('transcript_chunks_lane_seq').on(t.taskId, t.userId, t.seq)],
 );
 
 /** Approval cards in sessions: any editor answers, the first answer wins. */
-export const sessionApprovals = pgTable(
-  'session_approvals',
+export const taskApprovals = pgTable(
+  'task_approvals',
   {
-    sessionId: uuid('session_id')
+    taskId: uuid('task_id')
       .notNull()
-      .references(() => sessions.id, { onDelete: 'cascade' }),
+      .references(() => tasks.id, { onDelete: 'cascade' }),
     laneUserId: uuid('lane_user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
@@ -697,7 +697,7 @@ export const sessionApprovals = pgTable(
     answeredAt: timestamp('answered_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
-  (t) => [primaryKey({ columns: [t.sessionId, t.laneUserId, t.requestId] })],
+  (t) => [primaryKey({ columns: [t.taskId, t.laneUserId, t.requestId] })],
 );
 
 /** The session's one plan: ordered steps, each owned by a person (or nobody yet). */
@@ -705,9 +705,9 @@ export const planSteps = pgTable(
   'plan_steps',
   {
     id: id(),
-    sessionId: uuid('session_id')
+    taskId: uuid('task_id')
       .notNull()
-      .references(() => sessions.id, { onDelete: 'cascade' }),
+      .references(() => tasks.id, { onDelete: 'cascade' }),
     position: integer('position').notNull(),
     title: text('title').notNull(),
     detail: text('detail'),
@@ -741,7 +741,7 @@ export const planSteps = pgTable(
     createdAt: createdAt(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('plan_steps_session').on(t.sessionId, t.position)],
+  (t) => [index('plan_steps_task').on(t.taskId, t.position)],
 );
 
 /** Asking an owner to hand over a step they own or have started. */
@@ -752,9 +752,9 @@ export const stepOffers = pgTable(
     stepId: uuid('step_id')
       .notNull()
       .references(() => planSteps.id, { onDelete: 'cascade' }),
-    sessionId: uuid('session_id')
+    taskId: uuid('task_id')
       .notNull()
-      .references(() => sessions.id, { onDelete: 'cascade' }),
+      .references(() => tasks.id, { onDelete: 'cascade' }),
     fromUserId: uuid('from_user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
@@ -766,7 +766,7 @@ export const stepOffers = pgTable(
       .default('pending'),
     createdAt: createdAt(),
   },
-  (t) => [index('step_offers_session').on(t.sessionId, t.status)],
+  (t) => [index('step_offers_task').on(t.taskId, t.status)],
 );
 
 /** Comments pinned to a session, a transcript moment, file lines or a diff hunk. Never deleted by resolve. */
@@ -777,7 +777,7 @@ export const comments = pgTable(
     workspaceId: uuid('workspace_id')
       .notNull()
       .references(() => workspaces.id, { onDelete: 'cascade' }),
-    sessionId: uuid('session_id').references(() => sessions.id, { onDelete: 'set null' }),
+    taskId: uuid('task_id').references(() => tasks.id, { onDelete: 'set null' }),
     parentId: uuid('parent_id'),
     anchor: jsonb('anchor').notNull(),
     /** Denormalised from the anchor, to list a file's comments quickly. */
@@ -801,7 +801,7 @@ export const comments = pgTable(
   },
   (t) => [
     index('comments_workspace_path').on(t.workspaceId, t.path),
-    index('comments_session').on(t.sessionId),
+    index('comments_task').on(t.taskId),
   ],
 );
 
@@ -827,7 +827,7 @@ export const memories = pgTable(
     authorId: uuid('author_id').references(() => users.id, { onDelete: 'set null' }),
     byAgent: text('by_agent'),
     verified: boolean('verified').notNull().default(false),
-    sessionId: uuid('session_id').references(() => sessions.id, { onDelete: 'set null' }),
+    taskId: uuid('task_id').references(() => tasks.id, { onDelete: 'set null' }),
     replacesId: uuid('replaces_id'),
     rationale: text('rationale'),
     consequences: text('consequences'),
@@ -847,32 +847,32 @@ export const activities = pgTable(
     workspaceId: uuid('workspace_id')
       .notNull()
       .references(() => workspaces.id, { onDelete: 'cascade' }),
-    sessionId: uuid('session_id')
+    taskId: uuid('task_id')
       .notNull()
-      .references(() => sessions.id, { onDelete: 'cascade' }),
+      .references(() => tasks.id, { onDelete: 'cascade' }),
     actorId: uuid('actor_id').references(() => users.id, { onDelete: 'set null' }),
     kind: text('kind').notNull(),
     text: text('text').notNull(),
     detail: text('detail'),
     createdAt: createdAt(),
   },
-  (t) => [index('activities_session').on(t.sessionId, t.createdAt)],
+  (t) => [index('activities_task').on(t.taskId, t.createdAt)],
 );
 
 /** Advisory locks: agents in the workspace are told not to edit these paths. */
 export const pathLocks = pgTable(
   'path_locks',
   {
-    sessionId: uuid('session_id')
+    taskId: uuid('task_id')
       .notNull()
-      .references(() => sessions.id, { onDelete: 'cascade' }),
+      .references(() => tasks.id, { onDelete: 'cascade' }),
     path: text('path').notNull(),
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     createdAt: createdAt(),
   },
-  (t) => [primaryKey({ columns: [t.sessionId, t.path] })],
+  (t) => [primaryKey({ columns: [t.taskId, t.path] })],
 );
 
 /** A lane's work moving to someone else. One open handoff per lane: the first request wins. */
@@ -880,9 +880,9 @@ export const handoffs = pgTable(
   'handoffs',
   {
     id: id(),
-    sessionId: uuid('session_id')
+    taskId: uuid('task_id')
       .notNull()
-      .references(() => sessions.id, { onDelete: 'cascade' }),
+      .references(() => tasks.id, { onDelete: 'cascade' }),
     kind: text('kind', { enum: ['takeover', 'handoff'] }).notNull(),
     fromUserId: uuid('from_user_id')
       .notNull()
@@ -903,7 +903,7 @@ export const handoffs = pgTable(
   },
   (t) => [
     uniqueIndex('handoffs_one_open_per_lane')
-      .on(t.sessionId, t.fromUserId)
+      .on(t.taskId, t.fromUserId)
       .where(sql`${t.status} in ('requested', 'ready')`),
   ],
 );
@@ -913,9 +913,9 @@ export const outcomes = pgTable(
   'outcomes',
   {
     id: id(),
-    sessionId: uuid('session_id')
+    taskId: uuid('task_id')
       .notNull()
-      .references(() => sessions.id, { onDelete: 'cascade' }),
+      .references(() => tasks.id, { onDelete: 'cascade' }),
     laneUserId: uuid('lane_user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
@@ -928,7 +928,7 @@ export const outcomes = pgTable(
     recordedBy: uuid('recorded_by').references(() => users.id, { onDelete: 'set null' }),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex('outcomes_tool').on(t.sessionId, t.laneUserId, t.toolId)],
+  (t) => [uniqueIndex('outcomes_tool').on(t.taskId, t.laneUserId, t.toolId)],
 );
 
 /**
@@ -943,9 +943,9 @@ export const journalEvents = pgTable(
     workspaceId: uuid('workspace_id')
       .notNull()
       .references(() => workspaces.id, { onDelete: 'cascade' }),
-    sessionId: uuid('session_id')
+    taskId: uuid('task_id')
       .notNull()
-      .references(() => sessions.id, { onDelete: 'cascade' }),
+      .references(() => tasks.id, { onDelete: 'cascade' }),
     kind: text('kind').notNull(),
     actorId: uuid('actor_id').references(() => users.id, { onDelete: 'set null' }),
     stepId: uuid('step_id'),
@@ -954,7 +954,7 @@ export const journalEvents = pgTable(
     dataEnc: text('data_enc'),
     createdAt: createdAt(),
   },
-  (t) => [index('journal_events_session').on(t.sessionId, t.seq)],
+  (t) => [index('journal_events_task').on(t.taskId, t.seq)],
 );
 
 /** Child tasks beside a lane, each in its own worktree; integrated into the parent exactly once. */
@@ -962,9 +962,9 @@ export const subagents = pgTable(
   'subagents',
   {
     id: id(),
-    sessionId: uuid('session_id')
+    taskId: uuid('task_id')
       .notNull()
-      .references(() => sessions.id, { onDelete: 'cascade' }),
+      .references(() => tasks.id, { onDelete: 'cascade' }),
     parentUserId: uuid('parent_user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
@@ -998,7 +998,7 @@ export const subagents = pgTable(
     integratedAt: timestamp('integrated_at', { withTimezone: true }),
   },
   (t) => [
-    index('subagents_session').on(t.sessionId, t.createdAt),
+    index('subagents_task').on(t.taskId, t.createdAt),
     uniqueIndex('subagents_request_key')
       .on(t.parentUserId, t.requestKey)
       .where(sql`${t.requestKey} is not null`),
@@ -1418,9 +1418,9 @@ export const machineRuns = pgTable(
   'machine_runs',
   {
     id: id(),
-    sessionId: uuid('session_id')
+    taskId: uuid('task_id')
       .notNull()
-      .references(() => sessions.id, { onDelete: 'cascade' }),
+      .references(() => tasks.id, { onDelete: 'cascade' }),
     machineId: uuid('machine_id')
       .notNull()
       .references(() => machines.id, { onDelete: 'cascade' }),
@@ -1450,8 +1450,8 @@ export const machineRuns = pgTable(
   },
   (t) => [
     // The execution lease: at most one OPEN run per session; closed runs keep their history.
-    uniqueIndex('machine_runs_open_session')
-      .on(t.sessionId)
+    uniqueIndex('machine_runs_open_task')
+      .on(t.taskId)
       .where(sql`status in ('queued', 'claimed', 'running')`),
     index('machine_runs_machine_status').on(t.machineId, t.status, t.updatedAt),
   ],

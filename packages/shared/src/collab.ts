@@ -8,7 +8,7 @@ export type StepStatus = z.infer<typeof StepStatusSchema>;
 
 export interface PlanStep {
   id: string;
-  sessionId: string;
+  taskId: string;
   position: number;
   title: string;
   detail: string | null;
@@ -42,7 +42,7 @@ export interface PlanStep {
 export interface StepOffer {
   id: string;
   stepId: string;
-  sessionId: string;
+  taskId: string;
   fromUserId: string;
   toUserId: string;
   status: 'pending' | 'accepted' | 'declined';
@@ -50,7 +50,7 @@ export interface StepOffer {
 }
 
 export interface Plan {
-  sessionId: string;
+  taskId: string;
   steps: PlanStep[];
   offers: StepOffer[];
 }
@@ -114,7 +114,7 @@ export type CommentAnchor = z.infer<typeof CommentAnchorSchema>;
 export interface Comment {
   id: string;
   workspaceId: string;
-  sessionId: string | null;
+  taskId: string | null;
   parentId: string | null;
   anchor: CommentAnchor;
   kind: 'comment' | 'suggestion';
@@ -137,7 +137,7 @@ export interface Comment {
 }
 
 export const CreateCommentSchema = z.object({
-  sessionId: z.string().uuid().nullable().default(null),
+  taskId: z.string().uuid().nullable().default(null),
   parentId: z.string().uuid().nullable().default(null),
   anchor: CommentAnchorSchema,
   kind: z.enum(['comment', 'suggestion']).default('comment'),
@@ -177,7 +177,7 @@ export interface Memory {
   /** Set when an agent wrote it ("Claude Code · haiku"); such notes start unverified. */
   byAgent: string | null;
   verified: boolean;
-  sessionId: string | null;
+  taskId: string | null;
   /** The note this one replaced (a rewrite after a flag). */
   replacesId: string | null;
   /** For a decision: why it was made, and what follows from it. */
@@ -204,7 +204,7 @@ export const CreateMemorySchema = z.object({
   snippet: z.string().max(4000).nullable().default(null),
   commit: z.string().max(64).nullable().default(null),
   byAgent: z.string().max(100).nullable().default(null),
-  sessionId: z.string().uuid().nullable().default(null),
+  taskId: z.string().uuid().nullable().default(null),
   replacesId: z.string().uuid().nullable().default(null),
   rationale: z.string().trim().max(2000).nullable().default(null),
   consequences: z.string().trim().max(2000).nullable().default(null),
@@ -275,7 +275,7 @@ export type ActivityKind =
 /** One line of the session's activity feed ("Bob started a turn on his OpenAI subscription"). */
 export interface Activity {
   id: string;
-  sessionId: string;
+  taskId: string;
   actorId: string | null;
   actorName: string | null;
   kind: ActivityKind;
@@ -287,7 +287,7 @@ export interface Activity {
 
 /** An advisory lock: agents are told not to edit this path while the session holds it. */
 export interface PathLock {
-  sessionId: string;
+  taskId: string;
   path: string;
   userId: string;
   userName: string;
@@ -297,7 +297,7 @@ export interface PathLock {
 /** Moving a lane's work to another person: asked for (takeover) or given (handoff). */
 export interface Handoff {
   id: string;
-  sessionId: string;
+  taskId: string;
   kind: 'takeover' | 'handoff';
   fromUserId: string;
   toUserId: string;
@@ -324,7 +324,7 @@ export interface HandoffContext {
 /** An action cut off mid-flight (a push, a deploy): never retried; a person records what happened. */
 export interface Outcome {
   id: string;
-  sessionId: string;
+  taskId: string;
   laneUserId: string;
   toolId: string;
   command: string;

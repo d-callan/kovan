@@ -6,7 +6,7 @@ import type {
   MentionReply,
   MentionStatus,
   ServerMessage,
-  Session,
+  Task,
 } from '@kovan/shared';
 import type { ExecutionBinding, LiveAgent } from './run.js';
 import type { SubagentOutcome, SubagentRunner } from './subagents.js';
@@ -30,14 +30,10 @@ interface SoloTask {
 }
 
 export interface TeammateDeps {
-  request<T>(
-    method: 'GET' | 'POST' | 'PATCH' | 'PUT',
-    path: string,
-    body?: unknown,
-  ): Promise<T>;
+  request<T>(method: 'GET' | 'POST' | 'PATCH' | 'PUT', path: string, body?: unknown): Promise<T>;
   me(): { id: string; name: string } | null;
   /** Streams an AI teammate's lane (this machine runs it). */
-  laneEvent(sessionId: string, event: LaneEvent, touched: string[], agentId: string): void;
+  laneEvent(taskId: string, event: LaneEvent, touched: string[], agentId: string): void;
   subagents: Pick<SubagentRunner, 'start' | 'discard' | 'rework'>;
   /**
    * The host machine's execution choice for a directly delegated AI teammate. `preference` is
@@ -49,7 +45,7 @@ export interface TeammateDeps {
     preference?: { harness: string; model: string } | null,
   ): Promise<ExecutionBinding | null>;
   /** The session's checkout on this machine, if it has one. */
-  checkoutOf(session: Session): Promise<string | null>;
+  checkoutOf(session: Task): Promise<string | null>;
   /** Tells the person on this machine something (a task can't start here). */
   notify(title: string, body: string): void;
 }
@@ -78,7 +74,7 @@ export class TeammateRunner {
    * new task.
    */
   async direct(input: {
-    sessionId: string;
+    taskId: string;
     agentId: string;
     text: string;
     id: string;
@@ -107,9 +103,9 @@ export class TeammateRunner {
       busy.queue.push(task);
       return;
     }
-    const { session } = await this.deps.request<{ session: Session }>(
+    const { task: session } = await this.deps.request<{ task: Task }>(
       'GET',
-      `/api/sessions/${input.sessionId}`,
+      `/api/tasks/${input.taskId}`,
     );
     const lane = session.participants.find((p) => p.userId === input.agentId);
     if (lane?.kind !== 'agent' || lane.hostId !== this.deps.me()?.id) return;
@@ -167,7 +163,7 @@ export class TeammateRunner {
   }
 
   private async solo1(
-    session: Session,
+    session: Task,
     root: string,
     agent: AiAgent,
     task: SoloTask,
@@ -211,7 +207,7 @@ export class TeammateRunner {
     // The binding is chosen here, when work starts, not when the participant was added: keep
     // what everyone sees in the lane honest if the host's execution order changed meanwhile.
     void this.deps
-      .request('PATCH', `/api/sessions/${session.id}/agents/${agent.id}/execution`, {
+      .request('PATCH', `/api/tasks/${session.id}/agents/${agent.id}/execution`, {
         harness: execution?.harness ?? 'kovan',
         model: execution?.model ?? agent.model,
       })
@@ -236,7 +232,7 @@ export class TeammateRunner {
         );
       void this.deps.subagents
         .start({
-          sessionId: session.id,
+          taskId: session.id,
           parentRoot: root,
           task: `${agent.name}: ${text.split('\n')[0]!.slice(0, 160)}`,
           model: execution?.model ?? agent.model,
@@ -332,7 +328,7 @@ export class TeammateRunner {
 
   /** Tells the conversation a teammate was called into how the call stands (nothing otherwise). */
   private async answerCall(
-    sessionId: string,
+    taskId: string,
     agentId: string,
     task: SoloTask,
     status: MentionStatus,
@@ -340,7 +336,7 @@ export class TeammateRunner {
   ): Promise<void> {
     if (!task.mention?.reply) return;
     await this.deps
-      .request('POST', `/api/sessions/${sessionId}/mention/answer`, {
+      .request('POST', `/api/tasks/${taskId}/mention/answer`, {
         agentId,
         requestId: task.id,
         askerId: task.fromUserId,
@@ -358,9 +354,9 @@ export class TeammateRunner {
   }
 
   /** What an AI teammate's direct task cost (0 asks); the Brain says when it must stop. */
-  private spend(sessionId: string, agentId: string, amount: number) {
+  private spend(taskId: string, agentId: string, amount: number) {
     return this.deps
-      .request<AgentSpendReply>('POST', `/api/agents/${agentId}/spend`, { sessionId, amount })
+      .request<AgentSpendReply>('POST', `/api/agents/${agentId}/spend`, { taskId, amount })
       .catch(() => null);
   }
 

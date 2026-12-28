@@ -1,5 +1,5 @@
 import { createContext, useContext, type ReactNode } from 'react';
-import type { Session } from '@kovan/shared';
+import type { Task } from '@kovan/shared';
 import { openBranchFile, openFile } from './services/editor';
 
 type Opener = (path: string, line?: number) => void;
@@ -13,7 +13,7 @@ export const useFileOpener = (): Opener => useContext(Context);
  * Inside a session that runs on a registered machine, its files are on that machine, not in
  * this checkout: they open read-only from the session's branch on the remote.
  */
-export function SessionFiles({ session, children }: { session: Session; children: ReactNode }) {
+export function SessionFiles({ session, children }: { session: Task; children: ReactNode }) {
   const parent = useContext(Context);
   const opener: Opener =
     session.machine && session.branch

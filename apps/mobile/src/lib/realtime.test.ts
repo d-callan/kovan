@@ -88,7 +88,7 @@ describe('the live connection', () => {
       },
     ]);
     s.receive(welcome);
-    expect(types(s)).toEqual(['hello', 'subscribe', 'session.subscribe']);
+    expect(types(s)).toEqual(['hello', 'subscribe', 'task.subscribe']);
     expect(states.at(-1)).toBe('online');
     expect(options.onOnline).toHaveBeenCalledTimes(1);
   });
@@ -112,17 +112,17 @@ describe('the live connection', () => {
     expect(again.sent.slice(1)).toEqual([
       { type: 'subscribe', workspaceId: 'w1' },
       { type: 'subscribe', workspaceId: 'w2' },
-      { type: 'session.subscribe', sessionId: 's1' },
+      { type: 'task.subscribe', taskId: 's1' },
     ]);
 
     // A second screen on the same session shares it; the last one out unsubscribes.
     const second = live.followSession('s1');
     live.snapshot('s1');
-    expect(again.sent.at(-1)).toEqual({ type: 'session.subscribe', sessionId: 's1' });
+    expect(again.sent.at(-1)).toEqual({ type: 'task.subscribe', taskId: 's1' });
     stop();
-    expect(types(again)).not.toContain('session.unsubscribe');
+    expect(types(again)).not.toContain('task.unsubscribe');
     second();
-    expect(again.sent.at(-1)).toEqual({ type: 'session.unsubscribe', sessionId: 's1' });
+    expect(again.sent.at(-1)).toEqual({ type: 'task.unsubscribe', taskId: 's1' });
     live.followWorkspaces(['w2']);
     expect(again.sent.at(-1)).toEqual({ type: 'unsubscribe', workspaceId: 'w1' });
   });

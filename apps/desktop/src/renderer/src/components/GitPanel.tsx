@@ -12,7 +12,7 @@ import {
   stage,
   unstage,
 } from '../services/git';
-import type { ChangeImpact, ImpactLink, Session } from '@kovan/shared';
+import type { ChangeImpact, ImpactLink, Task } from '@kovan/shared';
 import { createPr, pushBranch, refreshPr } from '../services/sync';
 import { reportError, setState, useStore } from '../store';
 import { CommitGraph } from './CommitGraph';
@@ -144,13 +144,13 @@ function BranchPicker({ current }: { current: string | null }) {
 }
 
 /** The session this checkout belongs to, while it syncs one. */
-function useCheckoutSession(): Session | null {
-  const sessionId = useStore((s) => s.sync?.sessionId ?? s.workspace?.session?.id ?? null);
+function useCheckoutSession(): Task | null {
+  const taskId = useStore((s) => s.sync?.taskId ?? s.workspace?.session?.id ?? null);
   return useStore((s) => {
-    if (!sessionId) return null;
-    if (s.room?.session?.id === sessionId) return s.room.session;
+    if (!taskId) return null;
+    if (s.room?.session?.id === taskId) return s.room.session;
     for (const list of Object.values(s.sessions)) {
-      const found = list.find((x) => x.id === sessionId);
+      const found = list.find((x) => x.id === taskId);
       if (found) return found;
     }
     return null;
@@ -158,7 +158,7 @@ function useCheckoutSession(): Session | null {
 }
 
 /** Finishing is ordinary git: a pull request; merging it completes the session. */
-function FinishSession({ session }: { session: Session }) {
+function FinishSession({ session }: { session: Task }) {
   const base = useStore(
     (s) => s.teamWorkspaces.find((w) => w.id === session.workspaceId)?.defaultBranch ?? 'main',
   );
@@ -217,7 +217,7 @@ function FinishSession({ session }: { session: Session }) {
 }
 
 /** The issue the session works on; its pull request closes it. */
-function IssueTag({ session }: { session: Session }) {
+function IssueTag({ session }: { session: Task }) {
   const issue = session.issue;
   if (!issue) return null;
   const text = `Closes #${issue.number}`;

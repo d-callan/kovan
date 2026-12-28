@@ -1,5 +1,5 @@
 import { git } from '@kovan/git-engine';
-import type { LaneEvent, Participant, Session } from '@kovan/shared';
+import type { LaneEvent, Participant, Task } from '@kovan/shared';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -27,7 +27,7 @@ interface Machine {
 
 /** A tiny Brain: each machine's latest snapshot, as participants in the session. */
 const snapshots = new Map<string, { sha: string; ref: string }>();
-function session(): Session {
+function session(): Task {
   const person = (userId: string, name: string): Participant => ({
     userId,
     name,
@@ -68,7 +68,7 @@ function session(): Session {
     pendingApprovals: 0,
     cost: 0,
     plan: { done: 0, total: 0 },
-    tasks: { waiting: 0, running: 0, done: 0, failed: 0, blocked: 0, cancelled: 0 },
+    stepRuns: { waiting: 0, running: 0, done: 0, failed: 0, blocked: 0, cancelled: 0 },
     taskApprovals: [],
     locks: [],
     unknownOutcomes: 0,
@@ -90,7 +90,7 @@ async function machine(name: string, userId: string): Promise<Machine> {
   m.sync = new SessionSync({
     userData: join(dir, `${name}-data`),
     me: () => ({ id: userId, name }),
-    request: async <T>() => ({ session: session() }) as T,
+    request: async <T>() => ({ task: session() }) as T,
     laneEvent: (_sessionId, event) => {
       m.sent.push(event);
       if (event.type === 'sync')
@@ -100,7 +100,7 @@ async function machine(name: string, userId: string): Promise<Machine> {
     laneRunning: () => m.running,
     batchMs: 10,
   });
-  await m.sync.attach(root, { sessionId: SESSION, workspaceId: WORKSPACE, branch: BRANCH });
+  await m.sync.attach(root, { taskId: SESSION, workspaceId: WORKSPACE, branch: BRANCH });
   await m.sync.settled(root);
   return m;
 }
@@ -109,7 +109,7 @@ async function machine(name: string, userId: string): Promise<Machine> {
 async function save(from: Machine, to: Machine): Promise<void> {
   from.sync.onFilesChanged(from.root);
   await from.sync.settled(from.root);
-  to.sync.onMessage({ type: 'session', session: session() });
+  to.sync.onMessage({ type: 'task', task: session() });
   await new Promise((r) => setTimeout(r, 20));
   await to.sync.settled(to.root);
 }
@@ -224,7 +224,7 @@ describe('session sync between two machines', () => {
     // No file changed; the periodic check notices HEAD moved.
     await new Promise((r) => setTimeout(r, 3_300));
     await alice.sync.settled(alice.root);
-    bob.sync.onMessage({ type: 'session', session: session() });
+    bob.sync.onMessage({ type: 'task', task: session() });
     await new Promise((r) => setTimeout(r, 50));
     await bob.sync.settled(bob.root);
     expect((await sh(bob.root, 'rev-parse', 'HEAD')).trim()).toBe(
@@ -286,7 +286,7 @@ describe('session sync between two machines', () => {
       request: async <T>(_method: 'GET', path: string) =>
         (path.startsWith('/api/workspaces/')
           ? { workspace: { autoGitSync: false } }
-          : { session: session() }) as T,
+          : { task: session() }) as T,
       laneEvent: () => {},
       emit: () => {},
       laneRunning: () => false,

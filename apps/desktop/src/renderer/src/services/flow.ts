@@ -52,9 +52,9 @@ function handle(message: ServerMessage): void {
       setState((s) => ({
         activity: {
           ...s.activity,
-          [message.activity.sessionId]: [
+          [message.activity.taskId]: [
             message.activity,
-            ...(s.activity[message.activity.sessionId] ?? []).filter(
+            ...(s.activity[message.activity.taskId] ?? []).filter(
               (a) => a.id !== message.activity.id,
             ),
           ].slice(0, 300),
@@ -104,18 +104,17 @@ function handle(message: ServerMessage): void {
   }
 }
 
-export async function loadActivity(sessionId: string): Promise<void> {
-  const r = await request<{ activity: Activity[] }>(
-    'GET',
-    `/api/sessions/${sessionId}/activity`,
-  ).catch(() => null);
-  if (r) setState((s) => ({ activity: { ...s.activity, [sessionId]: r.activity } }));
+export async function loadActivity(taskId: string): Promise<void> {
+  const r = await request<{ activity: Activity[] }>('GET', `/api/tasks/${taskId}/activity`).catch(
+    () => null,
+  );
+  if (r) setState((s) => ({ activity: { ...s.activity, [taskId]: r.activity } }));
 }
 
 /** Guidance for a running lane: yours here, a teammate's through the Brain (on their account). */
-export async function steer(sessionId: string, laneUserId: string, text: string): Promise<boolean> {
+export async function steer(taskId: string, laneUserId: string, text: string): Promise<boolean> {
   try {
-    const { sent } = await api.invoke('session:steer', sessionId, laneUserId, text);
+    const { sent } = await api.invoke('task:steer', taskId, laneUserId, text);
     if (!sent) toast("Couldn't deliver it: you're offline.", 'error');
     return sent;
   } catch (error) {
@@ -126,12 +125,12 @@ export async function steer(sessionId: string, laneUserId: string, text: string)
 
 /** Takes over a teammate's lane; your agent picks up where theirs stopped. */
 export async function takeOverLane(
-  sessionId: string,
+  taskId: string,
   laneUserId: string,
   name: string,
 ): Promise<void> {
   try {
-    const r = await api.invoke('session:takeover', sessionId, laneUserId);
+    const r = await api.invoke('task:takeover', taskId, laneUserId);
     if (r.status === 'requested')
       toast(`Asked to take over. ${name}'s agent stops at a safe checkpoint, then you continue.`);
     else toast(r.resume ?? `You continue ${name}'s work.`);
@@ -142,7 +141,7 @@ export async function takeOverLane(
 
 export async function acceptHandoff(h: Handoff): Promise<void> {
   try {
-    const r = await api.invoke('session:continue', h.id);
+    const r = await api.invoke('task:continue', h.id);
     toast(r.resume ?? 'The work is yours now.');
   } catch (error) {
     reportError(error);
@@ -153,9 +152,9 @@ export async function declineHandoff(h: Handoff): Promise<void> {
   await request('POST', `/api/handoffs/${h.id}/decline`).catch(reportError);
 }
 
-export async function handOff(sessionId: string, toUserId: string, name: string): Promise<void> {
+export async function handOff(taskId: string, toUserId: string, name: string): Promise<void> {
   try {
-    await api.invoke('session:handoff', sessionId, toUserId);
+    await api.invoke('task:handoff', taskId, toUserId);
     toast(`Handed to ${name}. Your agent stopped at a checkpoint and its work was snapshotted.`);
   } catch (error) {
     reportError(error);
@@ -169,12 +168,12 @@ export async function recordOutcome(
   await request('POST', `/api/outcomes/${o.id}`, { status }).catch(reportError);
 }
 
-export async function lockPath(sessionId: string, path: string): Promise<void> {
-  await request('POST', `/api/sessions/${sessionId}/locks`, { path }).catch(reportError);
+export async function lockPath(taskId: string, path: string): Promise<void> {
+  await request('POST', `/api/tasks/${taskId}/locks`, { path }).catch(reportError);
 }
 
-export async function unlockPath(sessionId: string, path: string): Promise<void> {
-  await request('POST', `/api/sessions/${sessionId}/unlock`, { path }).catch(reportError);
+export async function unlockPath(taskId: string, path: string): Promise<void> {
+  await request('POST', `/api/tasks/${taskId}/unlock`, { path }).catch(reportError);
 }
 
 /** Before a prompt: does it collide with a teammate's live session? Fails open (no warning). */

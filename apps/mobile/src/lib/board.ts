@@ -5,8 +5,8 @@ import {
   type Handoff,
   type Outcome,
   type ServerMessage,
-  type Session,
-  type SessionApproval,
+  type Task,
+  type TaskApproval,
   type Workspace,
 } from '@kovan/shared';
 import { t } from './i18n';
@@ -15,9 +15,9 @@ import { t } from './i18n';
 export interface Board {
   workspaces: Workspace[];
   /** Live sessions per workspace, newest activity first. */
-  sessions: Record<string, Session[]>;
+  sessions: Record<string, Task[]>;
   /** Approval cards waiting in live sessions. */
-  approvals: SessionApproval[];
+  approvals: TaskApproval[];
   /** Open handoffs and unrecorded outcomes per workspace. */
   flow: Record<string, { handoffs: Handoff[]; outcomes: Outcome[] }>;
 }
@@ -52,7 +52,7 @@ export function stateLabel(state: SessionState): string {
 }
 
 /** The card's one state, the same order of importance as the desktop board. */
-export function sessionState(session: Session): SessionState {
+export function sessionState(session: Task): SessionState {
   // The durable task lifecycle outranks a quiet/ended execution room; objective completion
   // outranks everything. Execution urgency still leads while the task itself is unfinished.
   if (session.taskState === 'done') return 'done';
@@ -60,7 +60,7 @@ export function sessionState(session: Session): SessionState {
   if (session.participants.some((p) => p.state === 'awaiting')) return 'awaiting';
   if (session.pendingApprovals > 0 || session.taskApprovals.length > 0) return 'waiting';
   // Delegated tasks count even when no person's lane does.
-  if (session.running.length > 0 || session.tasks.running > 0) return 'running';
+  if (session.running.length > 0 || session.stepRuns.running > 0) return 'running';
   if (session.taskState === 'review') return 'review';
   if (session.taskState === 'draft' || session.taskState === 'ready') return session.taskState;
   if (session.status === 'ended') return 'ended';
@@ -96,18 +96,18 @@ export function lastDays(
   return out;
 }
 
-export const nameOf = (session: Session | null | undefined, userId: string | null) =>
+export const nameOf = (session: Task | null | undefined, userId: string | null) =>
   session?.participants.find((p) => p.userId === userId)?.name ?? t('Someone');
 
-const approvalKey = (a: SessionApproval) => `${a.sessionId}:${a.laneUserId}:${a.requestId}`;
+const approvalKey = (a: TaskApproval) => `${a.taskId}:${a.laneUserId}:${a.requestId}`;
 
-const byActivity = (a: Session, b: Session) => b.updatedAt.localeCompare(a.updatedAt);
+const byActivity = (a: Task, b: Task) => b.updatedAt.localeCompare(a.updatedAt);
 
 /** Board after one live message; messages the board doesn't show leave it as it was. */
 export function applyMessage(board: Board, message: ServerMessage): Board {
   switch (message.type) {
-    case 'session': {
-      const s = message.session;
+    case 'task': {
+      const s = message.task;
       const rest = (board.sessions[s.workspaceId] ?? []).filter((x) => x.id !== s.id);
       const list = s.status === 'active' ? [s, ...rest].sort(byActivity) : rest;
       return {
@@ -117,7 +117,7 @@ export function applyMessage(board: Board, message: ServerMessage): Board {
         approvals:
           s.status === 'active'
             ? board.approvals
-            : board.approvals.filter((a) => a.sessionId !== s.id),
+            : board.approvals.filter((a) => a.taskId !== s.id),
       };
     }
     case 'approval': {
@@ -166,7 +166,7 @@ export function applyMessage(board: Board, message: ServerMessage): Board {
         workspaces: board.workspaces.filter((w) => w.id !== message.workspaceId),
         sessions: omit(board.sessions, message.workspaceId),
         approvals: board.approvals.filter(
-          (a) => !board.sessions[message.workspaceId]?.some((s) => s.id === a.sessionId),
+          (a) => !board.sessions[message.workspaceId]?.some((s) => s.id === a.taskId),
         ),
         flow: omit(board.flow, message.workspaceId),
       };
@@ -181,19 +181,19 @@ function omit<T>(record: Record<string, T>, key: string): Record<string, T> {
 
 /** One line of the alert strip: something that waits for a person. */
 export type Alert =
-  | { kind: 'approval'; key: string; session: Session; approval: SessionApproval }
-  | { kind: 'task'; key: string; session: Session; stepId: string; title: string; reason: string }
+  | { kind: 'approval'; key: string; session: Task; approval: TaskApproval }
+  | { kind: 'task'; key: string; session: Task; stepId: string; title: string; reason: string }
   | {
       kind: 'awaiting';
       key: string;
-      session: Session;
+      session: Task;
       userId: string;
       name: string;
       reason: string;
       snapshotAt: string | null;
     }
-  | { kind: 'handoff'; key: string; session: Session; handoff: Handoff }
-  | { kind: 'outcome'; key: string; session: Session; outcome: Outcome };
+  | { kind: 'handoff'; key: string; session: Task; handoff: Handoff }
+  | { kind: 'outcome'; key: string; session: Task; outcome: Outcome };
 
 /**
  * What needs someone, in the order it matters: approvals hold an agent mid-turn, task approvals
@@ -206,14 +206,14 @@ export function alertsOf(board: Board, userId: string | null, workspaceId?: stri
     .flatMap(([, list]) => list);
   const find = (id: string) => sessions.find((s) => s.id === id);
   // Only what this person can act on: a viewer's "needs you" isn't everyone else's to-do list.
-  const wsOf = (s: Session) => board.workspaces.find((w) => w.id === s.workspaceId);
-  const may = (s: Session, action: Action) => {
+  const wsOf = (s: Task) => board.workspaces.find((w) => w.id === s.workspaceId);
+  const may = (s: Task, action: Action) => {
     const role = wsOf(s)?.role;
     return Boolean(role && can(role, action));
   };
   const out: Alert[] = [];
   for (const a of board.approvals) {
-    const session = find(a.sessionId);
+    const session = find(a.taskId);
     if (!session) continue;
     const ws = wsOf(session);
     const lane = session.participants.find((p) => p.userId === a.laneUserId);
@@ -248,12 +248,12 @@ export function alertsOf(board: Board, userId: string | null, workspaceId?: stri
   for (const [id, flow] of Object.entries(board.flow)) {
     if (workspaceId && id !== workspaceId) continue;
     for (const h of flow.handoffs) {
-      const session = find(h.sessionId);
+      const session = find(h.taskId);
       if (session && h.toUserId === userId && h.kind === 'handoff' && h.status === 'ready')
         out.push({ kind: 'handoff', key: `h:${h.id}`, session, handoff: h });
     }
     for (const o of flow.outcomes) {
-      const session = find(o.sessionId);
+      const session = find(o.taskId);
       if (session && may(session, 'approval.answer'))
         out.push({ kind: 'outcome', key: `o:${o.id}`, session, outcome: o });
     }
@@ -273,7 +273,7 @@ export const harnessName = (harness: string | null) =>
   harness ? (HARNESS_NAMES[harness] ?? harness) : null;
 
 /** The agents at work in a session ("Kovan · Claude Code"), each named once. */
-export function harnessLine(session: Session): string {
+export function harnessLine(session: Task): string {
   const names = new Set(
     session.participants
       .filter((p) => p.mode === 'join' && p.harness)

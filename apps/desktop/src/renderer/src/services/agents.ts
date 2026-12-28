@@ -3,7 +3,7 @@ import type {
   AiAgent,
   Learning,
   ServerMessage,
-  Session,
+  Task,
   Workspace,
 } from '@kovan/shared';
 import type { HttpMethod } from '../../../shared/api';
@@ -176,15 +176,15 @@ export async function retireAiAgent(agent: AiAgent): Promise<void> {
 
 /** Adds an AI participant to a session. Work starts only when someone mentions or delegates to it. */
 export async function addAiToSession(
-  session: Session,
+  session: Task,
   agentId: string,
   execution?: AgentOption | null,
 ): Promise<void> {
   try {
     execution ??= getState().settings.agentOrder[0] ?? null;
-    const { session: updated } = await request<{ session: Session }>(
+    const { task: updated } = await request<{ task: Task }>(
       'POST',
-      `/api/sessions/${session.id}/agents`,
+      `/api/tasks/${session.id}/agents`,
       {
         agentId,
         harness: execution?.harness ?? null,
@@ -192,7 +192,7 @@ export async function addAiToSession(
       },
     );
     setState((s) =>
-      s.room?.sessionId === session.id ? { room: { ...s.room, session: updated } } : {},
+      s.room?.taskId === session.id ? { room: { ...s.room, session: updated } } : {},
     );
     const added = updated.participants.find((p) => p.userId === agentId);
     if (added) toast(`${added.name} is in the task. Give it work in its lane when ready.`);

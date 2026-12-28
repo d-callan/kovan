@@ -117,7 +117,7 @@ describe('organization integrations', () => {
     expect(found.map((w: { id: string }) => w.id)).toEqual([blog]);
     expect(
       (
-        await api(orgKey, 'POST', `/api/workspaces/${blog}/sessions`, {
+        await api(orgKey, 'POST', `/api/workspaces/${blog}/tasks`, {
           title: 'Blog post',
           branch: 'kovan/post',
         })
@@ -132,16 +132,16 @@ describe('organization integrations', () => {
     const url = (globalThis as { hookUrl?: string }).hookUrl!;
     const made = await api(alice, 'POST', `/api/orgs/${orgId}/webhooks`, {
       url,
-      events: ['session.started'],
+      events: ['task.started'],
     });
     expect(made.status).toBe(200);
     secret = made.body.secret;
     got.length = 0;
-    await api(orgKey, 'POST', `/api/workspaces/${shop}/sessions`, {
+    await api(orgKey, 'POST', `/api/workspaces/${shop}/tasks`, {
       title: 'Shop work',
       branch: 'kovan/s',
     });
-    await api(orgKey, 'POST', `/api/workspaces/${blog}/sessions`, {
+    await api(orgKey, 'POST', `/api/workspaces/${blog}/tasks`, {
       title: 'Blog work',
       branch: 'kovan/b',
     });
@@ -214,12 +214,12 @@ describe('organization integrations', () => {
       [shop, 'Shop on pi'],
       [blog, 'Blog on pi'],
     ] as const) {
-      const s = await api(orgKey, 'POST', `/api/workspaces/${ws}/sessions`, {
+      const s = await api(orgKey, 'POST', `/api/workspaces/${ws}/tasks`, {
         title,
         branch: 'kovan/pi',
         machine: 'auto',
       });
-      expect(s.body.session.machine?.name, title).toBe('pi');
+      expect(s.body.task.machine?.name, title).toBe('pi');
     }
     // Docs is in the organization, but pi doesn't hold its repository.
     const docs = (
@@ -230,7 +230,7 @@ describe('organization integrations', () => {
     ).find((w) => w.name === 'docs')!;
     expect(
       (
-        await api(orgKey, 'POST', `/api/workspaces/${docs.id}/sessions`, {
+        await api(orgKey, 'POST', `/api/workspaces/${docs.id}/tasks`, {
           title: 'Docs',
           branch: 'kovan/d',
           machine: 'auto',

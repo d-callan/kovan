@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import {
-  EndSessionSchema,
-  JoinSessionSchema,
+  EndTaskSchema,
+  JoinTaskSchema,
   MergeTaskDraftsSchema,
-  SessionChangesInputSchema,
-  SessionPrSchema,
-  StartSessionSchema,
+  TaskChangesInputSchema,
+  TaskPrSchema,
+  StartTaskSchema,
   StartSubagentSchema,
   UpdateSubagentSchema,
   UpdateTaskDraftSchema,
@@ -18,14 +18,14 @@ import { requireUser } from '../auth/guard.js';
 import { authorize } from '../authz.js';
 import type { AppContext } from '../context.js';
 
-const SessionParams = z.object({ id: z.string() });
+const TaskParams = z.object({ id: z.string() });
 /** Routes that carry a diff (up to 400k characters, more once JSON-escaped). */
 const DIFF_BODY = { bodyLimit: 1_500_000 };
 const WorkspaceParams = z
   .object({ id: z.string().uuid() })
   .transform((p) => ({ workspaceId: p.id }));
 
-export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): void {
+export function registerTaskRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { sessions } = ctx;
 
   /** Picks the machine new work runs on, once the caller may start work there. */
@@ -35,25 +35,25 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
     choice: string,
     projectScoped: boolean,
   ) => {
-    if (!projectScoped) await authorize(ctx.db, workspaceId, userId, 'session.start');
+    if (!projectScoped) await authorize(ctx.db, workspaceId, userId, 'task.start');
     return ctx.machines.choose(workspaceId, userId, choice);
   };
 
-  app.get('/api/workspaces/:id/sessions', async (req) => {
+  app.get('/api/workspaces/:id/tasks', async (req) => {
     const user = await requireUser(ctx, req);
     const { workspaceId } = WorkspaceParams.parse(req.params);
     const { status } = z
       .object({ status: z.enum(['active', 'ended']).default('active') })
       .parse(req.query);
-    return { sessions: await sessions.list(workspaceId, user.id, status) };
+    return { tasks: await sessions.list(workspaceId, user.id, status) };
   });
 
-  app.post('/api/workspaces/:id/sessions', async (req, reply) => {
+  app.post('/api/workspaces/:id/tasks', async (req, reply) => {
     const user = await requireUser(ctx, req);
     const { workspaceId } = WorkspaceParams.parse(req.params);
-    const input = StartSessionSchema.parse(req.body);
+    const input = StartTaskSchema.parse(req.body);
     return ctx.idempotency.run(req, reply, `user:${user.id}`, async () => ({
-      session: await sessions.create(
+      task: await sessions.create(
         workspaceId,
         user.id,
         input,
@@ -70,116 +70,116 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
     return { approvals: await sessions.pendingApprovals(workspaceId, user.id) };
   });
 
-  app.get('/api/sessions/:id', async (req) => {
+  app.get('/api/tasks/:id', async (req) => {
     const user = await requireUser(ctx, req);
-    const { id } = SessionParams.parse(req.params);
+    const { id } = TaskParams.parse(req.params);
     await sessions.visible(id, user.id);
-    return { session: await sessions.view(id) };
+    return { task: await sessions.view(id) };
   });
 
-  app.post('/api/sessions/:id/join', async (req) => {
+  app.post('/api/tasks/:id/join', async (req) => {
     const user = await requireUser(ctx, req);
-    const { id } = SessionParams.parse(req.params);
-    return { session: await sessions.join(id, user.id, JoinSessionSchema.parse(req.body ?? {})) };
+    const { id } = TaskParams.parse(req.params);
+    return { task: await sessions.join(id, user.id, JoinTaskSchema.parse(req.body ?? {})) };
   });
 
-  app.post('/api/sessions/:id/leave', async (req) => {
+  app.post('/api/tasks/:id/leave', async (req) => {
     const user = await requireUser(ctx, req);
-    const { id } = SessionParams.parse(req.params);
-    return { session: await sessions.leave(id, user.id) };
+    const { id } = TaskParams.parse(req.params);
+    return { task: await sessions.leave(id, user.id) };
   });
 
-  app.post('/api/sessions/:id/end', DIFF_BODY, async (req) => {
+  app.post('/api/tasks/:id/end', DIFF_BODY, async (req) => {
     const user = await requireUser(ctx, req);
-    const { id } = SessionParams.parse(req.params);
-    return { session: await sessions.end(id, user.id, EndSessionSchema.parse(req.body ?? {})) };
+    const { id } = TaskParams.parse(req.params);
+    return { task: await sessions.end(id, user.id, EndTaskSchema.parse(req.body ?? {})) };
   });
 
-  app.patch('/api/sessions/:id/task-draft', async (req) => {
+  app.patch('/api/tasks/:id/task-draft', async (req) => {
     const user = await requireUser(ctx, req);
-    const { id } = SessionParams.parse(req.params);
+    const { id } = TaskParams.parse(req.params);
     const body = UpdateTaskDraftSchema.parse(req.body);
-    return { session: await sessions.updateTaskDraft(id, user.id, body) };
+    return { task: await sessions.updateTaskDraft(id, user.id, body) };
   });
 
-  app.post('/api/sessions/:id/task-draft/merge', async (req) => {
+  app.post('/api/tasks/:id/task-draft/merge', async (req) => {
     const user = await requireUser(ctx, req);
-    const { id } = SessionParams.parse(req.params);
+    const { id } = TaskParams.parse(req.params);
     const body = MergeTaskDraftsSchema.parse(req.body);
-    return { session: await sessions.mergeTaskDrafts(id, user.id, body) };
+    return { task: await sessions.mergeTaskDrafts(id, user.id, body) };
   });
 
-  app.patch('/api/sessions/:id/task-owner', async (req) => {
+  app.patch('/api/tasks/:id/task-owner', async (req) => {
     const user = await requireUser(ctx, req);
-    const { id } = SessionParams.parse(req.params);
+    const { id } = TaskParams.parse(req.params);
     const body = UpdateTaskOwnerSchema.parse(req.body);
-    return { session: await sessions.setTaskOwner(id, user.id, body) };
+    return { task: await sessions.setTaskOwner(id, user.id, body) };
   });
 
-  app.patch('/api/sessions/:id/task-state', async (req) => {
+  app.patch('/api/tasks/:id/task-state', async (req) => {
     const user = await requireUser(ctx, req);
-    const { id } = SessionParams.parse(req.params);
+    const { id } = TaskParams.parse(req.params);
     const body = UpdateTaskLifecycleSchema.parse(req.body);
-    return { session: await sessions.setTaskState(id, user.id, body.state) };
+    return { task: await sessions.setTaskState(id, user.id, body.state) };
   });
 
-  app.delete('/api/sessions/:id', async (req, reply) => {
+  app.delete('/api/tasks/:id', async (req, reply) => {
     const user = await requireUser(ctx, req);
-    const { id } = SessionParams.parse(req.params);
+    const { id } = TaskParams.parse(req.params);
     await sessions.remove(id, user.id);
     return reply.code(204).send();
   });
 
-  app.get('/api/sessions/:id/replay', async (req) => {
+  app.get('/api/tasks/:id/replay', async (req) => {
     const user = await requireUser(ctx, req);
-    const { id } = SessionParams.parse(req.params);
+    const { id } = TaskParams.parse(req.params);
     return { events: await sessions.replay(id, user.id) };
   });
-  app.get('/api/sessions/:id/transcript', async (req) => {
+  app.get('/api/tasks/:id/transcript', async (req) => {
     const user = await requireUser(ctx, req);
-    const { id } = SessionParams.parse(req.params);
+    const { id } = TaskParams.parse(req.params);
     return { lanes: await sessions.transcript(id, user.id) };
   });
 
-  app.get('/api/sessions/:id/diff', async (req) => {
+  app.get('/api/tasks/:id/diff', async (req) => {
     const user = await requireUser(ctx, req);
-    const { id } = SessionParams.parse(req.params);
+    const { id } = TaskParams.parse(req.params);
     return { diff: await sessions.finalDiff(id, user.id) };
   });
 
-  app.get('/api/sessions/:id/changes', async (req) => {
+  app.get('/api/tasks/:id/changes', async (req) => {
     const user = await requireUser(ctx, req);
-    const { id } = SessionParams.parse(req.params);
+    const { id } = TaskParams.parse(req.params);
     return { changes: await sessions.changes(id, user.id) };
   });
-  app.put('/api/sessions/:id/changes', DIFF_BODY, async (req) => {
+  app.put('/api/tasks/:id/changes', DIFF_BODY, async (req) => {
     const user = await requireUser(ctx, req);
-    const { id } = SessionParams.parse(req.params);
-    await sessions.putChanges(id, user.id, SessionChangesInputSchema.parse(req.body ?? {}));
+    const { id } = TaskParams.parse(req.params);
+    await sessions.putChanges(id, user.id, TaskChangesInputSchema.parse(req.body ?? {}));
     return { ok: true };
   });
 
   // ---------- activity, locks, takeovers, outcomes ----------
 
-  app.get('/api/sessions/:id/activity', async (req) => {
+  app.get('/api/tasks/:id/activity', async (req) => {
     const user = await requireUser(ctx, req);
-    return { activity: await sessions.listActivity(SessionParams.parse(req.params).id, user.id) };
+    return { activity: await sessions.listActivity(TaskParams.parse(req.params).id, user.id) };
   });
 
   const Path = z.object({ path: z.string().min(1).max(500) });
-  app.get('/api/sessions/:id/locks', async (req) => {
+  app.get('/api/tasks/:id/locks', async (req) => {
     const user = await requireUser(ctx, req);
-    return { locks: await ctx.flow.locks(SessionParams.parse(req.params).id, user.id) };
+    return { locks: await ctx.flow.locks(TaskParams.parse(req.params).id, user.id) };
   });
-  app.post('/api/sessions/:id/locks', async (req) => {
+  app.post('/api/tasks/:id/locks', async (req) => {
     const user = await requireUser(ctx, req);
     const { path } = Path.parse(req.body);
-    return { locks: await ctx.flow.lock(SessionParams.parse(req.params).id, user.id, path) };
+    return { locks: await ctx.flow.lock(TaskParams.parse(req.params).id, user.id, path) };
   });
-  app.post('/api/sessions/:id/unlock', async (req) => {
+  app.post('/api/tasks/:id/unlock', async (req) => {
     const user = await requireUser(ctx, req);
     const { path } = Path.parse(req.body);
-    return { locks: await ctx.flow.unlock(SessionParams.parse(req.params).id, user.id, path) };
+    return { locks: await ctx.flow.unlock(TaskParams.parse(req.params).id, user.id, path) };
   });
   app.get('/api/workspaces/:id/locks', async (req) => {
     const user = await requireUser(ctx, req);
@@ -205,21 +205,21 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
       .nullable(),
     ref: z.string().max(300).nullable(),
   });
-  app.post('/api/sessions/:id/takeover', async (req) => {
+  app.post('/api/tasks/:id/takeover', async (req) => {
     const user = await requireUser(ctx, req);
     const { laneUserId } = z.object({ laneUserId: z.string() }).parse(req.body);
     return {
-      handoff: await ctx.flow.takeover(SessionParams.parse(req.params).id, user.id, laneUserId),
+      handoff: await ctx.flow.takeover(TaskParams.parse(req.params).id, user.id, laneUserId),
     };
   });
-  app.post('/api/sessions/:id/handoff', async (req) => {
+  app.post('/api/tasks/:id/handoff', async (req) => {
     const user = await requireUser(ctx, req);
     const body = z
       .object({ toUserId: z.string(), snapshot: Snapshot, context: Context })
       .parse(req.body);
     return {
       handoff: await ctx.flow.handoff(
-        SessionParams.parse(req.params).id,
+        TaskParams.parse(req.params).id,
         user.id,
         body.toUserId,
         body.snapshot,
@@ -232,7 +232,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
     const body = z.object({ snapshot: Snapshot, context: Context }).parse(req.body);
     return {
       handoff: await ctx.flow.ready(
-        SessionParams.parse(req.params).id,
+        TaskParams.parse(req.params).id,
         user.id,
         body.snapshot,
         body.context,
@@ -241,40 +241,34 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
   });
   app.post('/api/handoffs/:id/accept', async (req) => {
     const user = await requireUser(ctx, req);
-    return ctx.flow.accept(SessionParams.parse(req.params).id, user.id);
+    return ctx.flow.accept(TaskParams.parse(req.params).id, user.id);
   });
   app.post('/api/handoffs/:id/decline', async (req) => {
     const user = await requireUser(ctx, req);
-    return { handoff: await ctx.flow.decline(SessionParams.parse(req.params).id, user.id) };
+    return { handoff: await ctx.flow.decline(TaskParams.parse(req.params).id, user.id) };
   });
   app.post('/api/outcomes/:id', async (req) => {
     const user = await requireUser(ctx, req);
     const { status } = z
       .object({ status: z.enum(['succeeded', 'failed', 'not_run']) })
       .parse(req.body);
-    return { outcome: await ctx.flow.record(SessionParams.parse(req.params).id, user.id, status) };
+    return { outcome: await ctx.flow.record(TaskParams.parse(req.params).id, user.id, status) };
   });
 
   // Guidance from an app that isn't the lane's machine (the phone): the server passes it on.
-  app.post('/api/sessions/:id/steer', async (req) => {
+  app.post('/api/tasks/:id/steer', async (req) => {
     const user = await requireUser(ctx, req);
     const body = z
       .object({ laneUserId: z.string(), text: z.string().trim().min(1).max(10_000) })
       .parse(req.body);
     const id = randomUUID();
-    await ctx.flow.steer(
-      SessionParams.parse(req.params).id,
-      user.id,
-      body.laneUserId,
-      id,
-      body.text,
-    );
+    await ctx.flow.steer(TaskParams.parse(req.params).id, user.id, body.laneUserId, id, body.text);
     return { id };
   });
 
-  app.post('/api/sessions/:id/approvals', async (req) => {
+  app.post('/api/tasks/:id/approvals', async (req) => {
     const user = await requireUser(ctx, req);
-    const { id } = SessionParams.parse(req.params);
+    const { id } = TaskParams.parse(req.params);
     const body = z
       .object({ laneUserId: z.string(), requestId: z.string().max(200), approved: z.boolean() })
       .parse(req.body);
@@ -285,34 +279,34 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
 
   // ---------- subagents and the pull request ----------
 
-  app.get('/api/sessions/:id/subagents', async (req) => {
+  app.get('/api/tasks/:id/subagents', async (req) => {
     const user = await requireUser(ctx, req);
-    return { subagents: await ctx.subagents.list(SessionParams.parse(req.params).id, user.id) };
+    return { subagents: await ctx.subagents.list(TaskParams.parse(req.params).id, user.id) };
   });
-  app.post('/api/sessions/:id/subagents', async (req) => {
+  app.post('/api/tasks/:id/subagents', async (req) => {
     const user = await requireUser(ctx, req);
     const input = StartSubagentSchema.parse(req.body);
-    return ctx.subagents.start(SessionParams.parse(req.params).id, user.id, input);
+    return ctx.subagents.start(TaskParams.parse(req.params).id, user.id, input);
   });
   app.patch('/api/subagents/:id', async (req) => {
     const user = await requireUser(ctx, req);
     const patch = UpdateSubagentSchema.parse(req.body);
     return {
-      subagent: await ctx.subagents.update(SessionParams.parse(req.params).id, user.id, patch),
+      subagent: await ctx.subagents.update(TaskParams.parse(req.params).id, user.id, patch),
     };
   });
   app.post('/api/subagents/:id/integrate', async (req) => {
     const user = await requireUser(ctx, req);
-    return { subagent: await ctx.subagents.integrate(SessionParams.parse(req.params).id, user.id) };
+    return { subagent: await ctx.subagents.integrate(TaskParams.parse(req.params).id, user.id) };
   });
-  app.post('/api/sessions/:id/pr', DIFF_BODY, async (req) => {
+  app.post('/api/tasks/:id/pr', DIFF_BODY, async (req) => {
     const user = await requireUser(ctx, req);
-    const { id } = SessionParams.parse(req.params);
-    const body = SessionPrSchema.extend({
+    const { id } = TaskParams.parse(req.params);
+    const body = TaskPrSchema.extend({
       diff: z.string().max(400_000).nullable().default(null),
     }).parse(req.body);
     const { diff, ...pr } = body;
     await ctx.subagents.setPr(id, user.id, pr, diff);
-    return { session: await sessions.view(id) };
+    return { task: await sessions.view(id) };
   });
 }

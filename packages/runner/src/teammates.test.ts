@@ -26,9 +26,9 @@ function setup(options: { execution?: ExecutionBinding | null } = {}) {
   const preferences: ({ harness: string; model: string } | null | undefined)[] = [];
   const request = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
     calls.push({ method, path, body });
-    if (method === 'GET' && path === '/api/sessions/session-1')
+    if (method === 'GET' && path === '/api/tasks/session-1')
       return {
-        session: {
+        task: {
           id: 'session-1',
           workspaceId: 'ws-1',
           title: 'Totals',
@@ -91,7 +91,7 @@ describe('TeammateRunner', () => {
       execution: { harness: 'devin', model: 'devin-default', effort: null, account: 'laptop' },
     });
     await t.runner.direct({
-      sessionId: 'session-1',
+      taskId: 'session-1',
       agentId: TERN,
       text: 'Add a test for total()',
       id: 'lane-1',
@@ -107,7 +107,7 @@ describe('TeammateRunner', () => {
     expect(t.preferences).toEqual([{ harness: 'devin', model: 'devin-default' }]);
     expect(t.calls).toContainEqual({
       method: 'PATCH',
-      path: `/api/sessions/session-1/agents/${TERN}/execution`,
+      path: `/api/tasks/session-1/agents/${TERN}/execution`,
       body: { harness: 'devin', model: 'devin-default' },
     });
     expect(t.lanes).toContainEqual(
@@ -122,7 +122,7 @@ describe('TeammateRunner', () => {
   it('reports a called-in teammate back to the conversation it was called into', async () => {
     const t = setup();
     await t.runner.direct({
-      sessionId: 'session-1',
+      taskId: 'session-1',
       agentId: TERN,
       text: 'Why are refunds off?',
       id: 'call-1',
@@ -131,11 +131,11 @@ describe('TeammateRunner', () => {
       mention: { context: null, reply: { kind: 'comment', commentId: 'c-1' } },
     });
     const answers = t.calls
-      .filter((c) => c.path === '/api/sessions/session-1/mention/answer')
+      .filter((c) => c.path === '/api/tasks/session-1/mention/answer')
       .map((c) => (c.body as { status: string; text: string | null }).status);
     expect(answers).toEqual(['working', 'changed']);
     expect(
-      t.calls.find((c) => c.path === '/api/sessions/session-1/mention/answer')?.body,
+      t.calls.find((c) => c.path === '/api/tasks/session-1/mention/answer')?.body,
     ).toMatchObject({
       agentId: TERN,
       requestId: 'call-1',
@@ -145,13 +145,13 @@ describe('TeammateRunner', () => {
   });
 
   it('does not start a direct task once the teammate limit is reached', async () => {
-    const t = setup();
+    setup();
     const lanes: Record<string, unknown>[] = [];
     const runner = new TeammateRunner({
       request: async <T>(method: string, path: string): Promise<T> => {
-        if (method === 'GET' && path === '/api/sessions/session-1')
+        if (method === 'GET' && path === '/api/tasks/session-1')
           return {
-            session: {
+            task: {
               id: 'session-1',
               workspaceId: 'ws-1',
               title: 'Totals',
@@ -189,7 +189,7 @@ describe('TeammateRunner', () => {
       notify: () => undefined,
     });
     await runner.direct({
-      sessionId: 'session-1',
+      taskId: 'session-1',
       agentId: TERN,
       text: 'Add a test',
       id: 'lane-2',

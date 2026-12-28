@@ -16,7 +16,7 @@ export const ROLE_WORDS: Record<Role, string> = {
 /** Every action the server authorizes, mapped to the lowest role allowed to do it. */
 export const ACTION_MIN_ROLE = {
   // viewer: read everything in the workspace
-  'session.view': 'viewer',
+  'task.view': 'viewer',
   'transcript.view': 'viewer',
   'diff.view': 'viewer',
   'plan.view': 'viewer',
@@ -32,9 +32,9 @@ export const ACTION_MIN_ROLE = {
   'work.markDone': 'commenter',
 
   // editor: everything agentic
-  'session.start': 'editor',
-  'session.join': 'editor',
-  'session.invite': 'editor',
+  'task.start': 'editor',
+  'task.join': 'editor',
+  'task.invite': 'editor',
   'agent.prompt': 'editor',
   'agent.steer': 'editor',
   'agent.takeover': 'editor',
@@ -51,8 +51,8 @@ export const ACTION_MIN_ROLE = {
   'workspace.manageRoles': 'owner',
   'workspace.manageSettings': 'owner',
   'workspace.delete': 'owner',
-  /** Deleting an ended session for good; the person who started it may too (the server checks). */
-  'session.delete': 'owner',
+  /** Deleting an ended task for good; the person who started it may too (the server checks). */
+  'task.delete': 'owner',
 } as const satisfies Record<string, Role>;
 
 export type Action = keyof typeof ACTION_MIN_ROLE;

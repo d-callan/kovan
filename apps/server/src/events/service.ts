@@ -13,7 +13,7 @@ import {
   orgMembers,
   projectParticipants,
   projects,
-  sessions,
+  tasks as sessions,
   webhookDeliveries,
   webhooks,
   workspaceEvents,
@@ -35,9 +35,9 @@ type Send = typeof deliver;
 /** Where services report what happened; the default does nothing (tests, tools). */
 export interface EventSink {
   /** An event about a session; its branch, pull request and issue are added. */
-  session(sessionId: string, type: WorkspaceEventType, extra?: Record<string, unknown>): void;
+  task(taskId: string, type: WorkspaceEventType, extra?: Record<string, unknown>): void;
 }
-export const NO_EVENTS: EventSink = { session: () => undefined };
+export const NO_EVENTS: EventSink = { task: () => undefined };
 
 /**
  * Workspace events for other systems: each is stored for the stream and queued for every
@@ -73,21 +73,21 @@ export class WorkspaceEvents implements EventSink {
     this.appended.removeAllListeners();
   }
 
-  session(sessionId: string, type: WorkspaceEventType, extra: Record<string, unknown> = {}): void {
-    void this.emitSession(sessionId, type, extra).catch((e: unknown) =>
+  task(taskId: string, type: WorkspaceEventType, extra: Record<string, unknown> = {}): void {
+    void this.emitTask(taskId, type, extra).catch((e: unknown) =>
       this.onError(`event ${type}: ${e instanceof Error ? e.message : String(e)}`),
     );
   }
 
-  async emitSession(
-    sessionId: string,
+  async emitTask(
+    taskId: string,
     type: WorkspaceEventType,
     extra: Record<string, unknown> = {},
   ): Promise<void> {
-    const [row] = await this.db.select().from(sessions).where(eq(sessions.id, sessionId));
+    const [row] = await this.db.select().from(sessions).where(eq(sessions.id, taskId));
     if (!row) return;
     await this.emit(row.workspaceId, type, {
-      sessionId,
+      taskId,
       title: row.title,
       branch: row.branch,
       // The registered machine running it (agentd); null on people's desktops.

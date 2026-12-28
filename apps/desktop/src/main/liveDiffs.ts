@@ -31,16 +31,16 @@ export class LiveDiffs {
   constructor(private readonly deps: LiveDiffDeps) {}
 
   /** Files may have changed in the session's checkout at `root`. */
-  changed(sessionId: string, root: string, delayMs = this.deps.delayMs ?? DELAY_MS): void {
-    if (this.gone.has(sessionId)) return;
-    this.roots.set(sessionId, root);
-    const timer = this.timers.get(sessionId);
+  changed(taskId: string, root: string, delayMs = this.deps.delayMs ?? DELAY_MS): void {
+    if (this.gone.has(taskId)) return;
+    this.roots.set(taskId, root);
+    const timer = this.timers.get(taskId);
     if (timer) clearTimeout(timer);
     this.timers.set(
-      sessionId,
+      taskId,
       setTimeout(() => {
-        this.timers.delete(sessionId);
-        void this.send(sessionId);
+        this.timers.delete(taskId);
+        void this.send(taskId);
       }, delayMs),
     );
   }
@@ -58,17 +58,17 @@ export class LiveDiffs {
     this.timers.clear();
   }
 
-  private async send(sessionId: string): Promise<void> {
+  private async send(taskId: string): Promise<void> {
     // One read at a time per session; a change during it gets its own turn after.
-    await this.busy.get(sessionId);
-    const root = this.roots.get(sessionId);
-    if (!root || this.gone.has(sessionId) || !this.deps.signedIn()) return;
-    const job = this.upload(sessionId, root).finally(() => this.busy.delete(sessionId));
-    this.busy.set(sessionId, job);
+    await this.busy.get(taskId);
+    const root = this.roots.get(taskId);
+    if (!root || this.gone.has(taskId) || !this.deps.signedIn()) return;
+    const job = this.upload(taskId, root).finally(() => this.busy.delete(taskId));
+    this.busy.set(taskId, job);
     await job;
   }
 
-  private async upload(sessionId: string, root: string): Promise<void> {
+  private async upload(taskId: string, root: string): Promise<void> {
     let view: { diff: string | null; commit: string | null };
     try {
       view = await this.deps.read(root);
@@ -78,15 +78,14 @@ export class LiveDiffs {
     const hash = createHash('sha256')
       .update(`${view.commit ?? ''}\n${view.diff ?? ''}`)
       .digest('hex');
-    if (this.sent.get(sessionId) === hash) return;
+    if (this.sent.get(taskId) === hash) return;
     try {
-      await this.deps.request('PUT', `/api/sessions/${sessionId}/changes`, view);
-      this.sent.set(sessionId, hash);
+      await this.deps.request('PUT', `/api/tasks/${taskId}/changes`, view);
+      this.sent.set(taskId, hash);
     } catch (error) {
       const status = (error as { status?: number }).status ?? 0;
-      if (status === 0 || status >= 500)
-        this.changed(sessionId, root, this.deps.retryMs ?? RETRY_MS);
-      else if (status !== 401) this.gone.add(sessionId);
+      if (status === 0 || status >= 500) this.changed(taskId, root, this.deps.retryMs ?? RETRY_MS);
+      else if (status !== 401) this.gone.add(taskId);
     }
   }
 }

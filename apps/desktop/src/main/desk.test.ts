@@ -1,4 +1,4 @@
-import type { DeskAction, ServerMessage, Session } from '@kovan/shared';
+import type { DeskAction, ServerMessage, Task } from '@kovan/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { Desk, type DeskDeps } from './desk.js';
 
@@ -8,14 +8,14 @@ const session = {
   title: 'Lobby race',
   branch: 'kovan/lobby',
   participants: [{ userId: 'bob', name: 'Bob' }],
-} as unknown as Session;
+} as unknown as Task;
 
 function setup(over: Partial<DeskDeps> = {}) {
   const calls: { method: string; path: string; body?: unknown }[] = [];
   const deps: DeskDeps = {
     request: vi.fn(async <T>(method: string, path: string, body?: unknown) => {
       calls.push({ method, path, body });
-      if (path === '/api/sessions/s1') return { session } as T;
+      if (path === '/api/tasks/s1') return { task: session } as T;
       return { ok: true } as T;
     }) as DeskDeps['request'],
     machineId: () => 'laptop',
@@ -41,9 +41,9 @@ const done = (calls: { path: string; body?: unknown }[]) =>
 describe('work asked for on the phone', () => {
   it('claims it, does it here and says how it went', async () => {
     const { desk, deps, calls } = setup();
-    await desk.onMessage(ask({ kind: 'takeover', sessionId: 's1', laneUserId: 'bob' }));
+    await desk.onMessage(ask({ kind: 'takeover', taskId: 's1', laneUserId: 'bob' }));
     expect(calls.map((c) => c.path)).toEqual([
-      '/api/sessions/s1',
+      '/api/tasks/s1',
       '/api/desk/r1/claim',
       '/api/desk/r1/done',
     ]);
@@ -58,8 +58,8 @@ describe('work asked for on the phone', () => {
 
   it("leaves it to another computer when this one can't carry the lane", async () => {
     const { desk, deps, calls } = setup({ canCarry: vi.fn(async () => false) });
-    await desk.onMessage(ask({ kind: 'continue', handoffId: 'h1', sessionId: 's1' }));
-    expect(calls.map((c) => c.path)).toEqual(['/api/sessions/s1']);
+    await desk.onMessage(ask({ kind: 'continue', handoffId: 'h1', taskId: 's1' }));
+    expect(calls.map((c) => c.path)).toEqual(['/api/tasks/s1']);
     expect(deps.continueWith).not.toHaveBeenCalled();
   });
 
@@ -67,43 +67,43 @@ describe('work asked for on the phone', () => {
     const { desk, deps } = setup({
       request: vi.fn(async <T>(_m: string, path: string) => {
         if (path.endsWith('/claim')) throw new Error('Another of your computers took it');
-        return { session } as T;
+        return { task: session } as T;
       }) as DeskDeps['request'],
     });
-    await desk.onMessage(ask({ kind: 'handoff', sessionId: 's1', toUserId: 'bob' }));
+    await desk.onMessage(ask({ kind: 'handoff', taskId: 's1', toUserId: 'bob' }));
     expect(deps.handoff).not.toHaveBeenCalled();
   });
 
   it('prompts the person’s own agent wherever the workspace is set up', async () => {
     const { desk, deps, calls } = setup({ canCarry: vi.fn(async () => false) });
-    await desk.onMessage(ask({ kind: 'prompt', sessionId: 's1', text: 'Add a median helper' }));
+    await desk.onMessage(ask({ kind: 'prompt', taskId: 's1', text: 'Add a median helper' }));
     expect(deps.prompt).toHaveBeenCalledWith(session, 'Add a median helper');
     expect(done(calls)).toMatchObject({ ok: true, message: 'Your agent started on your desktop.' });
   });
 
   it('says a working agent takes the prompt as guidance', async () => {
     const { desk, calls } = setup({ prompt: vi.fn(async () => 'steered' as const) });
-    await desk.onMessage(ask({ kind: 'prompt', sessionId: 's1', text: 'Use integers' }));
+    await desk.onMessage(ask({ kind: 'prompt', taskId: 's1', text: 'Use integers' }));
     expect(done(calls)).toMatchObject({
       message: 'Your agent is working: it takes this before its next step.',
     });
   });
 
   it('leaves work assigned to another registered machine alone', async () => {
-    const assigned = { ...session, machine: { id: 'm-other', name: 'tower' } } as Session;
+    const assigned = { ...session, machine: { id: 'm-other', name: 'tower' } } as Task;
     const { desk, deps, calls } = setup({
       mayUseMachine: vi.fn(async () => false),
-      request: vi.fn(async <T>() => ({ session: assigned }) as T) as DeskDeps['request'],
+      request: vi.fn(async <T>() => ({ task: assigned }) as T) as DeskDeps['request'],
     });
-    await desk.onMessage(ask({ kind: 'prompt', sessionId: 's1', text: 'Hi' }));
+    await desk.onMessage(ask({ kind: 'prompt', taskId: 's1', text: 'Hi' }));
     expect(deps.prompt).not.toHaveBeenCalled();
     expect(calls.some((c) => c.path.endsWith('/claim'))).toBe(false);
   });
 
   it('leaves a prompt alone when this machine doesn’t have the workspace', async () => {
     const { desk, deps, calls } = setup({ hasWorkspace: vi.fn(async () => false) });
-    await desk.onMessage(ask({ kind: 'prompt', sessionId: 's1', text: 'Hi' }));
-    expect(calls.map((c) => c.path)).toEqual(['/api/sessions/s1']);
+    await desk.onMessage(ask({ kind: 'prompt', taskId: 's1', text: 'Hi' }));
+    expect(calls.map((c) => c.path)).toEqual(['/api/tasks/s1']);
     expect(deps.prompt).not.toHaveBeenCalled();
   });
 });

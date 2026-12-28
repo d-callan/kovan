@@ -42,7 +42,7 @@ import type { PluginManager } from './plugins.js';
 import type { SubagentRunner } from '@kovan/runner';
 import type { ArenaRunner } from './arena.js';
 import { changeImpact } from '@kovan/runner';
-import type { Session, SessionPr } from '@kovan/shared';
+import type { Task, TaskPr } from '@kovan/shared';
 
 const str = z.string();
 const paths = z.array(z.string()).max(10_000);
@@ -229,40 +229,40 @@ const ARGS: { [C in InvokeChannel]: z.ZodType<Parameters<InvokeContract[C]>> } =
   ]),
   'agent:steer': z.tuple([str, str.min(1).max(10_000)]),
   'agent:mention': z.tuple([str, z.string().uuid(), str.max(80), str.min(1).max(10_000)]),
-  'session:lane': z.tuple([
+  'task:lane': z.tuple([
     z.object({ id: z.string().uuid(), workspaceId: z.string().uuid(), title: str.max(200) }),
     AgentOptionSchema,
   ]),
-  'session:precheck': z.tuple([
+  'task:precheck': z.tuple([
     z.object({
-      sessionId: z.string().uuid().optional(),
+      taskId: z.string().uuid().optional(),
       workspaceId: z.string().uuid(),
       branch: str.max(200).nullable(),
       agent: AgentOptionSchema,
     }),
   ]),
-  'session:switchBranch': z.tuple([str.min(1).max(200)]),
-  'session:currentBranch': z.tuple([]),
-  'session:finalDiff': z.tuple([str.min(1).max(200)]),
-  'session:follow': z.tuple([z.string().uuid()]),
+  'task:switchBranch': z.tuple([str.min(1).max(200)]),
+  'task:currentBranch': z.tuple([]),
+  'task:finalDiff': z.tuple([str.min(1).max(200)]),
+  'task:follow': z.tuple([z.string().uuid()]),
   'git:head': z.tuple([]),
   'brain:verifyAnchors': z.tuple([]),
   'repo:connectAgents': z.tuple([]),
   'repo:agentsConnected': z.tuple([]),
-  'session:steer': z.tuple([z.string().uuid(), z.string().uuid(), str.min(1).max(10_000)]),
-  'session:takeover': z.tuple([z.string().uuid(), z.string().uuid()]),
-  'session:continue': z.tuple([z.string().uuid()]),
-  'session:handoff': z.tuple([z.string().uuid(), z.string().uuid()]),
+  'task:steer': z.tuple([z.string().uuid(), z.string().uuid(), str.min(1).max(10_000)]),
+  'task:takeover': z.tuple([z.string().uuid(), z.string().uuid()]),
+  'task:continue': z.tuple([z.string().uuid()]),
+  'task:handoff': z.tuple([z.string().uuid(), z.string().uuid()]),
   'overlap:check': z.tuple([
     z.object({ text: str.max(20_000), paths: z.array(str.max(500)).max(200) }),
   ]),
-  'session:unfollow': z.tuple([z.string().uuid()]),
-  'session:checkout': z.tuple([checkoutInput]),
-  'session:checkoutOf': z.tuple([checkoutInput]),
-  'session:removeCheckout': z.tuple([z.string().uuid()]),
+  'task:unfollow': z.tuple([z.string().uuid()]),
+  'task:checkout': z.tuple([checkoutInput]),
+  'task:checkoutOf': z.tuple([checkoutInput]),
+  'task:removeCheckout': z.tuple([z.string().uuid()]),
   'sync:attach': z.tuple([
     z.object({
-      sessionId: z.string().uuid(),
+      taskId: z.string().uuid(),
       workspaceId: z.string().uuid(),
       branch: str.min(1).max(200),
     }),
@@ -589,7 +589,7 @@ export function registerIpc(deps: IpcDeps): void {
     const me = deps.brain.status();
     if (session && me.connection === 'online' && me.user) {
       try {
-        await deps.brain.request('POST', `/api/sessions/${session.id}/approvals`, {
+        await deps.brain.request('POST', `/api/tasks/${session.id}/approvals`, {
           laneUserId: me.user.id,
           requestId: approvalId,
           approved,
@@ -621,12 +621,12 @@ export function registerIpc(deps: IpcDeps): void {
     const call = await agents(ctx).mentionContext(root, id, me.name);
     const { id: requestId } = await deps.brain.request<{ id: string }>(
       'POST',
-      `/api/sessions/${call.sessionId}/mention`,
+      `/api/tasks/${call.taskId}/mention`,
       { agentId, text, context: call.context, reply: { kind: 'lane', laneUserId: me.id } },
     );
     await agents(ctx).recordMention(root, id, { agentId, name, text, requestId });
   });
-  handle('session:lane', async (ctx, session, agent) => {
+  handle('task:lane', async (ctx, session, agent) => {
     const root = ctx.requireRoot();
     const existing = await agents(ctx).laneOf(root, session.id);
     if (existing) return existing;
@@ -646,7 +646,7 @@ export function registerIpc(deps: IpcDeps): void {
       session,
     );
   });
-  handle('session:precheck', async (ctx, input): Promise<JoinCheck> => {
+  handle('task:precheck', async (ctx, input): Promise<JoinCheck> => {
     const bound = (await deps.bindings.all())[input.workspaceId];
     if (!bound)
       return {
@@ -658,7 +658,7 @@ export function registerIpc(deps: IpcDeps): void {
     // The main checkout, or this session's own worktree.
     const here =
       ws &&
-      (ws.session ? ws.session.id === input.sessionId : ws.root === bound) &&
+      (ws.session ? ws.session.id === input.taskId : ws.root === bound) &&
       (ws.repoRoot ?? ws.root) === bound;
     if (!here || !ws)
       return {
@@ -694,36 +694,34 @@ export function registerIpc(deps: IpcDeps): void {
     }
     return { ok: true };
   });
-  handle('session:switchBranch', (ctx, branch) => switchToBranch(requireGitRoot(ctx), branch));
-  handle('session:currentBranch', (ctx) => {
+  handle('task:switchBranch', (ctx, branch) => switchToBranch(requireGitRoot(ctx), branch));
+  handle('task:currentBranch', (ctx) => {
     const root = gitRoot(ctx);
     return root ? currentBranch(root) : null;
   });
-  handle('session:finalDiff', (ctx, base) => {
+  handle('task:finalDiff', (ctx, base) => {
     const root = gitRoot(ctx);
     return root ? finalDiff(root, base) : null;
   });
-  handle('session:follow', (_ctx, sessionId) => deps.brain.followSession(sessionId));
+  handle('task:follow', (_ctx, taskId) => deps.brain.followSession(taskId));
   handle('repo:connectAgents', (ctx) => deps.connectRepo(requireGitRoot(ctx)));
   handle('repo:agentsConnected', (ctx) => {
     const root = gitRoot(ctx);
     return root ? isConnected(root) : false;
   });
-  handle('session:steer', async (ctx, sessionId, laneUserId, text) => {
+  handle('task:steer', async (ctx, taskId, laneUserId, text) => {
     const me = deps.brain.status().user?.id;
-    const local = ctx.agents?.laneConversation(sessionId);
+    const local = ctx.agents?.laneConversation(taskId);
     if (laneUserId === me && local)
       return { sent: ctx.agents!.steer(local, { id: randomUUID(), text }) };
     // Use the HTTP endpoint rather than fire-and-forget websocket steering: authorization,
     // offline-host and ended-session failures come back here instead of disappearing silently.
-    await deps.brain.request('POST', `/api/sessions/${sessionId}/steer`, { laneUserId, text });
+    await deps.brain.request('POST', `/api/tasks/${taskId}/steer`, { laneUserId, text });
     return { sent: true };
   });
-  handle('session:takeover', (_ctx, sessionId, laneUserId) =>
-    deps.flow.takeover(sessionId, laneUserId),
-  );
-  handle('session:continue', (_ctx, handoffId) => deps.flow.continueWith(handoffId));
-  handle('session:handoff', (_ctx, sessionId, toUserId) => deps.flow.handoff(sessionId, toUserId));
+  handle('task:takeover', (_ctx, taskId, laneUserId) => deps.flow.takeover(taskId, laneUserId));
+  handle('task:continue', (_ctx, handoffId) => deps.flow.continueWith(handoffId));
+  handle('task:handoff', (_ctx, taskId, toUserId) => deps.flow.handoff(taskId, toUserId));
   handle('overlap:check', async (ctx, input) => {
     const root = ctx.workspace?.root;
     const workspaceId = root ? await deps.bindings.idFor(root) : null;
@@ -752,16 +750,16 @@ export function registerIpc(deps: IpcDeps): void {
     if (head) checkedHead.set(root, head);
     return result;
   });
-  handle('session:unfollow', (_ctx, sessionId) => deps.brain.unfollowSession(sessionId));
+  handle('task:unfollow', (_ctx, taskId) => deps.brain.unfollowSession(taskId));
 
   // ---------- Phase 9: checkouts, sync, subagents, finishing ----------
 
-  handle('session:checkout', (_ctx, session) => deps.checkouts.ensure(session));
-  handle('session:checkoutOf', (_ctx, session) => deps.checkouts.existing(session));
-  handle('session:removeCheckout', async (ctx, sessionId) => {
-    if (ctx.workspace?.session?.id === sessionId)
+  handle('task:checkout', (_ctx, session) => deps.checkouts.ensure(session));
+  handle('task:checkoutOf', (_ctx, session) => deps.checkouts.existing(session));
+  handle('task:removeCheckout', async (ctx, taskId) => {
+    if (ctx.workspace?.session?.id === taskId)
       throw new Error("Open another folder first: this window shows the task's checkout.");
-    await deps.checkouts.remove(sessionId);
+    await deps.checkouts.remove(taskId);
   });
   handle('sync:attach', (ctx, link) => deps.sessionSync.attach(requireGitRoot(ctx), link));
   handle('sync:state', (ctx) => {
@@ -791,7 +789,7 @@ export function registerIpc(deps: IpcDeps): void {
     if (!native && !kovanStep)
       throw new Error('Subagents need a Kovan model in the agent execution order.');
     return deps.subagents.start({
-      sessionId: config.session.id,
+      taskId: config.session.id,
       parentRoot: config.root,
       task,
       model: native ? config.model : kovanStep!.model,
@@ -813,43 +811,43 @@ export function registerIpc(deps: IpcDeps): void {
       .map((line) => line.slice(3).split(' -> ').pop()!.replace(/^"|"$/g, ''));
     return changeImpact(root, changed);
   });
-  handle('pr:create', async (ctx, sessionId, input) => {
+  handle('pr:create', async (ctx, taskId, input) => {
     const root = requireGitRoot(ctx);
     const head = await currentBranch(root);
     if (!head) throw new Error('Check out the task branch to open a pull request.');
     // GitHub needs the branch on the remote first.
     await gitEngine.push(root);
     // A session started for an issue closes it when its pull request merges.
-    const { session } = await deps.brain.request<{ session: Session }>(
+    const { task: session } = await deps.brain.request<{ task: Task }>(
       'GET',
-      `/api/sessions/${sessionId}`,
+      `/api/tasks/${taskId}`,
     );
     const body = bodyClosing(input.body, session.issue);
     const pr = await deps.github.createPr(root, { ...input, body, head });
-    await deps.brain.request('POST', `/api/sessions/${sessionId}/pr`, pr);
+    await deps.brain.request('POST', `/api/tasks/${taskId}/pr`, pr);
     return pr;
   });
   handle('arena:start', (ctx, request) => deps.arena.start(requireGitRoot(ctx), request));
   handle('arena:stop', () => deps.arena.stop());
   handle('arena:running', () => deps.arena.isRunning());
   handle('arena:runs', () => deps.arena.runs());
-  handle('pr:refresh', async (ctx, sessionId) => {
+  handle('pr:refresh', async (ctx, taskId) => {
     const root = requireGitRoot(ctx);
-    const { session } = await deps.brain.request<{ session: Session }>(
+    const { task: session } = await deps.brain.request<{ task: Task }>(
       'GET',
-      `/api/sessions/${sessionId}`,
+      `/api/tasks/${taskId}`,
     );
     if (!session.pr) return null;
     const state = await deps.github.prState(root, session.pr.number);
     if (state === session.pr.state) return session.pr;
-    const pr: SessionPr = { ...session.pr, state };
+    const pr: TaskPr = { ...session.pr, state };
     // A merged PR completes the session; its final diff is what this checkout holds.
     const base = await gitEngine
       .git(root, ['rev-parse', '--abbrev-ref', 'origin/HEAD'])
       .then((r) => r.trim().replace(/^origin\//, ''))
       .catch(() => 'main');
     const diff = state === 'merged' ? await finalDiff(root, base).catch(() => null) : null;
-    await deps.brain.request('POST', `/api/sessions/${sessionId}/pr`, { ...pr, diff });
+    await deps.brain.request('POST', `/api/tasks/${taskId}/pr`, { ...pr, diff });
     return pr;
   });
   handle('models:list', (ctx, refresh) => agents(ctx).models(refresh));

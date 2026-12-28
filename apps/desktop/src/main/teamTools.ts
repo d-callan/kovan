@@ -8,7 +8,7 @@ import type {
   Outcome,
   PathLock,
   Plan,
-  Session,
+  Task,
   Workspace,
 } from '@kovan/shared';
 import { isFullOrgRole, taskDraftGraphProblem } from '@kovan/shared';
@@ -133,10 +133,9 @@ export class TeamTools {
     ).memories;
   }
 
-  private async plan(sessionId: string): Promise<Plan | null> {
+  private async plan(taskId: string): Promise<Plan | null> {
     try {
-      return (await this.brain.request<{ plan: Plan }>('GET', `/api/sessions/${sessionId}/plan`))
-        .plan;
+      return (await this.brain.request<{ plan: Plan }>('GET', `/api/tasks/${taskId}/plan`)).plan;
     } catch {
       return null;
     }
@@ -164,10 +163,10 @@ export class TeamTools {
   private planBlock(plan: Plan, session: SessionLink, members: Map<string, string>): string[] {
     if (plan.steps.length === 0)
       return [
-        `Session "${session.title}": no plan yet. For big tasks, propose steps with propose_split.`,
+        `Task "${session.title}": no plan yet. For big tasks, propose steps with propose_split.`,
       ];
     return [
-      `Session "${session.title}" plan (work belongs to people; claim a free step with claim_plan_step before working on it):`,
+      `Task "${session.title}" plan (work belongs to people; claim a free step with claim_plan_step before working on it):`,
       ...plan.steps.map(
         (s, i) =>
           `${i + 1}. [${s.status}] ${s.title} (${s.ownerId ? `owner: ${members.get(s.ownerId) ?? 'a teammate'}` : 'unowned'}; id ${s.id})`,
@@ -195,7 +194,7 @@ export class TeamTools {
       const { outcomes } = await this.brain
         .request<{ outcomes: Outcome[] }>('GET', `/api/workspaces/${workspaceId}/flow`)
         .catch(() => ({ outcomes: [] as Outcome[] }));
-      const unknown = outcomes.filter((o) => o.sessionId === session.id);
+      const unknown = outcomes.filter((o) => o.taskId === session.id);
       if (unknown.length)
         lines.push(
           'Outcome unknown (cut off mid-flight; NEVER run these again until a person records what happened):',
@@ -255,9 +254,9 @@ export class TeamTools {
           `- ${m.name}${m.githubLogin ? ` (@${m.githubLogin})` : ''}, ${m.role}, ${state}${m.userId === me ? ' (you are acting for this person)' : ''}`,
         );
       }
-      const { sessions } = await this.brain.request<{ sessions: Session[] }>(
+      const { tasks: sessions } = await this.brain.request<{ tasks: Task[] }>(
         'GET',
-        `/api/workspaces/${workspaceId}/sessions`,
+        `/api/workspaces/${workspaceId}/tasks`,
       );
       if (sessions.length) {
         lines.push('Live sessions:');
@@ -361,7 +360,7 @@ export class TeamTools {
           if (steps.length === 0) return { text: 'Give at least one step.', isError: true };
           const { plan } = await this.brain.request<{ plan: Plan }>(
             'POST',
-            `/api/sessions/${caller.session.id}/plan/steps`,
+            `/api/tasks/${caller.session.id}/plan/steps`,
             {
               steps: steps.slice(0, 30).map((s) => ({
                 title: String(s['title'] ?? '').slice(0, 200) || 'Step',
@@ -392,7 +391,7 @@ export class TeamTools {
           );
           if (!member)
             return { text: `No one called "${to}" is in this workspace.`, isError: true };
-          await this.brain.request('POST', `/api/sessions/${caller.session.id}/plan/steps`, {
+          await this.brain.request('POST', `/api/tasks/${caller.session.id}/plan/steps`, {
             steps: [
               {
                 title: String(args['title'] ?? 'Work item').slice(0, 200),
@@ -425,9 +424,9 @@ export class TeamTools {
         text: 'There is no project task here, so there is no project to decompose. Ask the person where the work belongs.',
         isError: true,
       };
-    const { session } = await this.brain.request<{ session: Session }>(
+    const { task: session } = await this.brain.request<{ task: Task }>(
       'GET',
-      `/api/sessions/${caller.session.id}`,
+      `/api/tasks/${caller.session.id}`,
     );
     if (!session.projectId)
       return {
@@ -523,7 +522,7 @@ export class TeamTools {
       return { text: 'Every dependency position needs to be a whole number.', isError: true };
     const problem = taskDraftGraphProblem(tasks);
     if (problem) return { text: problem, isError: true };
-    const { sessions } = await this.brain.request<{ sessions: Session[] }>(
+    const { tasks: sessions } = await this.brain.request<{ tasks: Task[] }>(
       'POST',
       `/api/projects/${session.projectId}/task-drafts`,
       { tasks },
@@ -544,7 +543,7 @@ export class TeamTools {
   ): Promise<TeamToolResult> {
     if (!caller.session)
       return { text: 'There is no shared session here; leave a comment instead.', isError: true };
-    const sessionId = caller.session.id;
+    const taskId = caller.session.id;
     const text = String(args['text'] ?? '').trim();
     if (!text) return { text: 'Write the message in text.', isError: true };
     const to = String(args['to'] ?? '')
@@ -554,9 +553,9 @@ export class TeamTools {
       (m) => m.githubLogin?.toLowerCase() === to || m.name.toLowerCase() === to,
     );
     if (!member) return { text: `No one called "${to}" is in this workspace.`, isError: true };
-    const { session } = await this.brain.request<{ session: Session }>(
+    const { task: session } = await this.brain.request<{ task: Task }>(
       'GET',
-      `/api/sessions/${sessionId}`,
+      `/api/tasks/${taskId}`,
     );
     if (!session.participants.some((p) => p.userId === member.userId && p.mode === 'join'))
       return {
@@ -564,7 +563,7 @@ export class TeamTools {
         isError: true,
       };
     try {
-      await this.brain.request('POST', `/api/sessions/${sessionId}/steer`, {
+      await this.brain.request('POST', `/api/tasks/${taskId}/steer`, {
         laneUserId: member.userId,
         text: text.slice(0, 10_000),
       });
@@ -610,7 +609,7 @@ export class TeamTools {
         snippet: startLine && endLine && content ? snippetAt(content, startLine, endLine) : null,
         commit,
         byAgent: caller.agent,
-        sessionId: caller.session?.id ?? null,
+        taskId: caller.session?.id ?? null,
         replacesId:
           typeof args['replaces'] === 'string' && args['replaces'] ? args['replaces'] : null,
         rationale:

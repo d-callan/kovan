@@ -435,7 +435,7 @@ export function registerApiRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.get('/api/workspaces/:id', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = req.params as { id: string };
-    await authorize(db, id, user.id, 'session.view');
+    await authorize(db, id, user.id, 'task.view');
     return { workspace: await workspaceFor(user.id, id) };
   });
 
@@ -528,7 +528,7 @@ export function registerApiRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.get('/api/workspaces/:id/members', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = req.params as { id: string };
-    const role = await authorize(db, id, user.id, 'session.view');
+    const role = await authorize(db, id, user.id, 'task.view');
     const rows = await db
       .select({
         userId: users.id,
@@ -885,7 +885,7 @@ export function registerApiRoutes(app: FastifyInstance, ctx: AppContext): void {
     const user = await requireUser(ctx, req);
     const report = UsageReportSchema.parse(req.body);
     // Usage can only be filed against a workspace the person belongs to.
-    if (report.workspaceId) await authorize(db, report.workspaceId, user.id, 'session.view');
+    if (report.workspaceId) await authorize(db, report.workspaceId, user.id, 'task.view');
     await db.insert(usageRecords).values(
       report.records.map((r) => ({
         ...r,

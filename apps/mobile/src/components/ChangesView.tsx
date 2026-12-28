@@ -1,4 +1,4 @@
-import { mentionedTeammate, type Comment, type LaneEvent, type Session } from '@kovan/shared';
+import { mentionedTeammate, type Comment, type LaneEvent, type Task } from '@kovan/shared';
 import { ChevronDown, ChevronRight, ExternalLink, GitPullRequest } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import {
@@ -65,7 +65,7 @@ export function ChangesView({
   lanes,
   canComment,
 }: {
-  session: Session;
+  session: Task;
   lanes: Record<string, LaneEvent[]>;
   canComment: boolean;
 }) {
@@ -240,7 +240,7 @@ function asTarget(c: CodeComment): Target {
   return { path: c.anchor.path, line: c.anchor.endLine, text: '', commit: null };
 }
 
-function PrCard({ pr }: { pr: NonNullable<Session['pr']> }) {
+function PrCard({ pr }: { pr: NonNullable<Task['pr']> }) {
   useLocale();
   const color =
     pr.state === 'merged' ? colors.purple : pr.state === 'open' ? colors.okSoft : colors.fg3;
@@ -510,7 +510,7 @@ function CommentSheet({
   onClose,
   onSaved,
 }: {
-  session: Session;
+  session: Task;
   target: Target;
   onClose(): void;
   onSaved(comment: Comment): void;
@@ -542,7 +542,7 @@ function CommentSheet({
         'POST',
         `/api/workspaces/${session.workspaceId}/comments`,
         {
-          sessionId: session.id,
+          taskId: session.id,
           parentId: target.parent?.id ?? null,
           anchor,
           kind: 'comment',
@@ -560,7 +560,7 @@ function CommentSheet({
         ].join('\n');
         const code =
           'snippet' in anchor && anchor.snippet ? `\n\nThe code:\n${anchor.snippet}` : '';
-        await api('POST', `/api/sessions/${session.id}/mention`, {
+        await api('POST', `/api/tasks/${session.id}/mention`, {
           agentId: called.id,
           text: body.trim(),
           context: `A comment thread on ${where}:\n${thread}${code}`,

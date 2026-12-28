@@ -659,7 +659,7 @@ export function Chat({
   // A reply worth tracking becomes an issue in this checkout's repository.
   const repoOpen = useStore((s) => Boolean(s.workspace?.isRepo));
   const sessionTitle = useStore((s) => {
-    const id = s.room?.sessionId;
+    const id = s.room?.taskId;
     return id
       ? (Object.values(s.sessions)
           .flat()
@@ -1051,27 +1051,27 @@ function OverlapCard({
   return (
     <div className="overlap-card">
       {warnings.map((w) => (
-        <div key={w.sessionId} className="overlap-row">
+        <div key={w.taskId} className="overlap-row">
           <CircleAlert size={14} className={w.kind === 'overlapping' ? 'warn' : 'muted'} />
           <div className="overlap-text">
             <b>{w.kind === 'overlapping' ? 'Overlapping' : 'Related'}:</b>{' '}
             {w.people.join(', ') || 'A teammate'} in “{w.title}”: {w.reason}.
             <div className="overlap-actions">
-              <button className="link-btn" onClick={() => void openSession(w.sessionId)}>
+              <button className="link-btn" onClick={() => void openSession(w.taskId)}>
                 Join
               </button>
               <button
                 className="link-btn"
                 title="Add your task to their plan, owned by you"
                 onClick={() =>
-                  void addSteps(w.sessionId, [
+                  void addSteps(w.taskId, [
                     { title: task.split('\n')[0]!.slice(0, 200), ownerId: me },
                   ]).then((ok) => ok && onDismiss())
                 }
               >
                 Split
               </button>
-              <button className="link-btn" onClick={() => void openSession(w.sessionId)}>
+              <button className="link-btn" onClick={() => void openSession(w.taskId)}>
                 Coordinate
               </button>
             </div>

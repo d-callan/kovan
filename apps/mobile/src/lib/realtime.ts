@@ -114,7 +114,7 @@ export class Live {
   followSession(id: string): () => void {
     const count = this.sessions.get(id) ?? 0;
     this.sessions.set(id, count + 1);
-    if (count === 0) this.send({ type: 'session.subscribe', sessionId: id });
+    if (count === 0) this.send({ type: 'task.subscribe', taskId: id });
     let done = false;
     return () => {
       if (done) return;
@@ -122,13 +122,13 @@ export class Live {
       const left = (this.sessions.get(id) ?? 1) - 1;
       if (left > 0) return void this.sessions.set(id, left);
       this.sessions.delete(id);
-      this.send({ type: 'session.unsubscribe', sessionId: id });
+      this.send({ type: 'task.unsubscribe', taskId: id });
     };
   }
 
   /** Asks again for a followed session's snapshot (another screen opened it and needs one). */
   snapshot(id: string): void {
-    if (this.sessions.has(id)) this.send({ type: 'session.subscribe', sessionId: id });
+    if (this.sessions.has(id)) this.send({ type: 'task.subscribe', taskId: id });
   }
 
   private ask(): void {
@@ -194,8 +194,7 @@ export class Live {
         this.ready = true;
         // A fresh socket follows nothing: say again what this phone watches.
         for (const id of this.workspaces) this.send({ type: 'subscribe', workspaceId: id });
-        for (const id of this.sessions.keys())
-          this.send({ type: 'session.subscribe', sessionId: id });
+        for (const id of this.sessions.keys()) this.send({ type: 'task.subscribe', taskId: id });
         this.options.onConnection('online');
         this.options.onOnline();
       }

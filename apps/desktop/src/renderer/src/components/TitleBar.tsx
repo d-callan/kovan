@@ -84,7 +84,7 @@ function NewMenu() {
           <button
             role="menuitem"
             onClick={run(() => {
-              showView('sessions');
+              showView('tasks');
               openNewSession();
             })}
           >

@@ -1,4 +1,4 @@
-import type { ReplayEvent, Session, TaskState } from '@kovan/shared';
+import type { ReplayEvent, Task, TaskState } from '@kovan/shared';
 import { pressable } from './ui';
 import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
@@ -81,7 +81,7 @@ function stateAt(events: ReplayEvent[]) {
  * A session's replay: everything the Brain recorded and the agents did, in order, with a
  * scrubber to see where things stood at any moment. Read only: it runs nothing.
  */
-export function ReplayView({ session }: { session: Session }) {
+export function ReplayView({ session }: { session: Task }) {
   const [events, setEvents] = useState<ReplayEvent[] | null>(null);
   const [cursor, setCursor] = useState(0);
   const [filter, setFilter] = useState<Filter>('all');
@@ -89,7 +89,7 @@ export function ReplayView({ session }: { session: Session }) {
 
   const load = () =>
     void (
-      api.invoke('brain:request', 'GET', `/api/sessions/${session.id}/replay`) as Promise<{
+      api.invoke('brain:request', 'GET', `/api/tasks/${session.id}/replay`) as Promise<{
         events: ReplayEvent[];
       }>
     )

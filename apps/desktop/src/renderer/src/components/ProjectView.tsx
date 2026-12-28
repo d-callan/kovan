@@ -3,7 +3,7 @@ import {
   TASK_LIFECYCLE_STATES,
   canMoveTaskLifecycle,
   type Machine,
-  type Session,
+  type Task,
   type TaskLifecycleState,
 } from '@kovan/shared';
 import { ArrowLeft, Bot, Check, Plus, Users } from 'lucide-react';
@@ -48,17 +48,17 @@ const TASK_STATE_LABEL: Record<TaskLifecycleState, string> = {
 };
 
 /** Project tasks that must still finish or be archived before this one starts. */
-function unfinishedDependencies(task: Session, sessions: Session[]): Session[] {
+function unfinishedDependencies(task: Task, sessions: Task[]): Task[] {
   return task.dependsOn
     .map((id) => sessions.find((candidate) => candidate.id === id))
     .filter(
-      (dependency): dependency is Session =>
+      (dependency): dependency is Task =>
         Boolean(dependency) && !['done', 'archived'].includes(dependency!.taskState),
     );
 }
 
 /** Deliberate lifecycle control beside a project task row; execution itself stays in the room. */
-function TaskLifecycleSelect({ projectId, session }: { projectId: string; session: Session }) {
+function TaskLifecycleSelect({ projectId, session }: { projectId: string; session: Task }) {
   const choices = TASK_LIFECYCLE_STATES.filter(
     (state) =>
       canMoveTaskLifecycle(session.taskState, state) &&
@@ -90,7 +90,7 @@ function TaskLifecycleSelect({ projectId, session }: { projectId: string; sessio
   );
 }
 
-function DraftReviewActions({ projectId, session }: { projectId: string; session: Session }) {
+function DraftReviewActions({ projectId, session }: { projectId: string; session: Task }) {
   const [confirmReject, setConfirmReject] = useState(false);
   const [busy, setBusy] = useState(false);
   const move = (state: TaskLifecycleState) => {
@@ -137,8 +137,8 @@ function DelegateTaskDialog({
   onClose,
 }: {
   projectId: string;
-  session: Session;
-  blockers: Session[];
+  session: Task;
+  blockers: Task[];
   onClose(): void;
 }) {
   const [machines, setMachines] = useState<Machine[] | null>(null);
@@ -287,7 +287,7 @@ function TaskOwnerDialog({
   onClose,
 }: {
   projectId: string;
-  session: Session;
+  session: Task;
   ownerCandidates: { id: string; name: string }[];
   onClose(): void;
 }) {
@@ -371,8 +371,8 @@ function EditTaskDraftDialog({
   onClose,
 }: {
   projectId: string;
-  session: Session;
-  tasks: Session[];
+  session: Task;
+  tasks: Task[];
   ownerCandidates: { id: string; name: string }[];
   onClose(): void;
 }) {
@@ -510,7 +510,7 @@ function EditTaskDraftDialog({
 }
 
 /** Combines the surviving draft's detail with the scope evidence of drafts selected for merge. */
-function composedMergedDetail(target: Session, sources: Session[]): string {
+function composedMergedDetail(target: Task, sources: Task[]): string {
   const parts = [];
   if (target.detail.trim()) parts.push(target.detail.trim());
   for (const source of sources) {
@@ -534,8 +534,8 @@ function MergeTaskDraftDialog({
   onClose,
 }: {
   projectId: string;
-  session: Session;
-  tasks: Session[];
+  session: Task;
+  tasks: Task[];
   ownerCandidates: { id: string; name: string }[];
   onClose(): void;
 }) {
@@ -805,10 +805,10 @@ export function ProjectView() {
   const workspaceId = home?.project?.workspaceId ?? null;
   const orgId = home?.project?.orgId ?? null;
   const memberEntry = useStore((s) => (workspaceId ? s.members[workspaceId] : undefined));
-  const [delegating, setDelegating] = useState<Session | null>(null);
-  const [editing, setEditing] = useState<Session | null>(null);
-  const [merging, setMerging] = useState<Session | null>(null);
-  const [assigning, setAssigning] = useState<Session | null>(null);
+  const [delegating, setDelegating] = useState<Task | null>(null);
+  const [editing, setEditing] = useState<Task | null>(null);
+  const [merging, setMerging] = useState<Task | null>(null);
+  const [assigning, setAssigning] = useState<Task | null>(null);
   const [orgOwners, setOrgOwners] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => {
     if (workspaceId && !memberEntry) void reloadMembers(workspaceId);
@@ -843,7 +843,7 @@ export function ProjectView() {
   return (
     <div className="page project-page">
       <div className="page-header">
-        <button className="btn btn-sm" onClick={() => showView('sessions')}>
+        <button className="btn btn-sm" onClick={() => showView('tasks')}>
           <ArrowLeft size={13} /> {t('Tasks')}
         </button>
         <h1 className="page-title">

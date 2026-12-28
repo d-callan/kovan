@@ -24,8 +24,8 @@ export function registerOrganizationRoutes(app: FastifyInstance, ctx: AppContext
       .parse(req.params);
     const { role } = z.object({ role: OrgRoleSchema }).parse(req.body);
     await ctx.organizations.changeRole(id, user.id, userId, role);
-    for (const sessionId of await ctx.sessions.organizationAccessChanged(id, userId))
-      ctx.hub.dropSession(userId, sessionId);
+    for (const taskId of await ctx.sessions.organizationAccessChanged(id, userId))
+      ctx.hub.dropTask(userId, taskId);
     await audit.record({
       orgId: id,
       actor: user,
@@ -43,8 +43,8 @@ export function registerOrganizationRoutes(app: FastifyInstance, ctx: AppContext
       .object({ id: z.string().uuid(), userId: z.string().uuid() })
       .parse(req.params);
     const role = await ctx.organizations.removeMember(id, user.id, userId);
-    for (const sessionId of await ctx.sessions.organizationAccessChanged(id, userId))
-      ctx.hub.dropSession(userId, sessionId);
+    for (const taskId of await ctx.sessions.organizationAccessChanged(id, userId))
+      ctx.hub.dropTask(userId, taskId);
     await audit.record({
       orgId: id,
       actor: user,

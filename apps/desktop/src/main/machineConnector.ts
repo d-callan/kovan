@@ -1,5 +1,5 @@
 import { getRemoteUrl } from '@kovan/git-engine';
-import type { Machine, MachineAgent, MachineRun, Session, Workspace } from '@kovan/shared';
+import type { Machine, MachineAgent, MachineRun, Task, Workspace } from '@kovan/shared';
 import { hostname } from 'node:os';
 import type { AgentAccount, AgentOption, ExternalHarness } from '../shared/agent.js';
 import { EXTERNAL_HARNESSES } from '../shared/agent.js';
@@ -14,21 +14,21 @@ export interface MachineConnectorDeps {
   externalAgents(): Promise<ExternalAgent[]>;
   accounts(): Promise<AgentAccount[]>;
   /** The session's checkout on this machine, made when needed. */
-  checkout(session: Session): Promise<string>;
+  checkout(session: Task): Promise<string>;
   /** Starts or steers the person's lane in the session on this machine. */
   prompt(
-    session: Session,
+    session: Task,
     text: string,
     execution?: { harness: string; model: string | null },
   ): Promise<unknown>;
   /** Whether the person's lane for this session is actively running on this machine. */
-  laneRunning(sessionId: string): boolean;
+  laneRunning(taskId: string): boolean;
   /** The lane's latest complete agent text for a session, when one is live here. */
-  laneReply(sessionId: string): string | null;
+  laneReply(taskId: string): string | null;
   /** The local lane process/conversation id for a session, when it is live here. */
-  laneId(sessionId: string): string | null;
+  laneId(taskId: string): string | null;
   /** Stops the local lane process for a session, when it is live here. */
-  stopLane(sessionId: string): boolean;
+  stopLane(taskId: string): boolean;
   appVersion: string;
   /** Test hook: one report every this many milliseconds. */
   intervalMs?: number;
@@ -78,8 +78,8 @@ export class MachineConnector {
   }
 
   /** Whether this machine is the registered executor for a session. */
-  isAssigned(sessionId: string): boolean {
-    return this.assigned.has(sessionId);
+  isAssigned(taskId: string): boolean {
+    return this.assigned.has(taskId);
   }
 
   /** Sign-in, a new binding or a settings change asks for a report soon. */
@@ -118,10 +118,10 @@ export class MachineConnector {
             agents,
             repos: orgRepos.map(({ remote, path }) => ({ remote, path })),
             activeRuns: [...this.assigned]
-              .map((sessionId) => ({ sessionId, runId: this.runIds.get(sessionId) }))
+              .map((taskId) => ({ taskId, runId: this.runIds.get(taskId) }))
               .filter(
-                (x): x is { sessionId: string; runId: string } =>
-                  Boolean(x.runId) && this.deps.laneRunning(x.sessionId),
+                (x): x is { taskId: string; runId: string } =>
+                  Boolean(x.runId) && this.deps.laneRunning(x.taskId),
               )
               .map((x) => x.runId),
           };
@@ -134,7 +134,7 @@ export class MachineConnector {
               )
             : await this.deps.request<Registration>('POST', `/api/orgs/${orgId}/machines`, body);
           this.machineIds.set(orgId, response.machine.id);
-          for (const run of response.runs) assigned.add(run.sessionId);
+          for (const run of response.runs) assigned.add(run.taskId);
           await Promise.all(response.runs.map((run) => this.prepare(run)));
         } catch (error) {
           if ((error as { status?: number }).status === 404) this.machineIds.delete(orgId);
@@ -155,13 +155,13 @@ export class MachineConnector {
 
   /** Claims or maintains one assignment after materializing its checkout. */
   private async prepare(run: MachineRun): Promise<void> {
-    this.runIds.set(run.sessionId, run.id);
-    const ready = await this.checkout(run.sessionId);
+    this.runIds.set(run.taskId, run.id);
+    const ready = await this.checkout(run.taskId);
     if (!ready) return;
 
     if (run.cancellationRequestedAt) {
-      this.deps.stopLane(run.sessionId);
-      await this.report(run, 'cancelled', { processId: this.deps.laneId(run.sessionId) });
+      this.deps.stopLane(run.taskId);
+      await this.report(run, 'cancelled', { processId: this.deps.laneId(run.taskId) });
       this.launched.delete(run.id);
       return;
     }
@@ -172,12 +172,12 @@ export class MachineConnector {
       // restore its reply capture without starting duplicate work. Server-side lane capture
       // now normally wins this race; this remains the connector-side fallback.
       try {
-        const session = await this.session(run.sessionId);
+        const session = await this.session(run.taskId);
         if (session.kind === 'planning') {
-          const existing = this.awaitingReply.get(run.sessionId);
-          this.awaitingReply.set(run.sessionId, {
+          const existing = this.awaitingReply.get(run.taskId);
+          this.awaitingReply.set(run.taskId, {
             runId: run.id,
-            seenRunning: existing?.seenRunning || this.deps.laneRunning(run.sessionId),
+            seenRunning: existing?.seenRunning || this.deps.laneRunning(run.taskId),
           });
         }
       } catch (error) {
@@ -194,40 +194,40 @@ export class MachineConnector {
     }
 
     try {
-      const session = await this.session(run.sessionId);
+      const session = await this.session(run.taskId);
       const execution = run.harness ? { harness: run.harness, model: run.model } : undefined;
       // Instructions can be steered into an already-running lane, but a lane this connector
       // launched must not receive the same assignment repeatedly.
-      if (!(this.launched.has(run.id) && this.deps.laneRunning(run.sessionId)))
+      if (!(this.launched.has(run.id) && this.deps.laneRunning(run.taskId)))
         await this.deps.prompt(session, instructions, execution);
       this.launched.add(run.id);
-      await this.report(run, 'started', { processId: this.deps.laneId(run.sessionId) });
+      await this.report(run, 'started', { processId: this.deps.laneId(run.taskId) });
       if (session.kind === 'planning')
-        this.awaitingReply.set(run.sessionId, { runId: run.id, seenRunning: false });
+        this.awaitingReply.set(run.taskId, { runId: run.id, seenRunning: false });
     } catch (error) {
       await this.report(run, 'failed', {
         error: error instanceof Error ? error.message : String(error),
-        processId: this.deps.laneId(run.sessionId),
+        processId: this.deps.laneId(run.taskId),
       });
       console.warn(`Machine run ${run.id}:`, error);
     }
   }
 
   /** A session assigned to this machine gets its checkout here; the server learns where it is. */
-  private async checkout(sessionId: string): Promise<boolean> {
-    if (this.prepared.has(sessionId)) return true;
-    if (Date.now() < (this.retryAfter.get(sessionId) ?? 0)) return false;
+  private async checkout(taskId: string): Promise<boolean> {
+    if (this.prepared.has(taskId)) return true;
+    if (Date.now() < (this.retryAfter.get(taskId) ?? 0)) return false;
     try {
-      const session = await this.session(sessionId);
+      const session = await this.session(taskId);
       const root = await this.deps.checkout(session);
       if (session.worktreePath !== root)
-        await this.deps.request('PUT', `/api/sessions/${sessionId}/checkout`, { path: root });
-      this.prepared.add(sessionId);
-      this.retryAfter.delete(sessionId);
+        await this.deps.request('PUT', `/api/tasks/${taskId}/checkout`, { path: root });
+      this.prepared.add(taskId);
+      this.retryAfter.delete(taskId);
       return true;
     } catch (error) {
-      this.retryAfter.set(sessionId, Date.now() + 5 * 60_000);
-      console.warn(`Machine checkout ${sessionId}:`, error);
+      this.retryAfter.set(taskId, Date.now() + 5 * 60_000);
+      console.warn(`Machine checkout ${taskId}:`, error);
       return false;
     }
   }
@@ -242,9 +242,9 @@ export class MachineConnector {
       .catch(() => undefined);
   }
 
-  private async session(sessionId: string): Promise<Session> {
-    const data = await this.deps.request<{ session: Session }>('GET', `/api/sessions/${sessionId}`);
-    return data.session;
+  private async session(taskId: string): Promise<Task> {
+    const data = await this.deps.request<{ task: Task }>('GET', `/api/tasks/${taskId}`);
+    return data.task;
   }
 
   private async agents(): Promise<MachineAgent[]> {
@@ -296,14 +296,14 @@ export class MachineConnector {
    * its stale tail posted as the answer.
    */
   private async captureReplies(): Promise<void> {
-    for (const [sessionId, pending] of [...this.awaitingReply]) {
-      if (this.deps.laneRunning(sessionId)) {
+    for (const [taskId, pending] of [...this.awaitingReply]) {
+      if (this.deps.laneRunning(taskId)) {
         pending.seenRunning = true;
         continue;
       }
       if (!pending.seenRunning) continue;
-      this.awaitingReply.delete(sessionId);
-      const text = this.deps.laneReply(sessionId)?.trim();
+      this.awaitingReply.delete(taskId);
+      const text = this.deps.laneReply(taskId)?.trim();
       if (!text) continue;
       try {
         await this.deps.request('POST', `/api/machine-runs/${pending.runId}/reply`, {

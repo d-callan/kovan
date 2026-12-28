@@ -1,11 +1,11 @@
 import { t } from '../i18n';
 import {
   can,
-  MAX_SESSION_AGENTS,
+  MAX_TASK_AGENTS,
   type LaneEvent,
   type ServerMessage,
-  type Session,
-  type SessionApproval,
+  type Task,
+  type TaskApproval,
   type TaskLifecycleState,
   type Workspace,
 } from '@kovan/shared';
@@ -45,7 +45,7 @@ const me = () => getState().user?.id ?? null;
 const workspaceOf = (id: string): Workspace | undefined =>
   getState().teamWorkspaces.find((w) => w.id === id);
 
-export function nameOf(session: Session | null, userId: string): string {
+export function nameOf(session: Task | null, userId: string): string {
   return session?.participants.find((p) => p.userId === userId)?.name ?? 'Someone';
 }
 
@@ -55,9 +55,9 @@ function backgroundNotify(title: string, body: string): void {
 }
 
 /** Asks the owning machine connector to retry assigned instructions after failure or a stall. */
-export async function retryMachineRun(sessionId: string): Promise<void> {
+export async function retryMachineRun(taskId: string): Promise<void> {
   try {
-    await request('POST', `/api/sessions/${sessionId}/machine-retry`);
+    await request('POST', `/api/tasks/${taskId}/machine-retry`);
     toast('Asked the machine connector to retry.');
   } catch (error) {
     reportError(error);
@@ -65,9 +65,9 @@ export async function retryMachineRun(sessionId: string): Promise<void> {
 }
 
 /** Moves stalled or failed assigned work to another of the owner's machines. */
-export async function reassignMachineRun(sessionId: string, machineId: string): Promise<void> {
+export async function reassignMachineRun(taskId: string, machineId: string): Promise<void> {
   try {
-    await request('POST', `/api/sessions/${sessionId}/machine-reassign`, { machine: machineId });
+    await request('POST', `/api/tasks/${taskId}/machine-reassign`, { machine: machineId });
     toast('Moved the work to its new machine.');
   } catch (error) {
     reportError(error);
@@ -84,11 +84,11 @@ export interface MachineDelegationInput {
 
 /** Activates a machineless draft/ready task by sending its first instructions to a machine. */
 export async function delegateMachineRun(
-  sessionId: string,
+  taskId: string,
   input: MachineDelegationInput,
 ): Promise<boolean> {
   try {
-    await request('POST', `/api/sessions/${sessionId}/machine-delegate`, {
+    await request('POST', `/api/tasks/${taskId}/machine-delegate`, {
       machine: input.machine,
       instructions: input.instructions,
       machineHarness: input.machineHarness ?? null,
@@ -104,9 +104,9 @@ export async function delegateMachineRun(
 }
 
 /** Asks the owning machine connector to stop assigned work. */
-export async function cancelMachineRun(sessionId: string): Promise<void> {
+export async function cancelMachineRun(taskId: string): Promise<void> {
   try {
-    await request('POST', `/api/sessions/${sessionId}/machine-cancel`);
+    await request('POST', `/api/tasks/${taskId}/machine-cancel`);
     toast('Asked the machine connector to cancel the run.');
   } catch (error) {
     reportError(error);
@@ -148,12 +148,12 @@ function followForEditor(s: ReturnType<typeof getState>): void {
   for (const id of want)
     if (!editorFollows.has(id)) {
       editorFollows.add(id);
-      void api.invoke('session:follow', id);
+      void api.invoke('task:follow', id);
     }
   for (const id of [...editorFollows])
     if (!want.has(id)) {
       editorFollows.delete(id);
-      void api.invoke('session:unfollow', id);
+      void api.invoke('task:unfollow', id);
     }
 }
 
@@ -163,20 +163,17 @@ export async function loadSessions(): Promise<void> {
     setState({ sessions: {}, approvals: [], history: {} });
     return;
   }
-  const sessions: Record<string, Session[]> = {};
-  const approvals: SessionApproval[] = [];
+  const sessions: Record<string, Task[]> = {};
+  const approvals: TaskApproval[] = [];
   await Promise.all(
     s.teamWorkspaces.map(async (w) => {
       try {
         sessions[w.id] = (
-          await request<{ sessions: Session[] }>('GET', `/api/workspaces/${w.id}/sessions`)
-        ).sessions;
+          await request<{ tasks: Task[] }>('GET', `/api/workspaces/${w.id}/tasks`)
+        ).tasks;
         approvals.push(
           ...(
-            await request<{ approvals: SessionApproval[] }>(
-              'GET',
-              `/api/workspaces/${w.id}/approvals`,
-            )
+            await request<{ approvals: TaskApproval[] }>('GET', `/api/workspaces/${w.id}/approvals`)
           ).approvals,
         );
       } catch {
@@ -185,7 +182,7 @@ export async function loadSessions(): Promise<void> {
         const known = getState().sessions[w.id];
         if (known) sessions[w.id] = known;
         approvals.push(
-          ...getState().approvals.filter((a) => known?.some((x) => x.id === a.sessionId)),
+          ...getState().approvals.filter((a) => known?.some((x) => x.id === a.taskId)),
         );
       }
     }),
@@ -195,16 +192,13 @@ export async function loadSessions(): Promise<void> {
 }
 
 export async function loadHistory(): Promise<void> {
-  const history: Record<string, Session[]> = {};
+  const history: Record<string, Task[]> = {};
   await Promise.all(
     getState().teamWorkspaces.map(async (w) => {
       try {
         history[w.id] = (
-          await request<{ sessions: Session[] }>(
-            'GET',
-            `/api/workspaces/${w.id}/sessions?status=ended`,
-          )
-        ).sessions;
+          await request<{ tasks: Task[] }>('GET', `/api/workspaces/${w.id}/tasks?status=ended`)
+        ).tasks;
       } catch {
         // Leave it out.
       }
@@ -215,7 +209,7 @@ export async function loadHistory(): Promise<void> {
 
 // ---------- realtime ----------
 
-function upsert(list: Session[] | undefined, session: Session): Session[] {
+function upsert(list: Task[] | undefined, session: Task): Task[] {
   const rest = (list ?? []).filter((x) => x.id !== session.id);
   return session.status === 'active' ? [session, ...rest] : rest;
 }
@@ -227,24 +221,24 @@ function patchRoom(patch: Partial<Room> | ((room: Room) => Partial<Room>)): void
 }
 
 /** A deleted session leaves every list, and the room if it was open. */
-function dropSession(workspaceId: string, sessionId: string): void {
+function dropSession(workspaceId: string, taskId: string): void {
   setState((s) => ({
     sessions: {
       ...s.sessions,
-      [workspaceId]: (s.sessions[workspaceId] ?? []).filter((x) => x.id !== sessionId),
+      [workspaceId]: (s.sessions[workspaceId] ?? []).filter((x) => x.id !== taskId),
     },
     history: s.history[workspaceId]
-      ? { ...s.history, [workspaceId]: s.history[workspaceId]!.filter((x) => x.id !== sessionId) }
+      ? { ...s.history, [workspaceId]: s.history[workspaceId]!.filter((x) => x.id !== taskId) }
       : s.history,
-    approvals: s.approvals.filter((a) => a.sessionId !== sessionId),
-    ...(s.room?.sessionId === sessionId ? { room: null, view: 'sessions' as const } : {}),
+    approvals: s.approvals.filter((a) => a.taskId !== taskId),
+    ...(s.room?.taskId === taskId ? { room: null, view: 'tasks' as const } : {}),
   }));
 }
 
 /** Deletes an ended session for good: its transcript, plan, comments and changes. */
-export async function deleteSession(session: Session): Promise<void> {
+export async function deleteSession(session: Task): Promise<void> {
   try {
-    await request('DELETE', `/api/sessions/${session.id}`);
+    await request('DELETE', `/api/tasks/${session.id}`);
     dropSession(session.workspaceId, session.id);
     toast(t('Task deleted.'));
   } catch (error) {
@@ -254,8 +248,8 @@ export async function deleteSession(session: Session): Promise<void> {
 
 function handleMessage(message: ServerMessage): void {
   switch (message.type) {
-    case 'session': {
-      const session = message.session;
+    case 'task': {
+      const session = message.task;
       const before = getState().sessions[session.workspaceId]?.find((x) => x.id === session.id);
       noticeChanges(before, session);
       setState((s) => ({
@@ -275,15 +269,15 @@ function handleMessage(message: ServerMessage): void {
             }
           : {}),
       }));
-      if (getState().room?.sessionId === session.id) patchRoom({ session });
+      if (getState().room?.taskId === session.id) patchRoom({ session });
       return;
     }
-    case 'session.deleted':
-      dropSession(message.workspaceId, message.sessionId);
+    case 'task.deleted':
+      dropSession(message.workspaceId, message.taskId);
       return;
     case 'approval': {
       const a = message.approval;
-      const key = (x: SessionApproval) => `${x.sessionId}:${x.laneUserId}:${x.requestId}`;
+      const key = (x: TaskApproval) => `${x.taskId}:${x.laneUserId}:${x.requestId}`;
       setState((s) => ({
         approvals:
           a.status === 'pending'
@@ -292,7 +286,7 @@ function handleMessage(message: ServerMessage): void {
       }));
       const ws = Object.values(getState().sessions)
         .flat()
-        .find((x) => x.id === a.sessionId);
+        .find((x) => x.id === a.taskId);
       const role = ws ? workspaceOf(ws.workspaceId)?.role : undefined;
       if (a.status === 'pending' && a.laneUserId !== me() && role && can(role, 'approval.answer'))
         backgroundNotify(
@@ -301,15 +295,15 @@ function handleMessage(message: ServerMessage): void {
         );
       return;
     }
-    case 'session.snapshot': {
-      if (getState().room?.sessionId !== message.session.id) return;
+    case 'task.snapshot': {
+      if (getState().room?.taskId !== message.task.id) return;
       const lanes: Record<string, LaneEvent[]> = {};
       for (const lane of message.lanes) lanes[lane.userId] = lane.events;
-      patchRoom({ session: message.session, lanes });
+      patchRoom({ session: message.task, lanes });
       return;
     }
     case 'lane.events': {
-      if (getState().room?.sessionId !== message.sessionId) return;
+      if (getState().room?.taskId !== message.taskId) return;
       const kept = message.events.filter((e) => e.type !== 'tool_progress');
       if (kept.length === 0) return;
       patchRoom((room) => ({
@@ -326,7 +320,7 @@ function handleMessage(message: ServerMessage): void {
 }
 
 /** "Bob's agent finished" for sessions this person is in, while they look elsewhere. */
-function noticeChanges(before: Session | undefined, after: Session): void {
+function noticeChanges(before: Task | undefined, after: Task): void {
   const self = me();
   if (!before || !self || !after.participants.some((p) => p.userId === self)) return;
   for (const p of after.participants) {
@@ -341,14 +335,14 @@ function noticeChanges(before: Session | undefined, after: Session): void {
 
 let followed: string | null = null;
 
-export async function openSession(sessionId: string): Promise<void> {
+export async function openSession(taskId: string): Promise<void> {
   const known = Object.values({ ...getState().sessions, ...getState().history })
     .flat()
-    .find((x) => x.id === sessionId);
-  if (followed && followed !== sessionId) void api.invoke('session:unfollow', followed);
+    .find((x) => x.id === taskId);
+  if (followed && followed !== taskId) void api.invoke('task:unfollow', followed);
   setState({
     room: {
-      sessionId,
+      taskId,
       session: known ?? null,
       lanes: {},
       blocker: null,
@@ -358,33 +352,32 @@ export async function openSession(sessionId: string): Promise<void> {
   });
   showView('session');
   try {
-    const session =
-      known ?? (await request<{ session: Session }>('GET', `/api/sessions/${sessionId}`)).session;
+    const session = known ?? (await request<{ task: Task }>('GET', `/api/tasks/${taskId}`)).task;
     patchRoom({ session });
     if (session.status === 'ended') {
-      void loadPlan(sessionId);
+      void loadPlan(taskId);
       // History: the stored transcript and the final diff, no live stream.
       followed = null;
       const [{ lanes }, { diff }] = await Promise.all([
         request<{ lanes: { userId: string; events: LaneEvent[] }[] }>(
           'GET',
-          `/api/sessions/${sessionId}/transcript`,
+          `/api/tasks/${taskId}/transcript`,
         ),
-        request<{ diff: string | null }>('GET', `/api/sessions/${sessionId}/diff`),
+        request<{ diff: string | null }>('GET', `/api/tasks/${taskId}/diff`),
       ]);
       patchRoom({ lanes: Object.fromEntries(lanes.map((l) => [l.userId, l.events])), diff });
       return;
     }
-    void loadPlan(sessionId);
-    void loadActivity(sessionId);
-    void loadSubagents(sessionId);
+    void loadPlan(taskId);
+    void loadActivity(taskId);
+    void loadSubagents(taskId);
     void loadAiAgents(session.workspaceId);
     void reloadMembers(session.workspaceId);
     // The room starts empty each time it opens, so the server sends it everything again (a
     // follow kept from before would bring only what comes next, leaving earlier lanes blank).
-    if (followed === sessionId) await api.invoke('session:unfollow', sessionId);
-    followed = sessionId;
-    await api.invoke('session:follow', sessionId);
+    if (followed === taskId) await api.invoke('task:unfollow', taskId);
+    followed = taskId;
+    await api.invoke('task:follow', taskId);
     await attachLane(session);
   } catch (error) {
     reportError(error);
@@ -392,12 +385,12 @@ export async function openSession(sessionId: string): Promise<void> {
 }
 
 export function closeSession(): void {
-  if (followed) void api.invoke('session:unfollow', followed);
+  if (followed) void api.invoke('task:unfollow', followed);
   followed = null;
   setState({ room: null });
 }
 
-const checkoutInput = (session: Session) => ({
+const checkoutInput = (session: Task) => ({
   id: session.id,
   workspaceId: session.workspaceId,
   title: session.title,
@@ -405,13 +398,13 @@ const checkoutInput = (session: Session) => ({
 });
 
 /** The session's checkout on this machine (the main one, or its own worktree), if it has one. */
-export async function sessionCheckout(session: Session): Promise<string | null> {
-  return api.invoke('session:checkoutOf', checkoutInput(session)).catch(() => null);
+export async function sessionCheckout(session: Task): Promise<string | null> {
+  return api.invoke('task:checkoutOf', checkoutInput(session)).catch(() => null);
 }
 
 /** Opens the session's checkout in this window, making its worktree when needed. */
-export async function openSessionCheckout(session: Session): Promise<boolean> {
-  const { root, created } = await api.invoke('session:checkout', checkoutInput(session));
+export async function openSessionCheckout(session: Task): Promise<boolean> {
+  const { root, created } = await api.invoke('task:checkout', checkoutInput(session));
   if (getState().workspace?.root !== root) await openWorkspace(root);
   if (getState().workspace?.root !== root) return false; // they kept their unsaved work
   if (created)
@@ -420,7 +413,7 @@ export async function openSessionCheckout(session: Session): Promise<boolean> {
 }
 
 /** When this person has a lane here and its checkout is open, show their own conversation. */
-async function attachLane(session: Session, agent?: AgentOption): Promise<void> {
+async function attachLane(session: Task, agent?: AgentOption): Promise<void> {
   const self = me();
   const mine = session.participants.find((p) => p.userId === self && p.mode === 'join');
   if (!mine) return;
@@ -436,7 +429,7 @@ async function attachLane(session: Session, agent?: AgentOption): Promise<void> 
       : null);
   if (!laneAgent) return;
   const conversation = await api.invoke(
-    'session:lane',
+    'task:lane',
     {
       id: session.id,
       workspaceId: session.workspaceId,
@@ -449,23 +442,23 @@ async function attachLane(session: Session, agent?: AgentOption): Promise<void> 
 }
 
 /** The first reason this person can't take a lane here, from what the app already knows. */
-function localBlocker(session: Session): string | null {
+function localBlocker(session: Task): string | null {
   const s = getState();
   if (!s.signedIn) return 'Sign in to join shared tasks.';
   if (s.connection !== 'online') return "You're offline; joining needs the Kovan server.";
   const role = workspaceOf(session.workspaceId)?.role;
-  if (!role || !can(role, 'session.join'))
+  if (!role || !can(role, 'task.join'))
     return `Your role (${role ?? 'none'}) can watch this task but not run an agent in it. An owner can make you an editor.`;
   const seats = session.participants.filter((p) => p.mode === 'join' && p.userId !== me()).length;
-  if (seats >= MAX_SESSION_AGENTS)
-    return `This task is full: ${MAX_SESSION_AGENTS} agents are already working in it. You can watch.`;
+  if (seats >= MAX_TASK_AGENTS)
+    return `This task is full: ${MAX_TASK_AGENTS} agents are already working in it. You can watch.`;
   if (session.status !== 'active') return 'This task is no longer running.';
   return null;
 }
 
 /** Takes a lane: background checks first, then one clear reason if something is in the way. */
 export async function joinSession(
-  session: Session,
+  session: Task,
   agent: AgentOption,
   firstInstruction = '',
   overrideDependencies = false,
@@ -484,8 +477,8 @@ export async function joinSession(
       showView('session');
       if (!opened) return false;
     }
-    const check = await api.invoke('session:precheck', {
-      sessionId: session.id,
+    const check = await api.invoke('task:precheck', {
+      taskId: session.id,
       workspaceId: session.workspaceId,
       branch: session.branch,
       agent,
@@ -494,9 +487,9 @@ export async function joinSession(
       patchRoom({ blocker: check });
       return false;
     }
-    const { session: joined } = await request<{ session: Session }>(
+    const { task: joined } = await request<{ task: Task }>(
       'POST',
-      `/api/sessions/${session.id}/join`,
+      `/api/tasks/${session.id}/join`,
       {
         mode: 'join',
         harness: agent.harness,
@@ -527,7 +520,7 @@ export async function joinSession(
 }
 
 /** Runs the fix a join blocker offers, then tries again. */
-export async function fixBlocker(session: Session, agent: AgentOption): Promise<void> {
+export async function fixBlocker(session: Task, agent: AgentOption): Promise<void> {
   const blocker = getState().room?.blocker;
   if (!blocker) return;
   try {
@@ -556,11 +549,11 @@ export async function fixBlocker(session: Session, agent: AgentOption): Promise<
   await joinSession(session, agent);
 }
 
-export async function watchSession(session: Session): Promise<void> {
+export async function watchSession(session: Task): Promise<void> {
   try {
-    const { session: watched } = await request<{ session: Session }>(
+    const { task: watched } = await request<{ task: Task }>(
       'POST',
-      `/api/sessions/${session.id}/join`,
+      `/api/tasks/${session.id}/join`,
       { mode: 'watch' },
     );
     patchRoom({ session: watched });
@@ -569,14 +562,11 @@ export async function watchSession(session: Session): Promise<void> {
   }
 }
 
-export async function leaveSession(session: Session): Promise<void> {
+export async function leaveSession(session: Task): Promise<void> {
   const lane = getState().conversation;
   if (lane?.session?.id === session.id && lane.running) await api.invoke('agent:stop', lane.id);
   try {
-    const { session: left } = await request<{ session: Session }>(
-      'POST',
-      `/api/sessions/${session.id}/leave`,
-    );
+    const { task: left } = await request<{ task: Task }>('POST', `/api/tasks/${session.id}/leave`);
     patchRoom({ session: left });
     if (lane?.session?.id === session.id) setState({ conversation: null });
   } catch (error) {
@@ -584,7 +574,7 @@ export async function leaveSession(session: Session): Promise<void> {
   }
 }
 
-export async function endSession(session: Session): Promise<void> {
+export async function endSession(session: Task): Promise<void> {
   const others = session.participants.filter((p) => p.mode === 'join' && p.userId !== me()).length;
   if (
     !confirm(
@@ -600,15 +590,13 @@ export async function endSession(session: Session): Promise<void> {
     const root = await sessionCheckout(session);
     const local =
       ws && root && getState().workspace?.root === root
-        ? await api.invoke('session:finalDiff', ws.defaultBranch).catch(() => null)
+        ? await api.invoke('task:finalDiff', ws.defaultBranch).catch(() => null)
         : null;
-    const { session: ended } = await request<{ session: Session }>(
-      'POST',
-      `/api/sessions/${session.id}/end`,
-      { diff: local },
-    );
+    const { task: ended } = await request<{ task: Task }>('POST', `/api/tasks/${session.id}/end`, {
+      diff: local,
+    });
     if (followed === ended.id) {
-      void api.invoke('session:unfollow', ended.id);
+      void api.invoke('task:unfollow', ended.id);
       followed = null;
     }
     patchRoom({ session: ended, diff: local });
@@ -650,11 +638,11 @@ export async function startSession(input: NewSessionInput): Promise<boolean> {
     let branch = input.newBranch;
     if (!branch) {
       if (s.workspace?.root !== bound) await openTeamWorkspace(input.workspace);
-      branch = await api.invoke('session:currentBranch');
+      branch = await api.invoke('task:currentBranch');
     }
-    const { session } = await request<{ session: Session }>(
+    const { task: session } = await request<{ task: Task }>(
       'POST',
-      `/api/workspaces/${input.workspace.id}/sessions`,
+      `/api/workspaces/${input.workspace.id}/tasks`,
       {
         title: input.title,
         ...(input.detail ? { detail: input.detail } : {}),
@@ -663,7 +651,7 @@ export async function startSession(input: NewSessionInput): Promise<boolean> {
         taskState: input.taskState ?? 'active',
       },
     );
-    completeStep('first-session');
+    completeStep('first-task');
     if ((input.taskState ?? 'active') === 'ready' && session.projectId) {
       await openProject(session.projectId);
     } else {
@@ -682,18 +670,18 @@ export async function startSession(input: NewSessionInput): Promise<boolean> {
  * a teammate's goes to the Brain, which tells their machine. First answer wins.
  */
 export async function answerTeamApproval(
-  sessionId: string,
+  taskId: string,
   laneUserId: string,
   requestId: string,
   approved: boolean,
 ): Promise<void> {
   const lane = getState().conversation;
   try {
-    if (laneUserId === me() && lane?.session?.id === sessionId) {
+    if (laneUserId === me() && lane?.session?.id === taskId) {
       await api.invoke('agent:approve', lane.id, requestId, approved);
       return;
     }
-    await request('POST', `/api/sessions/${sessionId}/approvals`, {
+    await request('POST', `/api/tasks/${taskId}/approvals`, {
       laneUserId,
       requestId,
       approved,
@@ -706,7 +694,7 @@ export async function answerTeamApproval(
 }
 
 /** "claude · codex": who runs the agents in a session. */
-export function harnessLine(session: Session): string {
+export function harnessLine(session: Task): string {
   const names = new Set(
     session.participants
       .filter((p) => p.mode === 'join' && p.harness)
@@ -716,7 +704,7 @@ export function harnessLine(session: Session): string {
 }
 
 export function sessionState(
-  session: Session,
+  session: Task,
 ): 'running' | 'waiting' | 'awaiting' | 'review' | 'idle' | 'ended' | 'draft' | 'ready' | 'done' {
   // Objective completion outranks what happens to be running in an execution room.
   if (session.taskState === 'done') return 'done';
@@ -739,5 +727,5 @@ export function openNewSession(projectId?: string): void {
     });
     return;
   }
-  setState({ newSessionOpen: true, newSessionProject: projectId ?? null });
+  setState({ newSessionOpen: true, newTaskProject: projectId ?? null });
 }

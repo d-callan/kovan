@@ -48,7 +48,7 @@ const TEAM_PAGES: readonly View[] = ['brain', 'people', 'agents'];
 
 /** The app's pages: a short word under each icon, the whole name on hover. */
 const NAV: { view: View; label: string; short: string; icon: typeof LayoutGrid }[] = [
-  { view: 'sessions', label: 'Tasks: shared work', short: 'Tasks', icon: LayoutGrid },
+  { view: 'tasks', label: 'Tasks: shared work', short: 'Tasks', icon: LayoutGrid },
   { view: 'brain', label: "Brain: the team's notes and decisions", short: 'Brain', icon: Brain },
   { view: 'people', label: 'People and AI teammates', short: 'People', icon: Users },
   {
@@ -343,7 +343,7 @@ function WorkspacesList() {
   const sessions = useStore((s) => s.sessions);
   const orgProjects = useStore((s) => s.orgProjects);
   const projectHomeId = useStore((s) => s.projectHome?.projectId ?? null);
-  const roomId = useStore((s) => s.room?.sessionId ?? null);
+  const roomId = useStore((s) => s.room?.taskId ?? null);
   const active = useStore(activeTeamWorkspace);
 
   // Folders opened on this machine that aren't linked to a shared workspace.

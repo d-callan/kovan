@@ -1,4 +1,4 @@
-import type { Machine, Session } from '@kovan/shared';
+import type { Machine, Task } from '@kovan/shared';
 import { Cpu } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -28,7 +28,7 @@ const TEXT: Record<string, string> = {
  * is stuck — retry in place, move to another machine, or cancel. Moving lists the owner's
  * machines; an offline one queues the work until it wakes.
  */
-export function MachineRunRow({ session }: { session: Session }) {
+export function MachineRunRow({ session }: { session: Task }) {
   useLocale();
   const { api } = useSession();
   const act = useActions();

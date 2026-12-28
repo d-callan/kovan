@@ -1,4 +1,4 @@
-import { can, type Session, type Workspace } from '@kovan/shared';
+import { can, type Task, type Workspace } from '@kovan/shared';
 import { t } from '../i18n';
 import { DialogKeys } from './DialogKeys';
 import {
@@ -125,7 +125,7 @@ function ago(iso: string): string {
   return hours < 48 ? t('{n}h ago', { n: hours }) : t('{n}d ago', { n: Math.round(hours / 24) });
 }
 
-function SessionCard({ session }: { session: Session }) {
+function SessionCard({ session }: { session: Task }) {
   const state = sessionState(session);
   const sponsors = session.running.map((r) => nameOf(session, r.userId));
   const joined = session.participants.filter((p) => p.mode === 'join');
@@ -182,7 +182,7 @@ function SessionCard({ session }: { session: Session }) {
 }
 
 /** Only what needs someone: approval cards waiting in live sessions. One click answers. */
-function Alerts({ sessions }: { sessions: Session[] }) {
+function Alerts({ sessions }: { sessions: Task[] }) {
   const approvals = useStore((s) => s.approvals);
   const workspaces = useStore((s) => s.teamWorkspaces);
   const userId = useStore((s) => s.user?.id);
@@ -204,9 +204,8 @@ function Alerts({ sessions }: { sessions: Session[] }) {
     0
   )
     return null;
-  const sessionOf = (a: { sessionId: string }) =>
-    sessions.find((s) => s.id === a.sessionId) ?? null;
-  const nameIn = (sessionId: string, id: string) => nameOf(sessionOf({ sessionId }), id);
+  const sessionOf = (a: { taskId: string }) => sessions.find((s) => s.id === a.taskId) ?? null;
+  const nameIn = (taskId: string, id: string) => nameOf(sessionOf({ taskId }), id);
   return (
     <div className="alerts">
       {taskAsks.map(({ session, a }) => {
@@ -274,7 +273,7 @@ function Alerts({ sessions }: { sessions: Session[] }) {
           <Hand size={14} className="alert-icon" />
           <div className="alert-text">
             <div>
-              <b>{nameIn(h.sessionId, h.fromUserId)}</b> handed you their work.
+              <b>{nameIn(h.taskId, h.fromUserId)}</b> handed you their work.
             </div>
             <div className="muted small">
               {sessionOf(h)?.title} · {h.context?.reason}
@@ -297,8 +296,8 @@ function Alerts({ sessions }: { sessions: Session[] }) {
               Outcome unknown: <span className="mono">{o.command}</span>
             </div>
             <div className="muted small">
-              {nameIn(o.sessionId, o.laneUserId)}'s agent was cut off mid-flight. It won't be
-              retried; what happened?
+              {nameIn(o.taskId, o.laneUserId)}'s agent was cut off mid-flight. It won't be retried;
+              what happened?
             </div>
           </div>
           <button className="btn btn-sm" onClick={() => void recordOutcome(o, 'succeeded')}>
@@ -317,7 +316,7 @@ function Alerts({ sessions }: { sessions: Session[] }) {
         const role = workspaces.find((w) => w.id === session?.workspaceId)?.role;
         const mayAnswer = Boolean(role && can(role, 'approval.answer'));
         return (
-          <div key={`${a.sessionId}:${a.laneUserId}:${a.requestId}`} className="alert">
+          <div key={`${a.taskId}:${a.laneUserId}:${a.requestId}`} className="alert">
             <CircleHelp size={14} className="alert-icon" />
             <div className="alert-text">
               <div>
@@ -331,23 +330,21 @@ function Alerts({ sessions }: { sessions: Session[] }) {
               <>
                 <button
                   className="btn btn-primary btn-sm"
-                  onClick={() =>
-                    void answerTeamApproval(a.sessionId, a.laneUserId, a.requestId, true)
-                  }
+                  onClick={() => void answerTeamApproval(a.taskId, a.laneUserId, a.requestId, true)}
                 >
                   <Check size={13} /> Approve
                 </button>
                 <button
                   className="btn btn-sm"
                   onClick={() =>
-                    void answerTeamApproval(a.sessionId, a.laneUserId, a.requestId, false)
+                    void answerTeamApproval(a.taskId, a.laneUserId, a.requestId, false)
                   }
                 >
                   <X size={13} /> Deny
                 </button>
               </>
             )}
-            <button className="btn btn-ghost btn-sm" onClick={() => void openSession(a.sessionId)}>
+            <button className="btn btn-ghost btn-sm" onClick={() => void openSession(a.taskId)}>
               Open
             </button>
           </div>
@@ -392,11 +389,11 @@ const agentKey = (o: AgentOption) => `${o.harness}:${o.model}:${o.account ?? ''}
 function NewSessionDialog() {
   const open = useStore((s) => s.newSessionOpen);
   const orgProjects = useStore((s) => s.orgProjects);
-  const presetProject = useStore((s) => s.newSessionProject);
+  const presetProject = useStore((s) => s.newTaskProject);
   const workspaces = useOrgWorkspaces();
   const bindings = useStore((s) => s.bindings);
   const current = useStore((s) => s.workspace?.root);
-  const startable = workspaces.filter((w) => can(w.role, 'session.start'));
+  const startable = workspaces.filter((w) => can(w.role, 'task.start'));
   const preferred =
     startable.find((w) => bindings[w.id] && bindings[w.id] === current) ??
     startable.find((w) => bindings[w.id]) ??

@@ -1,11 +1,4 @@
-import type {
-  Handoff,
-  Outcome,
-  ServerMessage,
-  Session,
-  SessionApproval,
-  Workspace,
-} from '@kovan/shared';
+import type { Handoff, Outcome, ServerMessage, Task, TaskApproval, Workspace } from '@kovan/shared';
 import Constants from 'expo-constants';
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
@@ -85,14 +78,14 @@ export function LiveProvider({ children }: { children: ReactNode }) {
         await Promise.all(
           workspaces.map(async (w) => {
             const [s, a, f] = await Promise.all([
-              api<{ sessions: Session[] }>('GET', `/api/workspaces/${w.id}/sessions`),
-              api<{ approvals: SessionApproval[] }>('GET', `/api/workspaces/${w.id}/approvals`),
+              api<{ tasks: Task[] }>('GET', `/api/workspaces/${w.id}/tasks`),
+              api<{ approvals: TaskApproval[] }>('GET', `/api/workspaces/${w.id}/approvals`),
               api<{ handoffs: Handoff[]; outcomes: Outcome[] }>(
                 'GET',
                 `/api/workspaces/${w.id}/flow`,
               ),
             ]);
-            next.sessions[w.id] = s.sessions.sort((x, y) => y.updatedAt.localeCompare(x.updatedAt));
+            next.sessions[w.id] = s.tasks.sort((x, y) => y.updatedAt.localeCompare(x.updatedAt));
             next.approvals.push(...a.approvals);
             next.flow[w.id] = f;
           }),

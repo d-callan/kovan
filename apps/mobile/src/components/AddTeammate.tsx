@@ -1,4 +1,4 @@
-import type { AiAgent, Session } from '@kovan/shared';
+import type { AiAgent, Task } from '@kovan/shared';
 import { Bot } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
@@ -47,7 +47,7 @@ export function useRoles(workspaceId: string | undefined): Map<string, string> {
  * Brings an AI teammate into the session with its own lane. Your desktop runs it, on your key;
  * anyone in the session can then message it.
  */
-export function AddTeammate({ session, onClose }: { session: Session; onClose(): void }) {
+export function AddTeammate({ session, onClose }: { session: Task; onClose(): void }) {
   useLocale();
   const act = useActions();
   const insets = useSafeAreaInsets();

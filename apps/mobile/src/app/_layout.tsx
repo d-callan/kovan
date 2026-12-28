@@ -55,7 +55,7 @@ function Screens() {
       <Stack.Protected guard={signedIn}>
         <Stack.Screen name="index" options={{ title: t('Workspaces') }} />
         <Stack.Screen name="workspace/[id]" options={{ title: '' }} />
-        <Stack.Screen name="session/[id]" options={{ title: '' }} />
+        <Stack.Screen name="task/[id]" options={{ title: '' }} />
         <Stack.Screen name="account" options={{ title: t('Account'), presentation: 'modal' }} />
         <Stack.Screen
           name="spend"

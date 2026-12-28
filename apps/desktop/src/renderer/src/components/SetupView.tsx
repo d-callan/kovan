@@ -35,7 +35,7 @@ export function SetupView() {
             className="btn"
             onClick={() => {
               setState({ boardWorkspace: workspace.id, setupWorkspaceId: null });
-              showView('sessions');
+              showView('tasks');
             }}
           >
             <Eye size={14} /> Just follow along

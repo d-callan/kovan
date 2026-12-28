@@ -5,7 +5,7 @@ import { TICK_MS, TYPE_RATE, advance, itemsOf, keptPrefix, landedAt } from './li
 const agent = (over: Partial<LiveAgent>): LiveAgent => ({
   key: 'bob',
   name: 'Bob',
-  sessionId: 's1',
+  taskId: 's1',
   sessionTitle: 'Demo',
   label: 'Bob · agent',
   color: '#4dabf7',

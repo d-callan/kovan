@@ -26,8 +26,8 @@ import {
   comments,
   learnings,
   planSteps,
-  sessions as sessionsTable,
-  sessionParticipants,
+  tasks as sessionsTable,
+  taskParticipants,
   users,
   workspaceMembers,
   workspaces,
@@ -35,7 +35,7 @@ import {
 import { badRequest, conflict, forbidden, notFound } from '../errors.js';
 import type { FlowBroadcast } from '../sessions/flow.js';
 import { redactText } from '../sessions/redact.js';
-import type { SessionService } from '../sessions/service.js';
+import type { TaskService } from '../sessions/service.js';
 
 export interface AgentBroadcast extends FlowBroadcast {
   sendWorkspace(workspaceId: string, message: ServerMessage): void;
@@ -59,7 +59,7 @@ export class AgentService {
     private readonly db: Db,
     private readonly enc: Encryptor,
     private readonly out: AgentBroadcast,
-    private readonly sessions: SessionService,
+    private readonly sessions: TaskService,
   ) {}
 
   // ---------- AI teammates ----------
@@ -95,7 +95,7 @@ export class AgentService {
   }
 
   async listAgents(workspaceId: string, userId: string): Promise<AiAgent[]> {
-    await authorize(this.db, workspaceId, userId, 'session.view');
+    await authorize(this.db, workspaceId, userId, 'task.view');
     const rows = await this.db
       .select({ a: aiAgents, name: users.name })
       .from(aiAgents)
@@ -110,7 +110,7 @@ export class AgentService {
     userId: string,
     input: z.infer<typeof CreateAiAgentSchema>,
   ): Promise<AiAgent> {
-    const role = await authorize(this.db, workspaceId, userId, 'session.start');
+    const role = await authorize(this.db, workspaceId, userId, 'task.start');
     // What an AI teammate may spend is the owner's call, like the workspace's limit.
     if (input.monthlyLimit !== null && !can(role, 'workspace.manageSettings'))
       throw forbidden('Only an owner can set what an AI teammate may spend');
@@ -155,7 +155,7 @@ export class AgentService {
     patch: z.infer<typeof UpdateAiAgentSchema>,
   ): Promise<AiAgent> {
     const row = await this.agentRow(agentId);
-    const role = await authorize(this.db, row.a.workspaceId, userId, 'session.start');
+    const role = await authorize(this.db, row.a.workspaceId, userId, 'task.start');
     if (patch.monthlyLimit !== undefined && !can(role, 'workspace.manageSettings'))
       throw forbidden('Only an owner can change what an AI teammate may spend');
     const { name, ...rest } = patch;
@@ -173,7 +173,7 @@ export class AgentService {
     userId: string,
   ): Promise<{ workspaceId: string; name: string }> {
     const row = await this.agentRow(agentId);
-    const role = await authorize(this.db, row.a.workspaceId, userId, 'session.start');
+    const role = await authorize(this.db, row.a.workspaceId, userId, 'task.start');
     if (role !== 'owner' && row.a.createdBy !== userId)
       throw forbidden('Only whoever added this AI teammate (or an owner) can retire it');
     await this.db
@@ -194,32 +194,28 @@ export class AgentService {
 
   /** The machine running an AI teammate reports the execution actually chosen for its task. */
   async updateExecution(
-    sessionId: string,
+    taskId: string,
     userId: string,
     agentId: string,
     execution: { harness: string; model: string },
   ): Promise<void> {
-    const session = await this.sessions.row(sessionId);
+    const session = await this.sessions.row(taskId);
     if (session.status !== 'active') throw conflict('This task is no longer running');
     const agent = await this.agentRow(agentId);
     if (agent.a.workspaceId !== session.workspaceId || agent.a.archivedAt)
       throw notFound('AI teammate not found');
     const [lane] = await this.db
-      .select({ hostId: sessionParticipants.hostId, leftAt: sessionParticipants.leftAt })
-      .from(sessionParticipants)
-      .where(
-        and(eq(sessionParticipants.sessionId, sessionId), eq(sessionParticipants.userId, agentId)),
-      );
+      .select({ hostId: taskParticipants.hostId, leftAt: taskParticipants.leftAt })
+      .from(taskParticipants)
+      .where(and(eq(taskParticipants.taskId, taskId), eq(taskParticipants.userId, agentId)));
     if (!lane || lane.leftAt) throw notFound('AI teammate is not in this task');
     if (lane.hostId !== userId)
       throw forbidden('Only the machine running this AI teammate can report its execution');
     await this.db
-      .update(sessionParticipants)
+      .update(taskParticipants)
       .set({ harness: execution.harness, model: execution.model })
-      .where(
-        and(eq(sessionParticipants.sessionId, sessionId), eq(sessionParticipants.userId, agentId)),
-      );
-    await this.sessions.announce(sessionId);
+      .where(and(eq(taskParticipants.taskId, taskId), eq(taskParticipants.userId, agentId)));
+    await this.sessions.announce(taskId);
   }
 
   /**
@@ -227,14 +223,14 @@ export class AgentService {
    * (on their key). Adding it starts no turn; anyone may steer or prompt it, and only that
    * machine streams its lane.
    */
-  async addToSession(
-    sessionId: string,
+  async addToTask(
+    taskId: string,
     userId: string,
     agentId: string,
     execution: { harness: string | null; model: string | null } = { harness: null, model: null },
   ): Promise<void> {
-    const session = await this.sessions.row(sessionId);
-    await authorize(this.db, session.workspaceId, userId, 'session.join');
+    const session = await this.sessions.row(taskId);
+    await authorize(this.db, session.workspaceId, userId, 'task.join');
     if (session.status !== 'active') throw conflict('This task is no longer running');
     const agent = await this.agentRow(agentId);
     if (agent.a.workspaceId !== session.workspaceId || agent.a.archivedAt)
@@ -244,9 +240,9 @@ export class AgentService {
     const harness = execution.harness;
     const model = execution.model;
     await this.db
-      .insert(sessionParticipants)
+      .insert(taskParticipants)
       .values({
-        sessionId,
+        taskId,
         userId: agentId,
         mode: 'join',
         harness,
@@ -254,7 +250,7 @@ export class AgentService {
         hostId: userId,
       })
       .onConflictDoUpdate({
-        target: [sessionParticipants.sessionId, sessionParticipants.userId],
+        target: [taskParticipants.taskId, taskParticipants.userId],
         set: { mode: 'join', harness, model, hostId: userId, leftAt: null },
       });
     await this.sessions.activity(
@@ -264,7 +260,7 @@ export class AgentService {
       `${await this.sessions.nameOf(userId)} added ${agent.name} (AI) to the task`,
       `ready on ${await this.sessions.nameOf(userId)}'s machine and key; no work started`,
     );
-    await this.sessions.announce(sessionId);
+    await this.sessions.announce(taskId);
   }
 
   /**
@@ -272,8 +268,8 @@ export class AgentService {
    * in it (run by the caller's machine, as adding it would), and its answer may only go to the
    * caller's own lane or a comment thread of this session's workspace.
    */
-  async callIn(sessionId: string, userId: string, mention: Mention): Promise<void> {
-    const session = await this.sessions.row(sessionId);
+  async callIn(taskId: string, userId: string, mention: Mention): Promise<void> {
+    const session = await this.sessions.row(taskId);
     await authorize(this.db, session.workspaceId, userId, 'agent.steer');
     if (session.status !== 'active') throw conflict('This task is no longer running');
     const agent = await this.agentRow(mention.agentId);
@@ -289,15 +285,12 @@ export class AgentService {
       if (thread?.workspaceId !== session.workspaceId) throw notFound('Comment not found');
     }
     const [lane] = await this.db
-      .select({ leftAt: sessionParticipants.leftAt })
-      .from(sessionParticipants)
+      .select({ leftAt: taskParticipants.leftAt })
+      .from(taskParticipants)
       .where(
-        and(
-          eq(sessionParticipants.sessionId, sessionId),
-          eq(sessionParticipants.userId, mention.agentId),
-        ),
+        and(eq(taskParticipants.taskId, taskId), eq(taskParticipants.userId, mention.agentId)),
       );
-    if (!lane || lane.leftAt) await this.addToSession(sessionId, userId, mention.agentId);
+    if (!lane || lane.leftAt) await this.addToTask(taskId, userId, mention.agentId);
   }
 
   /**
@@ -305,28 +298,23 @@ export class AgentService {
    * (live), or, once done, as the teammate's reply in the comment thread. Only that machine may.
    */
   async answerCall(
-    sessionId: string,
+    taskId: string,
     userId: string,
     a: MentionAnswer,
     comment: (input: {
       workspaceId: string;
       agentId: string;
-      sessionId: string;
+      taskId: string;
       parentId: string;
       anchor: CommentAnchor;
       body: string;
     }) => Promise<unknown>,
   ): Promise<void> {
-    const session = await this.sessions.row(sessionId);
+    const session = await this.sessions.row(taskId);
     const [lane] = await this.db
-      .select({ hostId: sessionParticipants.hostId, leftAt: sessionParticipants.leftAt })
-      .from(sessionParticipants)
-      .where(
-        and(
-          eq(sessionParticipants.sessionId, sessionId),
-          eq(sessionParticipants.userId, a.agentId),
-        ),
-      );
+      .select({ hostId: taskParticipants.hostId, leftAt: taskParticipants.leftAt })
+      .from(taskParticipants)
+      .where(and(eq(taskParticipants.taskId, taskId), eq(taskParticipants.userId, a.agentId)));
     if (!lane || lane.hostId !== userId)
       throw forbidden('Only the machine running this AI teammate answers for it');
     if (!(await getRole(this.db, session.workspaceId, a.askerId)))
@@ -338,7 +326,7 @@ export class AgentService {
         throw badRequest('It answers in the caller’s conversation');
       this.out.sendUser(a.askerId, {
         type: 'teammate.reply',
-        sessionId,
+        taskId,
         agentId: a.agentId,
         name,
         requestId: a.requestId,
@@ -361,7 +349,7 @@ export class AgentService {
       await comment({
         workspaceId: session.workspaceId,
         agentId: a.agentId,
-        sessionId,
+        taskId,
         parentId: a.reply.commentId,
         anchor: root.anchor as CommentAnchor,
         body: body.slice(0, 10_000),
@@ -370,7 +358,7 @@ export class AgentService {
     if ((a.status === 'answered' || a.status === 'changed') && a.text)
       this.push.emit({
         kind: 'message',
-        sessionId,
+        taskId,
         toUserId: a.askerId,
         fromName: name,
         messageKind: 'answer',
@@ -378,16 +366,14 @@ export class AgentService {
       });
   }
 
-  async removeFromSession(sessionId: string, userId: string, agentId: string): Promise<void> {
-    const session = await this.sessions.row(sessionId);
-    await authorize(this.db, session.workspaceId, userId, 'session.join');
+  async removeFromTask(taskId: string, userId: string, agentId: string): Promise<void> {
+    const session = await this.sessions.row(taskId);
+    await authorize(this.db, session.workspaceId, userId, 'task.join');
     await this.db
-      .update(sessionParticipants)
+      .update(taskParticipants)
       .set({ leftAt: new Date() })
-      .where(
-        and(eq(sessionParticipants.sessionId, sessionId), eq(sessionParticipants.userId, agentId)),
-      );
-    await this.sessions.announce(sessionId);
+      .where(and(eq(taskParticipants.taskId, taskId), eq(taskParticipants.userId, agentId)));
+    await this.sessions.announce(taskId);
   }
 
   private monthStart(): Date {
@@ -438,8 +424,8 @@ export class AgentService {
     input: z.infer<typeof AgentSpendSchema>,
   ): Promise<AgentSpendReply> {
     const row = await this.agentRow(agentId);
-    await authorize(this.db, row.a.workspaceId, userId, 'session.start');
-    const session = await this.sessions.row(input.sessionId);
+    await authorize(this.db, row.a.workspaceId, userId, 'task.start');
+    const session = await this.sessions.row(input.taskId);
     if (session.workspaceId !== row.a.workspaceId)
       throw badRequest('That task is not in this AI teammate’s workspace');
     if (input.amount > 0) {
@@ -476,7 +462,7 @@ export class AgentService {
   }
 
   async spendStats(workspaceId: string, userId: string): Promise<AgentSpendStats> {
-    await authorize(this.db, workspaceId, userId, 'session.view');
+    await authorize(this.db, workspaceId, userId, 'task.view');
     const [ws] = await this.db
       .select({ limit: workspaces.agentMonthlyLimit })
       .from(workspaces)
@@ -485,7 +471,7 @@ export class AgentService {
       await this.db
         .select({ spent: planSteps.spent })
         .from(planSteps)
-        .innerJoin(sessionsTable, eq(sessionsTable.id, planSteps.sessionId))
+        .innerJoin(sessionsTable, eq(sessionsTable.id, planSteps.taskId))
         .where(
           and(
             eq(sessionsTable.workspaceId, workspaceId),

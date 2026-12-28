@@ -1,4 +1,4 @@
-import type { Session } from '@kovan/shared';
+import type { Task } from '@kovan/shared';
 import { ApiError } from './api';
 
 type Api = <T>(
@@ -19,23 +19,23 @@ export async function createTaskFromPhone(input: {
   branch: string;
   projectId: string | null;
   instructions: string;
-  promptOnDesktop?: (sessionId: string, text: string) => Promise<unknown>;
-}): Promise<Session> {
+  promptOnDesktop?: (taskId: string, text: string) => Promise<unknown>;
+}): Promise<Task> {
   const { api, workspaceId, title, branch, projectId, instructions } = input;
-  const path = `/api/workspaces/${workspaceId}/sessions`;
+  const path = `/api/workspaces/${workspaceId}/tasks`;
   const ready = () =>
-    api<{ session: Session }>('POST', path, {
+    api<{ task: Task }>('POST', path, {
       title,
       branch,
       projectId,
       // Until execution genuinely starts, the task is ready rather than active.
       taskState: 'ready',
-    }).then((r) => r.session);
-  let session: Session;
+    }).then((r) => r.task);
+  let session: Task;
   try {
     session = instructions
       ? (
-          await api<{ session: Session }>('POST', path, {
+          await api<{ task: Task }>('POST', path, {
             title,
             branch,
             projectId,
@@ -43,7 +43,7 @@ export async function createTaskFromPhone(input: {
             instructions,
             taskState: 'active',
           })
-        ).session
+        ).task
       : await ready();
   } catch (error) {
     if (!(error instanceof ApiError) || error.code !== 'machine_unavailable') throw error;

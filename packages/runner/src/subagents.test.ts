@@ -27,7 +27,7 @@ function fakeBrain() {
       if (earlier) return { subagent: earlier, existing: true } as T;
       const sub = {
         id: `aaaaaaaa-0000-4000-8000-00000000000${subs.size}`,
-        sessionId: SESSION,
+        taskId: SESSION,
         parentUserId: 'me',
         parentName: 'Alice',
         task: (body as { task: string }).task,
@@ -104,7 +104,7 @@ async function until(fn: () => boolean, ms = 10_000): Promise<void> {
 
 const start = (r: SubagentRunner) =>
   r.start({
-    sessionId: SESSION,
+    taskId: SESSION,
     parentRoot: repo,
     task: 'Add a total helper',
     model: 'test',
@@ -187,7 +187,7 @@ describe('subagents', () => {
     });
     let outcome: SubagentOutcome | null = null;
     const sub = await r.start({
-      sessionId: SESSION,
+      taskId: SESSION,
       parentRoot: repo,
       task: 'Bob: Is total() right?',
       model: 'test',
@@ -242,7 +242,7 @@ describe('subagents', () => {
       await writeFile(join(root, 'src/total.ts'), 'export const total = 1;\n');
     });
     const sub = await r.start({
-      sessionId: SESSION,
+      taskId: SESSION,
       parentRoot: repo,
       task: 'Add a total helper with an average',
       model: 'test',
@@ -271,7 +271,7 @@ describe('subagents', () => {
       await writeFile(join(root, 'src/total.ts'), 'export const total = 1;\n');
     });
     const sub = await r.start({
-      sessionId: SESSION,
+      taskId: SESSION,
       parentRoot: repo,
       task: 'Add a total helper',
       model: 'test',
@@ -359,7 +359,7 @@ describe('subagents', () => {
       await writeFile(join(root, 'src/total.ts'), 'export const total = 1;\n');
     });
     const input = {
-      sessionId: SESSION,
+      taskId: SESSION,
       parentRoot: repo,
       task: 'Add a total helper',
       model: 'test',
@@ -384,7 +384,7 @@ describe('subagents', () => {
     const seen: string[] = [];
     let outcome: SubagentOutcome | null = null;
     const sub = await r.start({
-      sessionId: SESSION,
+      taskId: SESSION,
       parentRoot: repo,
       task: 'Add a total helper',
       model: 'test',

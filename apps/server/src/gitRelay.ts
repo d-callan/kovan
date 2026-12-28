@@ -143,12 +143,7 @@ export function registerGitRelay(app: FastifyInstance, ctx: AppContext): void {
     const { service } = z
       .object({ service: z.enum(['git-upload-pack', 'git-receive-pack']) })
       .parse(req.query);
-    await authorize(
-      db,
-      id,
-      user.id,
-      service === 'git-receive-pack' ? 'session.start' : 'session.view',
-    );
+    await authorize(db, id, user.id, service === 'git-receive-pack' ? 'task.start' : 'task.view');
     const up = await upstream(id);
     return relay(reply, `${up.base}/info/refs?service=${service}`, up.token, { method: 'GET' });
   });
@@ -156,7 +151,7 @@ export function registerGitRelay(app: FastifyInstance, ctx: AppContext): void {
   app.post('/api/workspaces/:id/git/git-upload-pack', async (req, reply) => {
     const user = await requireUser(ctx, req);
     const { id } = Ws.parse(req.params);
-    await authorize(db, id, user.id, 'session.view');
+    await authorize(db, id, user.id, 'task.view');
     const up = await upstream(id);
     return relay(reply, `${up.base}/git-upload-pack`, up.token, {
       method: 'POST',
@@ -169,7 +164,7 @@ export function registerGitRelay(app: FastifyInstance, ctx: AppContext): void {
   app.post('/api/workspaces/:id/git/git-receive-pack', async (req, reply) => {
     const user = await requireUser(ctx, req);
     const { id } = Ws.parse(req.params);
-    await authorize(db, id, user.id, 'session.start');
+    await authorize(db, id, user.id, 'task.start');
     const up = await upstream(id);
     if (encodingOf(req).encoding) throw badRequest('Compressed pushes are not relayed.');
     // Read up to the end of the push commands, check them, then pass everything through.
@@ -207,7 +202,7 @@ export function registerGitRelay(app: FastifyInstance, ctx: AppContext): void {
   app.get('/api/workspaces/:id/git-access', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = Ws.parse(req.params);
-    await authorize(db, id, user.id, 'session.view');
+    await authorize(db, id, user.id, 'task.view');
     const ws = await workspaceOf(id);
     return {
       access: {

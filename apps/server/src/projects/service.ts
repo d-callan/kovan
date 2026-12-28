@@ -28,7 +28,7 @@ import {
   projectParticipants,
   projectPlanRevisions,
   projects,
-  sessions,
+  tasks as sessions,
   users,
   workspaces,
 } from '../db/schema.js';
@@ -242,7 +242,7 @@ export class Projects {
    * session, reused across every mention of it until the project graduates. People share
    * the project's conversation and plan; each agent's continuity is its own.
    */
-  async planningSession(
+  async planningTask(
     projectId: string,
     sponsorId: string,
     agent: { id: string; name: string },

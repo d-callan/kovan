@@ -1,22 +1,19 @@
-import type { DeskAction, Member, ServerMessage, Session } from '@kovan/shared';
+import type { DeskAction, Member, ServerMessage, Task } from '@kovan/shared';
 
 export interface DeskDeps {
   request<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T>;
   machineId(): string;
   /** A window here has the session's lane, or its workspace open. */
-  canCarry(sessionId: string, workspaceId: string): Promise<boolean>;
+  canCarry(taskId: string, workspaceId: string): Promise<boolean>;
   /** This machine has the workspace set up (a checkout bound to it). */
   hasWorkspace(workspaceId: string): Promise<boolean>;
   /** A session explicitly assigned to a registered machine may run only on that machine. */
-  mayUseMachine(session: Session): Promise<boolean>;
-  takeover(
-    sessionId: string,
-    laneUserId: string,
-  ): Promise<{ status: string; resume: string | null }>;
+  mayUseMachine(session: Task): Promise<boolean>;
+  takeover(taskId: string, laneUserId: string): Promise<{ status: string; resume: string | null }>;
   continueWith(handoffId: string): Promise<{ resume: string | null }>;
-  handoff(sessionId: string, toUserId: string): Promise<unknown>;
+  handoff(taskId: string, toUserId: string): Promise<unknown>;
   /** A prompt for the person's own lane: a new turn, or guidance for the one running. */
-  prompt(session: Session, text: string): Promise<'started' | 'steered'>;
+  prompt(session: Task, text: string): Promise<'started' | 'steered'>;
 }
 
 /**
@@ -52,7 +49,7 @@ export class Desk {
   }
 
   /** A teammate's name: from the session, or the workspace when they have no lane here. */
-  private async nameIn(session: Session, userId: string): Promise<string> {
+  private async nameIn(session: Task, userId: string): Promise<string> {
     const lane = session.participants.find((p) => p.userId === userId);
     if (lane) return lane.name;
     const { members } = await this.deps
@@ -61,20 +58,18 @@ export class Desk {
     return members.find((m) => m.userId === userId)?.name ?? 'your teammate';
   }
 
-  private async sessionOf(action: DeskAction): Promise<Session> {
-    return (
-      await this.deps.request<{ session: Session }>('GET', `/api/sessions/${action.sessionId}`)
-    ).session;
+  private async sessionOf(action: DeskAction): Promise<Task> {
+    return (await this.deps.request<{ task: Task }>('GET', `/api/tasks/${action.taskId}`)).task;
   }
 
-  private async canDo(action: DeskAction, session: Session): Promise<boolean> {
+  private async canDo(action: DeskAction, session: Task): Promise<boolean> {
     if (!(await this.deps.mayUseMachine(session))) return false;
     return action.kind === 'prompt'
       ? this.deps.hasWorkspace(session.workspaceId)
       : this.deps.canCarry(session.id, session.workspaceId);
   }
 
-  private async run(action: DeskAction, session: Session): Promise<string> {
+  private async run(action: DeskAction, session: Task): Promise<string> {
     switch (action.kind) {
       case 'takeover': {
         const name = await this.nameIn(session, action.laneUserId);

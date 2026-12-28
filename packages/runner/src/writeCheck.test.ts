@@ -20,7 +20,7 @@ beforeAll(async () => {
 afterAll(() => rm(root, { recursive: true, force: true }));
 
 const owen = (over: Partial<LiveWork>): LiveWork => ({
-  sessionId: 's2',
+  taskId: 's2',
   title: 'Prices in cents',
   people: ['Owen'],
   touched: [],
@@ -59,8 +59,8 @@ describe('a write held before it collides with a teammate', () => {
       root,
       others: async () => [
         owen({ locks: [{ path: 'src/other.ts', by: 'Owen' }] }),
-        owen({ sessionId: 's3', title: 'Checkout', people: ['Maya'], planned: ['src/cart.ts'] }),
-        owen({ sessionId: 's4', title: 'Coupons', people: ['Leo'], touched: ['lib/coupon.ts'] }),
+        owen({ taskId: 's3', title: 'Checkout', people: ['Maya'], planned: ['src/cart.ts'] }),
+        owen({ taskId: 's4', title: 'Coupons', people: ['Leo'], touched: ['lib/coupon.ts'] }),
       ],
     });
     expect(await check.check('src/other.ts')).toContain('locked by Owen');

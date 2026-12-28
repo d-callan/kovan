@@ -8,7 +8,7 @@ import { readJson, writeJson } from './jsonFile.js';
 /** A checkout Kovan made for a session: a worktree of a bound workspace's repository. */
 export interface SessionCheckout {
   workspaceId: string;
-  sessionId: string;
+  taskId: string;
   /** The repository's main checkout (the bound folder). */
   mainRoot: string;
   branch: string;

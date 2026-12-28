@@ -1,13 +1,13 @@
-import type { Session } from '@kovan/shared';
+import type { Task } from '@kovan/shared';
 import { describe, expect, it } from 'vitest';
 import { machineRunStatus } from './machineRun';
 
-const session = (over: Record<string, unknown>): Session =>
-  ({ machine: { id: 'm1', name: 'pi' }, machineOnline: true, ...over }) as unknown as Session;
+const session = (over: Record<string, unknown>): Task =>
+  ({ machine: { id: 'm1', name: 'pi' }, machineOnline: true, ...over }) as unknown as Task;
 
 const run = (over: Record<string, unknown>) => ({
   id: 'r1',
-  sessionId: 's1',
+  taskId: 's1',
   machineId: 'm1',
   instructions: 'x',
   harness: null,
@@ -23,7 +23,7 @@ const run = (over: Record<string, unknown>) => ({
 
 describe('machineRunStatus', () => {
   it('is nothing without a machine', () => {
-    expect(machineRunStatus({ machine: null } as unknown as Session)).toBeNull();
+    expect(machineRunStatus({ machine: null } as unknown as Task)).toBeNull();
   });
 
   it('treats queued work on an offline machine as normal queueing, recoverable by moving it', () => {

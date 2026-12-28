@@ -3,7 +3,7 @@ import { updateSettings } from './settings';
 import { pushOnboarding } from './team';
 
 export type StepId =
-  'start' | 'ai' | 'verify-email' | 'connect-github' | 'notifications' | 'first-session' | 'invite';
+  'start' | 'ai' | 'verify-email' | 'connect-github' | 'notifications' | 'first-task' | 'invite';
 
 export interface Step {
   id: StepId;
@@ -18,7 +18,7 @@ export const STEPS: Step[] = [
   { id: 'verify-email', group: 'setup', title: 'Verify your email' },
   { id: 'connect-github', group: 'setup', title: 'Connect GitHub' },
   { id: 'notifications', group: 'setup', title: 'Turn on notifications' },
-  { id: 'first-session', group: 'milestones', title: 'Start your first team task' },
+  { id: 'first-task', group: 'milestones', title: 'Start your first team task' },
   { id: 'invite', group: 'milestones', title: 'Invite a teammate to your workspace' },
 ];
 

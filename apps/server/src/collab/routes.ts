@@ -20,18 +20,18 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
 
   // ---------- plan ----------
 
-  app.get('/api/sessions/:id/plan', async (req) => {
+  app.get('/api/tasks/:id/plan', async (req) => {
     const user = await requireUser(ctx, req);
     return { plan: await collab.plan(Id.parse(req.params).id, user.id) };
   });
 
-  app.post('/api/sessions/:id/plan/steps', async (req) => {
+  app.post('/api/tasks/:id/plan/steps', async (req) => {
     const user = await requireUser(ctx, req);
     const input = AddStepsSchema.parse(req.body);
     return { plan: await collab.addSteps(Id.parse(req.params).id, user.id, input) };
   });
 
-  app.post('/api/sessions/:id/plan/takeover', async (req) => {
+  app.post('/api/tasks/:id/plan/takeover', async (req) => {
     const user = await requireUser(ctx, req);
     const { stepIds } = z.object({ stepIds: z.array(z.string()).min(1).max(50) }).parse(req.body);
     return collab.takeOver(Id.parse(req.params).id, user.id, stepIds);
@@ -80,12 +80,12 @@ export function registerCollabRoutes(app: FastifyInstance, ctx: AppContext): voi
 
   app.get('/api/workspaces/:id/comments', async (req) => {
     const user = await requireUser(ctx, req);
-    const { sessionId, path } = z
-      .object({ sessionId: z.string().uuid().optional(), path: z.string().max(500).optional() })
+    const { taskId, path } = z
+      .object({ taskId: z.string().uuid().optional(), path: z.string().max(500).optional() })
       .parse(req.query);
     return {
       comments: await collab.listComments(WorkspaceId.parse(req.params).id, user.id, {
-        sessionId,
+        taskId,
         path,
       }),
     };

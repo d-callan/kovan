@@ -200,7 +200,7 @@ export async function configureConversation(patch: Partial<ConversationConfig>):
     // In a session, teammates see which agent and model this lane runs.
     if (updated.session && (patch.harness || patch.model))
       void api
-        .invoke('brain:request', 'POST', `/api/sessions/${updated.session.id}/join`, {
+        .invoke('brain:request', 'POST', `/api/tasks/${updated.session.id}/join`, {
           mode: 'join',
           harness: updated.harness ?? 'kovan',
           model: updated.model,

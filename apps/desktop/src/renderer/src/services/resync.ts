@@ -14,8 +14,7 @@ import { loadSubagents } from './sync';
  */
 async function resync(workspaceId: string): Promise<void> {
   const s = getState();
-  const sessions = (s.sessions[workspaceId] ?? []).map((x) => x.id);
-  const room = s.room?.session?.workspaceId === workspaceId ? s.room.sessionId : null;
+  const room = s.room?.session?.workspaceId === workspaceId ? s.room.taskId : null;
   await Promise.allSettled([
     loadSessions(),
     loadAiAgents(workspaceId),

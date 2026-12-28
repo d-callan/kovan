@@ -66,7 +66,7 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: AppContext): void
     });
     return { ok: true };
   });
-  app.post('/api/sessions/:id/agents', async (req) => {
+  app.post('/api/tasks/:id/agents', async (req) => {
     const user = await requireUser(ctx, req);
     const input = z
       .object({
@@ -76,13 +76,13 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: AppContext): void
       })
       .parse(req.body);
     const { id } = Id.parse(req.params);
-    await agents.addToSession(id, user.id, input.agentId, {
+    await agents.addToTask(id, user.id, input.agentId, {
       harness: input.harness,
       model: input.model,
     });
-    return { session: await ctx.sessions.view(id) };
+    return { task: await ctx.sessions.view(id) };
   });
-  app.patch('/api/sessions/:id/agents/:agentId/execution', async (req) => {
+  app.patch('/api/tasks/:id/agents/:agentId/execution', async (req) => {
     const user = await requireUser(ctx, req);
     const params = z.object({ id: z.string(), agentId: z.string().uuid() }).parse(req.params);
     const input = z
@@ -92,9 +92,9 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: AppContext): void
       })
       .parse(req.body);
     await agents.updateExecution(params.id, user.id, params.agentId, input);
-    return { session: await ctx.sessions.view(params.id) };
+    return { task: await ctx.sessions.view(params.id) };
   });
-  app.post('/api/sessions/:id/mention', async (req) => {
+  app.post('/api/tasks/:id/mention', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = Id.parse(req.params);
     const mention = MentionSchema.parse(req.body);
@@ -106,12 +106,12 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: AppContext): void
     });
     return { id: requestId };
   });
-  app.post('/api/sessions/:id/mention/answer', async (req) => {
+  app.post('/api/tasks/:id/mention/answer', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = Id.parse(req.params);
     await agents.answerCall(id, user.id, MentionAnswerSchema.parse(req.body), (c) =>
       ctx.collab.createComment(c.workspaceId, c.agentId, {
-        sessionId: c.sessionId,
+        taskId: c.taskId,
         parentId: c.parentId,
         anchor: c.anchor,
         kind: 'comment',
@@ -121,11 +121,11 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: AppContext): void
     );
     return { ok: true };
   });
-  app.post('/api/sessions/:id/agents/:agentId/leave', async (req) => {
+  app.post('/api/tasks/:id/agents/:agentId/leave', async (req) => {
     const user = await requireUser(ctx, req);
     const { id, agentId } = z.object({ id: z.string(), agentId: z.string() }).parse(req.params);
-    await agents.removeFromSession(id, user.id, agentId);
-    return { session: await ctx.sessions.view(id) };
+    await agents.removeFromTask(id, user.id, agentId);
+    return { task: await ctx.sessions.view(id) };
   });
   app.get('/api/workspaces/:id/agent-spend', async (req) => {
     const user = await requireUser(ctx, req);

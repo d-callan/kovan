@@ -64,14 +64,14 @@ describe('all agents in one tree and one file', () => {
       key: 'wren',
       name: 'Wren',
       mine: false,
-      sessionId: 's1',
+      taskId: 's1',
       sessionTitle: 'Free shipping',
     };
     const moss = {
       key: 'moss',
       name: 'Moss',
       mine: false,
-      sessionId: 's1',
+      taskId: 's1',
       sessionTitle: 'Free shipping',
     };
     for (const e of edit('t1', 'src/cart.js', 'return total;', 'return total + shipping;'))
@@ -99,7 +99,7 @@ describe('all agents in one tree and one file', () => {
   });
 
   it('keeps an edit made in another copy waiting in the file until it arrives, instead of a few minutes', () => {
-    const iris = { key: 'iris', name: 'Iris', mine: false, sessionId: 's2', sessionTitle: 'Tax' };
+    const iris = { key: 'iris', name: 'Iris', mine: false, taskId: 's2', sessionTitle: 'Tax' };
     for (const e of edit('t9', 'src/money.js', 'round(x)', 'Math.round(x)')) live.observe(iris, e);
     const agent = store.getState().liveAgents['iris']!;
     expect(agent.pending).toEqual([

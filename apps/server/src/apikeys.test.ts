@@ -76,23 +76,23 @@ describe('workspace API keys', () => {
     const started = await api(
       token,
       'POST',
-      `/api/workspaces/${workspaceId}/sessions`,
+      `/api/workspaces/${workspaceId}/tasks`,
       { title: 'From outside', branch: 'kovan/outside' },
       'k-1',
     );
     expect(started.status).toBe(200);
     const me = (await api(token, 'GET', '/api/me')).body.user;
     expect(me).toMatchObject({ name: 'Runner' });
-    expect(started.body.session.createdBy).toBe(me.id);
+    expect(started.body.task.createdBy).toBe(me.id);
     // Its retries are its own: the same Idempotency-Key replays.
     const again = await api(
       token,
       'POST',
-      `/api/workspaces/${workspaceId}/sessions`,
+      `/api/workspaces/${workspaceId}/tasks`,
       { title: 'From outside', branch: 'kovan/outside' },
       'k-1',
     );
-    expect(again.body.session.id).toBe(started.body.session.id);
+    expect(again.body.task.id).toBe(started.body.task.id);
 
     const members = (await api(alice.token, 'GET', `/api/workspaces/${workspaceId}/members`)).body
       .members as { name: string }[];
@@ -106,10 +106,10 @@ describe('workspace API keys', () => {
   it('does only what its scopes allow, and never administers', async () => {
     const reader = (await makeKey('Reader', ['read'])).body.token;
     const controller = (await makeKey('Controller', ['read', 'dispatch', 'control'])).body.token;
-    expect((await api(reader, 'GET', `/api/workspaces/${workspaceId}/sessions`)).status).toBe(200);
+    expect((await api(reader, 'GET', `/api/workspaces/${workspaceId}/tasks`)).status).toBe(200);
     expect(
       (
-        await api(reader, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+        await api(reader, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
           title: 'x',
           branch: 'kovan/x',
         })
@@ -118,13 +118,13 @@ describe('workspace API keys', () => {
 
     // Control: a session it may end, a reader may not.
     const s = (
-      await api(controller, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+      await api(controller, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
         title: 'Stop me',
         branch: 'kovan/stop',
       })
-    ).body.session;
-    expect((await api(reader, 'POST', `/api/sessions/${s.id}/end`, {})).status).toBe(403);
-    expect((await api(controller, 'POST', `/api/sessions/${s.id}/end`, {})).status).toBe(200);
+    ).body.task;
+    expect((await api(reader, 'POST', `/api/tasks/${s.id}/end`, {})).status).toBe(403);
+    expect((await api(controller, 'POST', `/api/tasks/${s.id}/end`, {})).status).toBe(200);
 
     // Scope is containment as well as capability: acting for the key's creator never reaches
     // another workspace the key itself was not issued for.
@@ -136,12 +136,12 @@ describe('workspace API keys', () => {
       })
     ).body.workspace;
     const outside = (
-      await api(alice.token, 'POST', `/api/workspaces/${otherWorkspace.id}/sessions`, {
+      await api(alice.token, 'POST', `/api/workspaces/${otherWorkspace.id}/tasks`, {
         title: 'Outside scope',
         branch: 'kovan/outside-scope',
       })
-    ).body.session;
-    expect((await api(controller, 'GET', `/api/sessions/${outside.id}`)).status).toBe(404);
+    ).body.task;
+    expect((await api(controller, 'GET', `/api/tasks/${outside.id}`)).status).toBe(404);
     expect(
       (await api(controller, 'GET', `/api/workspaces/${otherWorkspace.id}/projects`)).status,
     ).toBe(404);
@@ -167,10 +167,10 @@ describe('workspace API keys', () => {
       },
     );
     expect(drafted.status).toBe(201);
-    const draft = drafted.body.sessions[0];
+    const draft = drafted.body.tasks[0];
     expect(
       (
-        await api(reader, 'PATCH', `/api/sessions/${draft.id}/task-draft`, {
+        await api(reader, 'PATCH', `/api/tasks/${draft.id}/task-draft`, {
           title: 'Read-only rewrite',
           detail: '',
           dependsOn: [],
@@ -180,7 +180,7 @@ describe('workspace API keys', () => {
     ).toBe(403);
     expect(
       (
-        await api(controller, 'PATCH', `/api/sessions/${draft.id}/task-draft`, {
+        await api(controller, 'PATCH', `/api/tasks/${draft.id}/task-draft`, {
           title: 'Controlled draft, revised',
           detail: '',
           dependsOn: [],
@@ -199,8 +199,8 @@ describe('workspace API keys', () => {
     expect(absorbed.status).toBe(201);
     expect(
       (
-        await api(reader, 'POST', `/api/sessions/${draft.id}/task-draft/merge`, {
-          sourceIds: [absorbed.body.sessions[0].id],
+        await api(reader, 'POST', `/api/tasks/${draft.id}/task-draft/merge`, {
+          sourceIds: [absorbed.body.tasks[0].id],
           title: 'Read-only merge',
           detail: '',
           ownerId: null,
@@ -209,8 +209,8 @@ describe('workspace API keys', () => {
     ).toBe(403);
     expect(
       (
-        await api(controller, 'POST', `/api/sessions/${draft.id}/task-draft/merge`, {
-          sourceIds: [absorbed.body.sessions[0].id],
+        await api(controller, 'POST', `/api/tasks/${draft.id}/task-draft/merge`, {
+          sourceIds: [absorbed.body.tasks[0].id],
           title: 'Controlled draft, merged',
           detail: '',
           ownerId: null,
@@ -219,21 +219,21 @@ describe('workspace API keys', () => {
     ).toBe(200);
     expect(
       (
-        await api(reader, 'PATCH', `/api/sessions/${draft.id}/task-owner`, {
+        await api(reader, 'PATCH', `/api/tasks/${draft.id}/task-owner`, {
           ownerId: alice.id,
         })
       ).status,
     ).toBe(403);
     expect(
       (
-        await api(controller, 'PATCH', `/api/sessions/${draft.id}/task-state`, {
+        await api(controller, 'PATCH', `/api/tasks/${draft.id}/task-state`, {
           state: 'ready',
         })
       ).status,
     ).toBe(200);
     expect(
       (
-        await api(controller, 'PATCH', `/api/sessions/${draft.id}/task-owner`, {
+        await api(controller, 'PATCH', `/api/tasks/${draft.id}/task-owner`, {
           ownerId: alice.id,
         })
       ).status,
@@ -246,7 +246,7 @@ describe('workspace API keys', () => {
       ['DELETE', `/api/workspaces/${workspaceId}`, undefined],
       ['POST', '/api/me/delete', { confirm: true }],
       ['POST', '/api/workspaces', { orgId, name: 'mine', repoUrl: null }],
-      ['POST', `/api/sessions/${s.id}/join`, { mode: 'join' }],
+      ['POST', `/api/tasks/${s.id}/join`, { mode: 'join' }],
     ] as const)
       expect((await api(controller, method, url, body)).status, `${method} ${url}`).toBe(403);
     // Reading is allowed, but owner-only pages stay closed to it.
@@ -289,7 +289,7 @@ describe('workspace API keys', () => {
     expect(runner.some((k) => k.name === 'Runner')).toBe(true);
     const lasting = (await makeKey('Lasting', ['read'])).body.token;
     expect((await api(alice.token, 'POST', '/api/me/delete', { confirm: true })).status).toBe(200);
-    expect((await api(lasting, 'GET', `/api/workspaces/${workspaceId}/sessions`)).status).toBe(200);
+    expect((await api(lasting, 'GET', `/api/workspaces/${workspaceId}/tasks`)).status).toBe(200);
     const kept = (await api(bob.token, 'GET', `/api/workspaces/${workspaceId}/api-keys`)).body
       .keys as { name: string; createdByName: string }[];
     expect(kept.find((k) => k.name === 'Lasting')?.createdByName).toBe('alice');

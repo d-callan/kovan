@@ -1,4 +1,4 @@
-import type { Session, SessionPr, Subagent } from '@kovan/shared';
+import type { Task, TaskPr, Subagent } from '@kovan/shared';
 import type { SyncVersion } from '../../../shared/api';
 import { getState, reportError, setState, toast } from '../store';
 import { api } from './api';
@@ -25,11 +25,11 @@ export function initSync(): void {
     if (message.type !== 'subagent') return;
     const sub = message.subagent;
     setState((s) => {
-      const list = s.subagents[sub.sessionId] ?? NONE;
+      const list = s.subagents[sub.taskId] ?? NONE;
       const next = list.some((x) => x.id === sub.id)
         ? list.map((x) => (x.id === sub.id ? sub : x))
         : [...list, sub];
-      return { subagents: { ...s.subagents, [sub.sessionId]: next } };
+      return { subagents: { ...s.subagents, [sub.taskId]: next } };
     });
   });
 }
@@ -40,12 +40,12 @@ export async function loadSync(): Promise<void> {
 }
 
 /** Starts syncing this window's checkout with the session's teammates. */
-export async function attachSync(session: Session): Promise<void> {
+export async function attachSync(session: Task): Promise<void> {
   const ws = getState().workspace;
   if (!ws?.isRepo || !session.branch || session.status !== 'active') return;
   try {
     const sync = await api.invoke('sync:attach', {
-      sessionId: session.id,
+      taskId: session.id,
       workspaceId: session.workspaceId,
       branch: ws.session?.branch ?? session.branch,
     });
@@ -96,12 +96,12 @@ export async function pickVersion(v: SyncVersion, keep: 'mine' | 'theirs'): Prom
 
 // ---------- subagents ----------
 
-export async function loadSubagents(sessionId: string): Promise<void> {
+export async function loadSubagents(taskId: string): Promise<void> {
   const r = await api
-    .invoke('brain:request', 'GET', `/api/sessions/${sessionId}/subagents`)
+    .invoke('brain:request', 'GET', `/api/tasks/${taskId}/subagents`)
     .catch(() => null);
   const list = (r as { subagents?: Subagent[] } | null)?.subagents;
-  if (list) setState((s) => ({ subagents: { ...s.subagents, [sessionId]: list } }));
+  if (list) setState((s) => ({ subagents: { ...s.subagents, [taskId]: list } }));
 }
 
 export async function startSubagent(conversationId: string, task: string): Promise<boolean> {
@@ -144,9 +144,9 @@ export async function pushBranch(): Promise<boolean> {
 }
 
 export async function createPr(
-  session: Session,
+  session: Task,
   input: { title: string; body: string; base: string },
-): Promise<SessionPr | null> {
+): Promise<TaskPr | null> {
   try {
     const pr = await api.invoke('pr:create', session.id, input);
     toast(`Opened PR #${pr.number}.`);
@@ -157,7 +157,7 @@ export async function createPr(
   }
 }
 
-export async function refreshPr(session: Session): Promise<SessionPr | null> {
+export async function refreshPr(session: Task): Promise<TaskPr | null> {
   try {
     const pr = await api.invoke('pr:refresh', session.id);
     if (pr?.state === 'merged') toast(`PR #${pr.number} was merged. The task is complete.`);

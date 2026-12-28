@@ -57,7 +57,7 @@ export class SessionCheckouts {
     const mainRoot = (await this.bindings.all())[session.workspaceId];
     if (!mainRoot) return null;
     for (const [path, c] of Object.entries(await this.bindings.worktrees()))
-      if (c.sessionId === session.id && (await exists(path))) return path;
+      if (c.taskId === session.id && (await exists(path))) return path;
     if (!session.branch || (await currentBranch(mainRoot)) === session.branch) return mainRoot;
     return null;
   }
@@ -124,7 +124,7 @@ export class SessionCheckouts {
   ): Promise<void> {
     await this.bindings.setWorktree(root, {
       workspaceId: session.workspaceId,
-      sessionId: session.id,
+      taskId: session.id,
       mainRoot,
       branch,
       title: session.title,
@@ -132,9 +132,9 @@ export class SessionCheckouts {
   }
 
   /** Removes a session's worktree (when the session is over); the branch stays. */
-  async remove(sessionId: string): Promise<void> {
+  async remove(taskId: string): Promise<void> {
     for (const [path, c] of Object.entries(await this.bindings.worktrees())) {
-      if (c.sessionId !== sessionId) continue;
+      if (c.taskId !== taskId) continue;
       await removeWorktree(c.mainRoot, path).catch(() => undefined);
       await this.bindings.setWorktree(path, null);
     }

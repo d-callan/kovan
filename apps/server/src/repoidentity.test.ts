@@ -74,33 +74,33 @@ describe('repository identity', () => {
     const shop = (
       await api('GET', `/api/workspaces?repo=${encodeURIComponent('github.com/Acme/shop')}`)
     ).body.workspaces[0];
-    const started = await api('POST', `/api/workspaces/${shop.id}/sessions`, {
+    const started = await api('POST', `/api/workspaces/${shop.id}/tasks`, {
       title: 'Fix the cart total',
       branch: 'kovan/cart-total',
       issue: { number: 12 },
     });
     expect(started.status).toBe(200);
-    const view = (await api('GET', `/api/sessions/${started.body.session.id}`)).body.session;
+    const view = (await api('GET', `/api/tasks/${started.body.task.id}`)).body.task;
     expect(view).toMatchObject({
       branch: 'kovan/cart-total',
       pr: null,
       issue: { number: 12, url: 'https://github.com/Acme/shop/issues/12' },
     });
 
-    const linked = await api('POST', `/api/workspaces/${shop.id}/sessions`, {
+    const linked = await api('POST', `/api/workspaces/${shop.id}/tasks`, {
       title: 'Tracked elsewhere',
       branch: 'kovan/elsewhere',
       issue: { number: 7, url: 'https://linear.app/acme/issue/SHOP-7' },
     });
-    expect(linked.body.session.issue).toEqual({
+    expect(linked.body.task.issue).toEqual({
       number: 7,
       url: 'https://linear.app/acme/issue/SHOP-7',
     });
-    const plain = await api('POST', `/api/workspaces/${shop.id}/sessions`, {
+    const plain = await api('POST', `/api/workspaces/${shop.id}/tasks`, {
       title: 'No issue',
       branch: 'kovan/plain',
     });
-    expect(plain.body.session.issue).toBeNull();
+    expect(plain.body.task.issue).toBeNull();
     for (const issue of [
       { number: 0 },
       { number: 1.5 },
@@ -109,7 +109,7 @@ describe('repository identity', () => {
     ])
       expect(
         (
-          await api('POST', `/api/workspaces/${shop.id}/sessions`, {
+          await api('POST', `/api/workspaces/${shop.id}/tasks`, {
             title: 'Bad',
             branch: 'kovan/bad',
             issue,
@@ -122,26 +122,24 @@ describe('repository identity', () => {
     const other = (await api('GET', '/api/workspaces')).body.workspaces.find(
       (w: { name: string }) => w.name === 'other',
     );
-    const local = await api('POST', `/api/workspaces/${other.id}/sessions`, {
+    const local = await api('POST', `/api/workspaces/${other.id}/tasks`, {
       title: 'Local',
       branch: null,
       issue: { number: 4 },
     });
-    expect(local.body.session.issue).toEqual({ number: 4, url: null });
+    expect(local.body.task.issue).toEqual({ number: 4, url: null });
 
     // Pull request state lands on the same session.
     expect(
       (
-        await api('POST', `/api/sessions/${started.body.session.id}/pr`, {
+        await api('POST', `/api/tasks/${started.body.task.id}/pr`, {
           url: 'https://github.com/Acme/shop/pull/30',
           number: 30,
           state: 'open',
         })
       ).status,
     ).toBe(200);
-    expect(
-      (await api('GET', `/api/sessions/${started.body.session.id}`)).body.session,
-    ).toMatchObject({
+    expect((await api('GET', `/api/tasks/${started.body.task.id}`)).body.task).toMatchObject({
       pr: { url: 'https://github.com/Acme/shop/pull/30', number: 30, state: 'open' },
       issue: { number: 12 },
     });

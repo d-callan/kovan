@@ -61,7 +61,7 @@ export function buildMenu(run: (commandId: string) => void, isDev: boolean): Men
       submenu: [
         item('Command Palette…', 'palette.commands'),
         { type: 'separator' },
-        item('Tasks', 'go.sessions'),
+        item('Tasks', 'go.tasks'),
         item('People', 'go.people'),
         item('Agents', 'go.agents'),
         item('Editor', 'go.workspace'),

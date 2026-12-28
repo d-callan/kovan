@@ -10,7 +10,7 @@ import type {
   ArenaRun,
   Handoff,
   ServerMessage,
-  SessionPr,
+  TaskPr,
   Subagent,
   User,
 } from '@kovan/shared';
@@ -90,7 +90,7 @@ export interface SyncVersion {
 
 /** How a session checkout syncs with the teammates in the session. */
 export interface SyncState {
-  sessionId: string;
+  taskId: string;
   workspaceId: string;
   root: string;
   branch: string;
@@ -145,7 +145,7 @@ export interface TakeoverResult {
 
 /** A live session a prompt would collide with, and why. */
 export interface OverlapWarning {
-  sessionId: string;
+  taskId: string;
   title: string;
   people: string[];
   kind: 'overlapping' | 'adjacent';
@@ -499,42 +499,42 @@ export interface InvokeContract {
   /** Calls an AI teammate into this session conversation with @; it answers here. */
   'agent:mention': (id: string, agentId: string, name: string, text: string) => void;
   /** This person's lane conversation for a session (created on first use) in this window. */
-  'session:lane': (session: SessionLink, agent: AgentOption) => Conversation;
+  'task:lane': (session: SessionLink, agent: AgentOption) => Conversation;
   /** The checks this machine runs before joining: setup, agent, branch, push access. */
-  'session:precheck': (input: {
-    sessionId?: string | undefined;
+  'task:precheck': (input: {
+    taskId?: string | undefined;
     workspaceId: string;
     branch: string | null;
     agent: AgentOption;
   }) => JoinCheck;
-  'session:switchBranch': (branch: string) => void;
-  'session:currentBranch': () => string | null;
-  'session:finalDiff': (baseBranch: string) => string | null;
+  'task:switchBranch': (branch: string) => void;
+  'task:currentBranch': () => string | null;
+  'task:finalDiff': (baseBranch: string) => string | null;
   /** Follow a session live (snapshot, then lane events) while a view shows it. */
-  'session:follow': (sessionId: string) => void;
+  'task:follow': (taskId: string) => void;
   /** Checks pinned notes and comments against this checkout after HEAD moved. */
   'brain:verifyAnchors': () => { flagged: number; outdated: number };
   /** Guidance for a running lane: your own (here) or a teammate's (through the Brain). */
-  'session:steer': (sessionId: string, laneUserId: string, text: string) => { sent: boolean };
+  'task:steer': (taskId: string, laneUserId: string, text: string) => { sent: boolean };
   /** Takes over a teammate's lane; continues at once if it's ready, else when they checkpoint. */
-  'session:takeover': (sessionId: string, laneUserId: string) => TakeoverResult;
+  'task:takeover': (taskId: string, laneUserId: string) => TakeoverResult;
   /** Accepts work handed to you: apply the snapshot, carry on from the plan. */
-  'session:continue': (handoffId: string) => TakeoverResult;
+  'task:continue': (handoffId: string) => TakeoverResult;
   /** Gives your lane's work to a teammate. */
-  'session:handoff': (sessionId: string, toUserId: string) => Handoff;
+  'task:handoff': (taskId: string, toUserId: string) => Handoff;
   /** Before a prompt: does it collide with a teammate's live session? */
   'overlap:check': (input: { text: string; paths: string[] }) => OverlapWarning[];
   /** Connects the agent CLIs in this repo to Kovan (hooks, MCP, instructions), kept local. */
   'repo:connectAgents': () => { written: string[]; excluded: string[]; skipped: string[] };
   'repo:agentsConnected': () => boolean;
-  'session:unfollow': (sessionId: string) => void;
+  'task:unfollow': (taskId: string) => void;
   /** The session's checkout here (its own worktree unless the main checkout is on its branch). */
-  'session:checkout': (session: SessionCheckoutInput) => { root: string; created: boolean };
-  'session:checkoutOf': (session: SessionCheckoutInput) => string | null;
+  'task:checkout': (session: SessionCheckoutInput) => { root: string; created: boolean };
+  'task:checkoutOf': (session: SessionCheckoutInput) => string | null;
   /** Removes a finished session's worktree; its branch stays. */
-  'session:removeCheckout': (sessionId: string) => void;
+  'task:removeCheckout': (taskId: string) => void;
   /** Starts syncing this window's checkout with the session's teammates. */
-  'sync:attach': (link: { sessionId: string; workspaceId: string; branch: string }) => SyncState;
+  'sync:attach': (link: { taskId: string; workspaceId: string; branch: string }) => SyncState;
   'sync:state': () => SyncState | null;
   'sync:setEnabled': (workspaceId: string, on: boolean) => void;
   /** Retry after a refused sync, or resume after switching back to the session's branch. */
@@ -555,12 +555,9 @@ export interface InvokeContract {
   /** What the open changes (staged, unstaged, new files) can reach: tests, modules, routes. */
   'impact:working': () => ChangeImpact;
   /** Opens the session's pull request with your GitHub credentials. */
-  'pr:create': (
-    sessionId: string,
-    input: { title: string; body: string; base: string },
-  ) => SessionPr;
+  'pr:create': (taskId: string, input: { title: string; body: string; base: string }) => TaskPr;
   /** Checks the PR on GitHub; a merged PR completes the session. */
-  'pr:refresh': (sessionId: string) => SessionPr | null;
+  'pr:refresh': (taskId: string) => TaskPr | null;
   /** Runs the same task for several configurations of Kovan's agent, apart from your checkout. */
   'arena:start': (request: ArenaRequest) => { arenaId: string; commit: string };
   'arena:stop': () => void;
@@ -727,24 +724,24 @@ export const INVOKE_CHANNELS = [
   'issue:file',
   'agent:steer',
   'agent:mention',
-  'session:lane',
-  'session:precheck',
-  'session:switchBranch',
-  'session:currentBranch',
-  'session:finalDiff',
-  'session:follow',
+  'task:lane',
+  'task:precheck',
+  'task:switchBranch',
+  'task:currentBranch',
+  'task:finalDiff',
+  'task:follow',
   'brain:verifyAnchors',
-  'session:steer',
-  'session:takeover',
-  'session:continue',
-  'session:handoff',
+  'task:steer',
+  'task:takeover',
+  'task:continue',
+  'task:handoff',
   'overlap:check',
   'repo:connectAgents',
   'repo:agentsConnected',
-  'session:unfollow',
-  'session:checkout',
-  'session:checkoutOf',
-  'session:removeCheckout',
+  'task:unfollow',
+  'task:checkout',
+  'task:checkoutOf',
+  'task:removeCheckout',
   'sync:attach',
   'sync:state',
   'sync:setEnabled',

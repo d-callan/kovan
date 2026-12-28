@@ -1,4 +1,4 @@
-import type { Machine, MachineRun, Session, Workspace } from '@kovan/shared';
+import type { Machine, MachineRun, Task, Workspace } from '@kovan/shared';
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentAccount } from '../shared/agent.js';
 import type { ExternalAgent } from './harnesses/detect.js';
@@ -16,13 +16,13 @@ const session = {
   title: 'Cart',
   branch: 'kovan/cart',
   worktreePath: null,
-} as Session;
+} as Task;
 const machine = { id: 'm1', name: 'laptop' } as Machine;
 
 function makeRun(): MachineRun {
   return {
     id: 'r1',
-    sessionId: 's1',
+    taskId: 's1',
     machineId: 'm1',
     instructions: 'Fix the cart total',
     harness: 'claude-code',
@@ -66,8 +66,8 @@ function harness(
       return { machine, runs: [{ ...run }] } as T;
     if (method === 'POST' && path === '/api/machines/m1/heartbeat')
       return { machine, runs: [{ ...run }] } as T;
-    if (method === 'GET' && path === '/api/sessions/s1') return { session } as T;
-    if (method === 'PUT' && path === '/api/sessions/s1/checkout') return {} as T;
+    if (method === 'GET' && path === '/api/tasks/s1') return { task: session } as T;
+    if (method === 'PUT' && path === '/api/tasks/s1/checkout') return {} as T;
     throw new Error(`${method} ${path}`);
   };
 }
@@ -90,9 +90,9 @@ const account = (harness: AgentAccount['harness']): AgentAccount => ({
 
 function connector(
   requests: { method: string; path: string; body?: unknown }[],
-  checkout: (session: Session) => Promise<string>,
+  checkout: (session: Task) => Promise<string>,
   signedIn = true,
-  prompts: { session: Session; text: string; execution?: unknown }[] = [],
+  prompts: { session: Task; text: string; execution?: unknown }[] = [],
   state = { running: false },
   run = makeRun(),
 ) {
@@ -127,8 +127,8 @@ function connector(
 describe('machine connector', () => {
   it('registers capabilities, claims assigned work and reports its local process', async () => {
     const requests: { method: string; path: string; body?: unknown }[] = [];
-    const checkout = vi.fn(async (_session: Session) => '/tmp/session-checkout');
-    const prompts: { session: Session; text: string }[] = [];
+    const checkout = vi.fn(async (_session: Task) => '/tmp/session-checkout');
+    const prompts: { session: Task; text: string }[] = [];
     await connector(requests, checkout, true, prompts).tick();
 
     const registration = requests.find((r) => r.path === '/api/orgs/o1/machines');
@@ -171,14 +171,14 @@ describe('machine connector', () => {
     });
     expect(requests).toContainEqual({
       method: 'PUT',
-      path: '/api/sessions/s1/checkout',
+      path: '/api/tasks/s1/checkout',
       body: { path: '/tmp/session-checkout' },
     });
   });
 
   it('heartbeats active run ids and does not prepare the same checkout twice', async () => {
     const requests: { method: string; path: string; body?: unknown }[] = [];
-    const checkout = vi.fn(async (_session: Session) => '/tmp/session-checkout');
+    const checkout = vi.fn(async (_session: Task) => '/tmp/session-checkout');
     const state = { running: false };
     const c = connector(requests, checkout, true, [], state);
     await c.tick();
@@ -193,8 +193,8 @@ describe('machine connector', () => {
 
   it('runs redelivered instructions again after a retry when the lane is not running', async () => {
     const requests: { method: string; path: string; body?: unknown }[] = [];
-    const checkout = vi.fn(async (_session: Session) => '/tmp/session-checkout');
-    const prompts: { session: Session; text: string; execution?: unknown }[] = [];
+    const checkout = vi.fn(async (_session: Task) => '/tmp/session-checkout');
+    const prompts: { session: Task; text: string; execution?: unknown }[] = [];
     const state = { running: false };
     const run = makeRun();
     const c = connector(requests, checkout, true, prompts, state, run);
@@ -219,8 +219,8 @@ describe('machine connector', () => {
 
   it('reports an already-running lane instead of prompting it twice', async () => {
     const requests: { method: string; path: string; body?: unknown }[] = [];
-    const checkout = vi.fn(async (_session: Session) => '/tmp/session-checkout');
-    const prompts: { session: Session; text: string; execution?: unknown }[] = [];
+    const checkout = vi.fn(async (_session: Task) => '/tmp/session-checkout');
+    const prompts: { session: Task; text: string; execution?: unknown }[] = [];
     const state = { running: false };
     const run = makeRun();
     const c = connector(requests, checkout, true, prompts, state, run);
@@ -239,8 +239,8 @@ describe('machine connector', () => {
 
   it('prepares instruction-free machine assignments without claiming a harness run', async () => {
     const requests: { method: string; path: string; body?: unknown }[] = [];
-    const checkout = vi.fn(async (_session: Session) => '/tmp/session-checkout');
-    const prompts: { session: Session; text: string }[] = [];
+    const checkout = vi.fn(async (_session: Task) => '/tmp/session-checkout');
+    const prompts: { session: Task; text: string }[] = [];
     const run = { ...makeRun(), instructions: null };
     await connector(requests, checkout, true, prompts, { running: false }, run).tick();
     expect(checkout).toHaveBeenCalledWith(session);
@@ -251,7 +251,7 @@ describe('machine connector', () => {
 
   it('cancels a live run locally and reports the cancellation', async () => {
     const requests: { method: string; path: string; body?: unknown }[] = [];
-    const checkout = vi.fn(async (_session: Session) => '/tmp/session-checkout');
+    const checkout = vi.fn(async (_session: Task) => '/tmp/session-checkout');
     const state = { running: false };
     const run = makeRun();
     const c = connector(requests, checkout, true, [], state, run);
@@ -274,7 +274,7 @@ describe('machine connector', () => {
 
   it('posts the lane reply of a mention-dispatched planning run when its turn finishes', async () => {
     const requests: { method: string; path: string; body?: unknown }[] = [];
-    const checkout = vi.fn(async (_session: Session) => '/tmp/session-checkout');
+    const checkout = vi.fn(async (_session: Task) => '/tmp/session-checkout');
     const state = { running: false, reply: null as string | null };
     const c = connector(requests, checkout, true, [], state);
     const kind = session as { kind?: string };
@@ -304,8 +304,8 @@ describe('machine connector', () => {
 
   it('restores reply capture for an in-flight planning run after a restart', async () => {
     const requests: { method: string; path: string; body?: unknown }[] = [];
-    const checkout = vi.fn(async (_session: Session) => '/tmp/session-checkout');
-    const prompts: { session: Session; text: string; execution?: unknown }[] = [];
+    const checkout = vi.fn(async (_session: Task) => '/tmp/session-checkout');
+    const prompts: { session: Task; text: string; execution?: unknown }[] = [];
     const state = { running: false, reply: null as string | null };
     const run = {
       ...makeRun(),
@@ -339,7 +339,7 @@ describe('machine connector', () => {
 
   it('never posts replies for ordinary task sessions', async () => {
     const requests: { method: string; path: string; body?: unknown }[] = [];
-    const checkout = vi.fn(async (_session: Session) => '/tmp/session-checkout');
+    const checkout = vi.fn(async (_session: Task) => '/tmp/session-checkout');
     const state = { running: false, reply: 'task output' as string | null };
     const c = connector(requests, checkout, true, [], state);
     await c.tick();

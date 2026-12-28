@@ -3,7 +3,7 @@ import {
   type LaneEvent,
   type Member,
   type Participant,
-  type Session,
+  type Task,
 } from '@kovan/shared';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
@@ -26,7 +26,7 @@ import { foldLane, laneDigest } from '../lib/lanes';
  * The box for your own agent: a prompt goes to your desktop; "@Name" calls that AI teammate in
  * instead, with your lane so far, and it answers in your lane.
  */
-export function useAsk(session: Session, events: readonly LaneEvent[]) {
+export function useAsk(session: Task, events: readonly LaneEvent[]) {
   const { user } = useSession();
   const act = useActions();
   const { agents } = useTeammates(session.workspaceId);
@@ -47,7 +47,7 @@ export function useAsk(session: Session, events: readonly LaneEvent[]) {
 }
 
 /** Teammates to hand your lane to: people only (an AI teammate can't pick work up). */
-function HandOffSheet({ session, onClose }: { session: Session; onClose(): void }) {
+function HandOffSheet({ session, onClose }: { session: Task; onClose(): void }) {
   useLocale();
   const { api, user } = useSession();
   const act = useActions();
@@ -85,7 +85,7 @@ function HandOffSheet({ session, onClose }: { session: Session; onClose(): void 
               accessibilityLabel={`${m.name}, ${roleName(m.role)}`}
               onPress={() => {
                 onClose();
-                void act.desk({ kind: 'handoff', sessionId: session.id, toUserId: m.userId });
+                void act.desk({ kind: 'handoff', taskId: session.id, toUserId: m.userId });
               }}
             >
               <Avatar name={m.name} size={26} />
@@ -119,7 +119,7 @@ export function LaneControls({
   canSteer,
   canTakeOver,
 }: {
-  session: Session;
+  session: Task;
   participant: Participant;
   /** The lane so far: what a teammate called in from your lane reads. */
   events: readonly LaneEvent[];
@@ -244,7 +244,7 @@ export function LaneControls({
                 )) &&
                 act.desk({
                   kind: 'takeover',
-                  sessionId: session.id,
+                  taskId: session.id,
                   laneUserId: participant.userId,
                 })
               }

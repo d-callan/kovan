@@ -7,7 +7,7 @@ import { authorize } from '../authz.js';
 import type { AppContext } from '../context.js';
 import { badRequest } from '../errors.js';
 import { targetProblem } from './deliver.js';
-import { sessions as sessionRows } from '../db/schema.js';
+import { tasks as sessionRows } from '../db/schema.js';
 
 const Ws = z.object({ id: z.string().uuid() });
 const Hook = z.object({ id: z.string().uuid(), hookId: z.string().uuid() });
@@ -35,13 +35,12 @@ export function registerEventRoutes(app: FastifyInstance, ctx: AppContext): void
     const visible = [];
     for (const event of result.events) {
       let projectId = typeof event.data['projectId'] === 'string' ? event.data['projectId'] : null;
-      const sessionId =
-        typeof event.data['sessionId'] === 'string' ? event.data['sessionId'] : null;
-      if (!projectId && sessionId) {
+      const taskId = typeof event.data['taskId'] === 'string' ? event.data['taskId'] : null;
+      if (!projectId && taskId) {
         const [session] = await db
           .select({ projectId: sessionRows.projectId })
           .from(sessionRows)
-          .where(eq(sessionRows.id, sessionId));
+          .where(eq(sessionRows.id, taskId));
         projectId = session?.projectId ?? null;
       }
       if (!projectId || (await ctx.sessions.projectAccess(projectId, user.id))) visible.push(event);

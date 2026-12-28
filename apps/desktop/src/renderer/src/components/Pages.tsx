@@ -1,4 +1,4 @@
-import type { Participant, Session } from '@kovan/shared';
+import type { Participant, Task } from '@kovan/shared';
 import { t } from '../i18n';
 import { Bot, ChevronsUpDown, FolderGit2, Minus, Plus, Workflow } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -27,7 +27,7 @@ interface AgentNode {
   y: number;
 }
 interface SessionNode {
-  session: Session;
+  session: Task;
   y: number;
   agents: AgentNode[];
 }
@@ -38,10 +38,10 @@ interface RepoNode {
   sessions: SessionNode[];
 }
 
-const NO_SESSIONS: Session[] = [];
+const NO_SESSIONS: Task[] = [];
 
 /** Lays repositories, their live sessions and the agents in them out in columns. */
-function layout(repos: { id: string; name: string; sessions: Session[] }[]): RepoNode[] {
+function layout(repos: { id: string; name: string; sessions: Task[] }[]): RepoNode[] {
   let y = 40;
   const out: RepoNode[] = [];
   for (const repo of repos) {
@@ -141,7 +141,7 @@ export function AgentsPage() {
               </button>
             )
           ) : (
-            <button className="btn btn-primary btn-sm" onClick={() => showView('sessions')}>
+            <button className="btn btn-primary btn-sm" onClick={() => showView('tasks')}>
               Go to tasks
             </button>
           )}

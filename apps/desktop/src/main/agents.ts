@@ -290,7 +290,7 @@ export interface AgentHost {
   /** Why a session checkout's agents must wait (a manual branch switch), or null. */
   paused?(root: string): string | null;
   /** A session lane finished a turn: teammates' snapshots held back meanwhile can apply now. */
-  laneIdle?(sessionId: string, root: string): void;
+  laneIdle?(taskId: string, root: string): void;
   /** The shared workspace a folder belongs to, for filing usage under it. */
   workspaceOf?(root: string): Promise<string | null>;
   /** What this machine knows about each agent's account limit. */
@@ -1872,10 +1872,10 @@ export class AgentManager {
     root: string,
     conversationId: string,
     person: string,
-  ): Promise<{ sessionId: string; context: string | null }> {
+  ): Promise<{ taskId: string; context: string | null }> {
     const s = (await this.load(root, conversationId)).stored;
     if (!s.session) throw new Error('Call a teammate in from a task: open one and take a lane.');
-    return { sessionId: s.session.id, context: conversationDigest(s.events, person) };
+    return { taskId: s.session.id, context: conversationDigest(s.events, person) };
   }
 
   /** Keeps a call to a teammate in the conversation (the team sees it in the lane too). */
@@ -1936,17 +1936,16 @@ export class AgentManager {
   }
 
   /** The live lane conversation for a session in this window, if any. */
-  laneConversation(sessionId: string): string | null {
-    for (const [id, live] of this.live) if (live.stored.session?.id === sessionId) return id;
+  laneConversation(taskId: string): string | null {
+    for (const [id, live] of this.live) if (live.stored.session?.id === taskId) return id;
     return null;
   }
 
   /** The person's lane conversation for a session in this workspace, if there is one. */
-  async laneOf(root: string, sessionId: string): Promise<Conversation | null> {
+  async laneOf(root: string, taskId: string): Promise<Conversation | null> {
     for (const live of this.live.values())
-      if (live.stored.session?.id === sessionId && live.stored.root === root)
-        return this.view(live);
-    const found = (await this.list(root)).find((c) => c.session?.id === sessionId);
+      if (live.stored.session?.id === taskId && live.stored.root === root) return this.view(live);
+    const found = (await this.list(root)).find((c) => c.session?.id === taskId);
     return found ? this.open(root, found.id) : null;
   }
 
@@ -1994,12 +1993,12 @@ export class AgentManager {
   /** A teammate answered this lane's approval card through the Brain. */
   /** A teammate the person called in with @ is at work, or answered: into their lane conversation. */
   teammateReply(
-    sessionId: string,
+    taskId: string,
     reply: Omit<Extract<ConversationEvent, { type: 'teammate' }>, 'type' | 'at'>,
     asked: string | null,
   ): void {
     for (const live of this.live.values())
-      if (live.stored.session?.id === sessionId) {
+      if (live.stored.session?.id === taskId) {
         // Called from the phone: the call goes in first, so the answer has its question.
         const seen = live.stored.events.some(
           (e) => e.type === 'mention' && e.requestId === reply.requestId,
@@ -2023,13 +2022,13 @@ export class AgentManager {
    * kept in the lane, beside the step, so everyone (the owner first) can see it.
    */
   answerFromTeam(
-    sessionId: string,
+    taskId: string,
     requestId: string,
     approved: boolean,
     by: string | null = null,
   ): void {
     for (const [id, live] of this.live)
-      if (live.stored.session?.id === sessionId && live.pending.has(requestId)) {
+      if (live.stored.session?.id === taskId && live.pending.has(requestId)) {
         if (by) this.notice(live, 'info', `${by} ${approved ? 'approved' : 'denied'} this step.`);
         this.approve(id, requestId, approved);
       }

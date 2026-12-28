@@ -1,11 +1,11 @@
 import { z } from 'zod';
 
-/** At most this many people work in a session with their own agent (watchers don't count). */
-export const MAX_SESSION_AGENTS = 20;
+/** At most this many people work in a task with their own agent (watchers don't count). */
+export const MAX_TASK_AGENTS = 20;
 
-export const SessionStatusSchema = z.enum(['active', 'ended']);
+export const TaskRoomStatusSchema = z.enum(['active', 'ended']);
 
-/** The durable user-facing lifecycle of the task a session represents. */
+/** The durable user-facing lifecycle of the task, separate from its execution room. */
 export const TASK_LIFECYCLE_STATES = [
   'draft',
   'ready',
@@ -59,7 +59,7 @@ export const ParticipantSchema = z.object({
   snapshotAt: z.string().nullable(),
   snapshotSha: z.string().nullable(),
   snapshotRef: z.string().nullable(),
-  /** Why their checkout stopped syncing or their session is paused, when it has. */
+  /** Why their checkout stopped syncing or their lane is paused, when it has. */
   paused: z.string().nullable(),
   /** An AI teammate's lane, and whose machine runs it (and pays). */
   kind: z.enum(['human', 'agent']),
@@ -82,7 +82,7 @@ export type MachineRunStatus = z.infer<typeof MachineRunStatusSchema>;
 /** One instruction run assigned to a connector machine. Accounts and secrets stay on that machine. */
 export const MachineRunSchema = z.object({
   id: z.string().uuid(),
-  sessionId: z.string().uuid(),
+  taskId: z.string().uuid(),
   machineId: z.string().uuid(),
   instructions: z.string().nullable(),
   harness: z.string().nullable(),
@@ -105,7 +105,7 @@ export const MachineRunSchema = z.object({
 });
 export type MachineRun = z.infer<typeof MachineRunSchema>;
 
-export const SessionSchema = z.object({
+export const TaskSchema = z.object({
   id: z.string(),
   workspaceId: z.string(),
   projectId: z.string().nullable().default(null),
@@ -122,7 +122,7 @@ export const SessionSchema = z.object({
     .nullable()
     .default(null),
   branch: z.string().nullable(),
-  status: SessionStatusSchema,
+  status: TaskRoomStatusSchema,
   /** The durable task lifecycle; `status` remains only the execution room's open/ended state. */
   taskState: TaskLifecycleStateSchema,
   createdBy: z.string().nullable(),
@@ -130,7 +130,7 @@ export const SessionSchema = z.object({
   updatedAt: z.string(),
   endedAt: z.string().nullable(),
   participants: z.array(ParticipantSchema),
-  /** Repo-relative paths the agents changed in this session, newest first. */
+  /** Repo-relative paths the agents changed in this task, newest first. */
   touchedFiles: z.array(z.string()),
   /** Lanes with a turn running now, and whose account each one uses. */
   running: z.array(z.object({ userId: z.string(), model: z.string().nullable() })),
@@ -139,7 +139,7 @@ export const SessionSchema = z.object({
   /** Plan progress for the card: steps done of all steps. */
   plan: z.object({ done: z.number(), total: z.number() }),
   /** Where delegated task runs stand, for the board. */
-  tasks: z.object({
+  stepRuns: z.object({
     waiting: z.number(),
     running: z.number(),
     done: z.number(),
@@ -161,7 +161,7 @@ export const SessionSchema = z.object({
       state: z.enum(['open', 'merged', 'closed']),
     })
     .nullable(),
-  /** The issue the session works on; its pull request says it closes it. */
+  /** The issue the task works on; its pull request says it closes it. */
   issue: z.object({ number: z.number(), url: z.string().nullable() }).nullable().default(null),
   /** The registered machine running it, when one does, and its checkout there. */
   machine: z.object({ id: z.string(), name: z.string() }).nullable().default(null),
@@ -171,9 +171,9 @@ export const SessionSchema = z.object({
   machineOnline: z.boolean().optional(),
   machineLastSeenAt: z.string().nullable().optional(),
 });
-export type Session = z.infer<typeof SessionSchema>;
+export type Task = z.infer<typeof TaskSchema>;
 
-export const StartSessionSchema = z.object({
+export const StartTaskSchema = z.object({
   /** The project this work belongs to; omit only for legacy workspace-scoped sessions. */
   projectId: z.string().uuid().nullable().default(null),
   title: z.string().trim().min(1).max(120),
@@ -226,7 +226,7 @@ export const DelegateMachineSchema = z.object({
 });
 export type DelegateMachine = z.infer<typeof DelegateMachineSchema>;
 
-export const JoinSessionSchema = z.object({
+export const JoinTaskSchema = z.object({
   mode: z.enum(['join', 'watch']),
   harness: z.string().max(40).nullable().default(null),
   model: z.string().max(200).nullable().default(null),
@@ -234,8 +234,8 @@ export const JoinSessionSchema = z.object({
   overrideDependencies: z.boolean().default(false),
 });
 
-export const EndSessionSchema = z.object({
-  /** The final diff, from the machine that ends the session. */
+export const EndTaskSchema = z.object({
+  /** The final diff, from the machine that ends execution. */
   diff: z.string().max(400_000).nullable().default(null),
 });
 
@@ -294,14 +294,14 @@ export const MergeTaskDraftsSchema = z
   });
 export type MergeTaskDrafts = z.infer<typeof MergeTaskDraftsSchema>;
 
-/** A machine's view of a live session's changes: everything since the base branch, new files too. */
-export const SessionChangesInputSchema = z.object({
+/** A machine's view of a live task's changes: everything since the base branch, new files too. */
+export const TaskChangesInputSchema = z.object({
   diff: z.string().max(400_000).nullable(),
   /** The commit the checkout sits on, for comments pinned to its lines. */
   commit: z.string().max(64).nullable().default(null),
 });
 
-export interface SessionChanges {
+export interface TaskChanges {
   userId: string;
   userName: string;
   diff: string | null;
@@ -310,8 +310,8 @@ export interface SessionChanges {
 }
 
 /** The approval card a lane's agent is waiting on; any editor may answer, first answer wins. */
-export const SessionApprovalSchema = z.object({
-  sessionId: z.string(),
+export const TaskApprovalSchema = z.object({
+  taskId: z.string(),
   laneUserId: z.string(),
   requestId: z.string(),
   tool: z.string(),
@@ -324,7 +324,7 @@ export const SessionApprovalSchema = z.object({
   answeredByName: z.string().nullable().default(null),
   createdAt: z.string(),
 });
-export type SessionApproval = z.infer<typeof SessionApprovalSchema>;
+export type TaskApproval = z.infer<typeof TaskApprovalSchema>;
 
 /**
  * One event of a lane's agent: the desktop app's conversation events (prompt, turn start/end,

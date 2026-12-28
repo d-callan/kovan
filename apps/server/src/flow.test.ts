@@ -51,34 +51,34 @@ afterAll(async () => {
 
 async function sessionWithBob() {
   const s = (
-    await api(alice, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+    await api(alice, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
       title: 'Lobby race',
       branch: 'kovan/lobby',
     })
-  ).body.session as { id: string };
+  ).body.task as { id: string };
   for (const p of [alice, bob, carol])
-    await api(p, 'POST', `/api/sessions/${s.id}/join`, { mode: 'join' });
+    await api(p, 'POST', `/api/tasks/${s.id}/join`, { mode: 'join' });
   const b = await connect(h, bob.token);
   await b.waitFor((m) => m.type === 'welcome');
-  b.send({ type: 'session.subscribe', sessionId: s.id });
-  await b.waitFor((m) => m.type === 'session.snapshot');
+  b.send({ type: 'task.subscribe', taskId: s.id });
+  await b.waitFor((m) => m.type === 'task.snapshot');
   return { s, b };
 }
 
-const lane = (b: Awaited<ReturnType<typeof connect>>, sessionId: string, events: object[]) =>
-  b.send({ type: 'lane.events', sessionId, events });
+const lane = (b: Awaited<ReturnType<typeof connect>>, taskId: string, events: object[]) =>
+  b.send({ type: 'lane.events', taskId, events });
 
 describe('takeover after a usage limit', () => {
   it('moves the lane to awaiting takeover, gives it to one person, and resumes from the plan', async () => {
     const { s, b } = await sessionWithBob();
-    await api(alice, 'POST', `/api/sessions/${s.id}/plan/steps`, {
+    await api(alice, 'POST', `/api/tasks/${s.id}/plan/steps`, {
       steps: [
         { title: 'Find the race' },
         { title: 'Compare-and-set the write', ownerId: bob.id },
         { title: 'Test it', ownerId: bob.id },
       ],
     });
-    const plan = (await api(alice, 'GET', `/api/sessions/${s.id}/plan`)).body.plan;
+    const plan = (await api(alice, 'GET', `/api/tasks/${s.id}/plan`)).body.plan;
     await api(alice, 'PATCH', `/api/plan-steps/${plan.steps[0].id}`, { status: 'done' });
 
     lane(b, s.id, [
@@ -98,7 +98,7 @@ describe('takeover after a usage limit', () => {
       { type: 'limit_hit', reason: 'Claude usage limit reached' },
     ]);
     const awaiting = await b.waitFor<{
-      session: {
+      task: {
         participants: {
           userId: string;
           state: string;
@@ -108,19 +108,19 @@ describe('takeover after a usage limit', () => {
       };
     }>(
       (m) =>
-        m.type === 'session' &&
-        (m['session'] as { participants: { userId: string; state: string }[] }).participants.some(
+        m.type === 'task' &&
+        (m['task'] as { participants: { userId: string; state: string }[] }).participants.some(
           (p) => p.userId === bob.id && p.state === 'awaiting',
         ),
     );
-    const bobLane = awaiting.session.participants.find((p) => p.userId === bob.id)!;
+    const bobLane = awaiting.task.participants.find((p) => p.userId === bob.id)!;
     expect(bobLane.awaitingReason).toBe('Claude usage limit reached');
     expect(bobLane.snapshotAt).not.toBeNull();
 
     // Alice and Carol ask at the same moment: exactly one wins.
     const [x, y] = await Promise.all([
-      api(alice, 'POST', `/api/sessions/${s.id}/takeover`, { laneUserId: bob.id }),
-      api(carol, 'POST', `/api/sessions/${s.id}/takeover`, { laneUserId: bob.id }),
+      api(alice, 'POST', `/api/tasks/${s.id}/takeover`, { laneUserId: bob.id }),
+      api(carol, 'POST', `/api/tasks/${s.id}/takeover`, { laneUserId: bob.id }),
     ]);
     expect([x.status, y.status].sort()).toEqual([200, 409]);
     const [won, lost] = x.status === 200 ? [x, y] : [y, x];
@@ -147,14 +147,14 @@ describe('takeover after a usage limit', () => {
       total: 3,
       title: 'Compare-and-set the write',
     });
-    const after = (await api(alice, 'GET', `/api/sessions/${s.id}/plan`)).body.plan.steps;
+    const after = (await api(alice, 'GET', `/api/tasks/${s.id}/plan`)).body.plan.steps;
     expect(after.filter((st: { ownerId: string }) => st.ownerId === winner.id)).toHaveLength(2);
-    const view = (await api(alice, 'GET', `/api/sessions/${s.id}`)).body.session;
+    const view = (await api(alice, 'GET', `/api/tasks/${s.id}`)).body.task;
     expect(view.participants.find((p: { userId: string }) => p.userId === bob.id).state).toBe(
       'idle',
     );
 
-    const feed = (await api(dave, 'GET', `/api/sessions/${s.id}/activity`)).body.activity.map(
+    const feed = (await api(dave, 'GET', `/api/tasks/${s.id}/activity`)).body.activity.map(
       (a: { text: string }) => a.text,
     );
     expect(feed).toEqual(
@@ -169,7 +169,7 @@ describe('takeover after a usage limit', () => {
 
   it('asks a working owner to stop at a checkpoint first', async () => {
     const { s, b } = await sessionWithBob();
-    const req = await api(alice, 'POST', `/api/sessions/${s.id}/takeover`, { laneUserId: bob.id });
+    const req = await api(alice, 'POST', `/api/tasks/${s.id}/takeover`, { laneUserId: bob.id });
     expect(req.body.handoff.status).toBe('requested');
     const asked = await b.waitFor<{ handoff: { id: string; toUserId: string } }>(
       (m) => m.type === 'handoff',
@@ -199,7 +199,7 @@ describe('steering, locks and unknown outcomes', () => {
     await a.waitFor((m) => m.type === 'welcome');
     a.send({
       type: 'lane.steer',
-      sessionId: s.id,
+      taskId: s.id,
       laneUserId: bob.id,
       id: 'st1',
       text: 'Keep the retry bounded',
@@ -213,19 +213,18 @@ describe('steering, locks and unknown outcomes', () => {
     });
     const d = await connect(h, dave.token);
     await d.waitFor((m) => m.type === 'welcome');
-    d.send({ type: 'lane.steer', sessionId: s.id, laneUserId: bob.id, id: 'st2', text: 'x' });
+    d.send({ type: 'lane.steer', taskId: s.id, laneUserId: bob.id, id: 'st2', text: 'x' });
     expect((await d.waitFor<Msg>((m) => m.type === 'error'))['code']).toBe('forbidden');
     for (const c of [a, b, d]) c.close();
   });
 
   it('says once that someone joined, not each time they open the session again', async () => {
     const { s, b } = await sessionWithBob();
-    const join = (mode: 'join' | 'watch') =>
-      api(bob, 'POST', `/api/sessions/${s.id}/join`, { mode });
+    const join = (mode: 'join' | 'watch') => api(bob, 'POST', `/api/tasks/${s.id}/join`, { mode });
     await join('join');
     await join('join');
     await join('watch');
-    const joins = (await api(alice, 'GET', `/api/sessions/${s.id}/activity`)).body.activity
+    const joins = (await api(alice, 'GET', `/api/tasks/${s.id}/activity`)).body.activity
       .map((a: { text: string }) => a.text)
       .filter((t: string) => t.startsWith('bob '));
     expect(joins.filter((t: string) => t === 'bob joined with their agent')).toHaveLength(1);
@@ -235,12 +234,10 @@ describe('steering, locks and unknown outcomes', () => {
 
   it('holds advisory locks per session and shows them to the workspace', async () => {
     const { s, b } = await sessionWithBob();
-    await api(alice, 'POST', `/api/sessions/${s.id}/locks`, { path: 'src/lobby/join.ts' });
-    expect((await api(dave, 'POST', `/api/sessions/${s.id}/locks`, { path: 'x' })).status).toBe(
-      403,
-    );
+    await api(alice, 'POST', `/api/tasks/${s.id}/locks`, { path: 'src/lobby/join.ts' });
+    expect((await api(dave, 'POST', `/api/tasks/${s.id}/locks`, { path: 'x' })).status).toBe(403);
     expect(
-      (await api(alice, 'POST', `/api/sessions/${s.id}/locks`, { path: '../etc/passwd' })).status,
+      (await api(alice, 'POST', `/api/tasks/${s.id}/locks`, { path: '../etc/passwd' })).status,
     ).toBe(400);
     const all = (await api(dave, 'GET', `/api/workspaces/${workspaceId}/locks`)).body.locks;
     expect(
@@ -250,11 +247,10 @@ describe('steering, locks and unknown outcomes', () => {
       ),
     ).toBe(true);
     expect(
-      (await api(bob, 'POST', `/api/sessions/${s.id}/unlock`, { path: 'src/lobby/join.ts' }))
-        .status,
+      (await api(bob, 'POST', `/api/tasks/${s.id}/unlock`, { path: 'src/lobby/join.ts' })).status,
     ).toBe(403);
     expect(
-      (await api(alice, 'POST', `/api/sessions/${s.id}/unlock`, { path: 'src/lobby/join.ts' })).body
+      (await api(alice, 'POST', `/api/tasks/${s.id}/unlock`, { path: 'src/lobby/join.ts' })).body
         .locks,
     ).toEqual([]);
     b.close();

@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import type { Db } from './db/client.js';
-import { sessions, taskDependencies } from './db/schema.js';
+import { tasks as sessions, taskDependencies } from './db/schema.js';
 import { dependenciesUnfinished } from './errors.js';
 
 export async function unfinishedTaskDependencies(

@@ -32,19 +32,17 @@ function templateText(node: ts.TemplateExpression): string {
   return [node.head.text, ...node.templateSpans.map((span) => span.literal.text)].join('${…}');
 }
 
-/** API names, routes, permissions, events, keys and CSS classes stay `session` until the final schema cutover. */
+/** API paths, harness/auth session names, keys and CSS classes may remain technical implementation details. */
 function technical(text: string): boolean {
   return (
     text.startsWith('/api/') ||
     text.startsWith('./') ||
     text.startsWith('../') ||
     text === 'session' ||
-    text === 'sessions' ||
-    text === 'sessionId' ||
-    text === 'go.sessions' ||
-    text === 'first-session' ||
-    text.startsWith('session.') ||
-    text.startsWith('session:') ||
+    text === 'tasks' ||
+    text === 'taskId' ||
+    text === 'go.tasks' ||
+    text === 'first-task' ||
     text.startsWith('session-') ||
     text.startsWith('nav-session') ||
     text.startsWith('project-session') ||

@@ -1,4 +1,4 @@
-import type { Participant, Session, SessionApproval, Workspace } from '@kovan/shared';
+import type { Participant, Task, TaskApproval, Workspace } from '@kovan/shared';
 import { describe, expect, it } from 'vitest';
 import {
   alertsOf,
@@ -30,12 +30,12 @@ const person = (userId: string, name: string, extra: Partial<Participant> = {}):
   ...extra,
 });
 
-const session = (id: string, extra: Partial<Session> = {}): Session => ({
+const session = (id: string, extra: Partial<Task> = {}): Task => ({
   id,
   workspaceId: 'w1',
   projectId: null,
   kind: 'task',
-  title: `Session ${id}`,
+  title: `Task ${id}`,
   detail: '',
   dependsOn: [],
   owner: null,
@@ -52,7 +52,7 @@ const session = (id: string, extra: Partial<Session> = {}): Session => ({
   pendingApprovals: 0,
   cost: 0,
   plan: { done: 0, total: 0 },
-  tasks: { waiting: 0, running: 0, done: 0, failed: 0, blocked: 0, cancelled: 0 },
+  stepRuns: { waiting: 0, running: 0, done: 0, failed: 0, blocked: 0, cancelled: 0 },
   taskApprovals: [],
   locks: [],
   unknownOutcomes: 0,
@@ -64,8 +64,8 @@ const session = (id: string, extra: Partial<Session> = {}): Session => ({
   ...extra,
 });
 
-const approval = (status: SessionApproval['status']): SessionApproval => ({
-  sessionId: 's1',
+const approval = (status: TaskApproval['status']): TaskApproval => ({
+  taskId: 's1',
   laneUserId: 'bob',
   requestId: 'r1',
   tool: 'bash',
@@ -78,7 +78,7 @@ const approval = (status: SessionApproval['status']): SessionApproval => ({
   createdAt: '2026-10-15T08:00:00Z',
 });
 
-const withSessions = (...list: Session[]): Board => ({
+const withSessions = (...list: Task[]): Board => ({
   ...EMPTY_BOARD,
   sessions: { w1: list },
 });
@@ -115,13 +115,13 @@ describe('the board', () => {
     let board = withSessions(session('s1', { updatedAt: '2026-10-15T08:00:00Z' }));
     board = applyMessage(board, { type: 'approval', approval: approval('pending') });
     board = applyMessage(board, {
-      type: 'session',
-      session: session('s2', { updatedAt: '2026-10-15T09:00:00Z' }),
+      type: 'task',
+      task: session('s2', { updatedAt: '2026-10-15T09:00:00Z' }),
     });
     expect(board.sessions['w1']!.map((s) => s.id)).toEqual(['s2', 's1']);
     expect(board.approvals).toHaveLength(1);
 
-    board = applyMessage(board, { type: 'session', session: session('s1', { status: 'ended' }) });
+    board = applyMessage(board, { type: 'task', task: session('s1', { status: 'ended' }) });
     expect(board.sessions['w1']!.map((s) => s.id)).toEqual(['s2']);
     expect(board.approvals).toHaveLength(0);
   });
@@ -175,7 +175,7 @@ describe('the board', () => {
     });
     const handoff = (id: string, toUserId: string, status: 'ready' | 'requested') => ({
       id,
-      sessionId: 's1',
+      taskId: 's1',
       kind: 'handoff' as const,
       fromUserId: 'bob',
       toUserId,

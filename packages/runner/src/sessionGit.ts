@@ -145,8 +145,8 @@ export async function liveDiff(
 }
 
 /** Where a lane's checkpoint snapshots live on the person's remote. */
-export function snapshotRef(sessionId: string, userId: string): string {
-  return `refs/kovan/snapshots/${sessionId}/${userId}`;
+export function snapshotRef(taskId: string, userId: string): string {
+  return `refs/kovan/snapshots/${taskId}/${userId}`;
 }
 
 /**

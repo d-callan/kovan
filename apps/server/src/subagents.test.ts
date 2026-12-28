@@ -47,13 +47,12 @@ afterAll(async () => {
 
 async function session() {
   const s = (
-    await api(alice, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+    await api(alice, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
       title: 'Seat race',
       branch: 'kovan/seats',
     })
-  ).body.session as { id: string };
-  for (const p of [alice, bob])
-    await api(p, 'POST', `/api/sessions/${s.id}/join`, { mode: 'join' });
+  ).body.task as { id: string };
+  for (const p of [alice, bob]) await api(p, 'POST', `/api/tasks/${s.id}/join`, { mode: 'join' });
   return s;
 }
 
@@ -62,14 +61,14 @@ describe('subagents', () => {
     const s = await session();
     const a = await connect(h, alice.token);
     await a.waitFor((m) => m.type === 'welcome');
-    a.send({ type: 'session.subscribe', sessionId: s.id });
-    await a.waitFor((m) => m.type === 'session.snapshot');
+    a.send({ type: 'task.subscribe', taskId: s.id });
+    await a.waitFor((m) => m.type === 'task.snapshot');
 
     // Watchers and viewers can't start one.
-    expect((await api(dave, 'POST', `/api/sessions/${s.id}/subagents`, { task: 'x' })).status).toBe(
+    expect((await api(dave, 'POST', `/api/tasks/${s.id}/subagents`, { task: 'x' })).status).toBe(
       403,
     );
-    const started = await api(bob, 'POST', `/api/sessions/${s.id}/subagents`, {
+    const started = await api(bob, 'POST', `/api/tasks/${s.id}/subagents`, {
       task: 'Write tests for reserveSlot',
       baseSha: 'b'.repeat(40),
     });
@@ -79,7 +78,7 @@ describe('subagents', () => {
     await a.waitFor(
       (m) => m.type === 'subagent' && (m['subagent'] as { id: string }).id === sub.id,
     );
-    expect((await api(alice, 'GET', `/api/sessions/${s.id}`)).body.session.subagents).toBe(1);
+    expect((await api(alice, 'GET', `/api/tasks/${s.id}`)).body.task.subagents).toBe(1);
 
     // Only the parent's machine reports on it.
     expect((await api(alice, 'PATCH', `/api/subagents/${sub.id}`, { rev: 3 })).status).toBe(403);
@@ -108,7 +107,7 @@ describe('subagents', () => {
       api(bob, 'POST', `/api/subagents/${sub.id}/integrate`),
     ]);
     expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
-    const list = (await api(alice, 'GET', `/api/sessions/${s.id}/subagents`)).body.subagents;
+    const list = (await api(alice, 'GET', `/api/tasks/${s.id}/subagents`)).body.subagents;
     expect(list[0]).toMatchObject({
       status: 'integrated',
       added: 48,
@@ -122,18 +121,18 @@ describe('subagents', () => {
       (await api(bob, 'PATCH', `/api/subagents/${sub.id}`, { status: 'running' })).status,
     ).toBe(409);
 
-    const activity = (await api(alice, 'GET', `/api/sessions/${s.id}/activity`)).body.activity;
+    const activity = (await api(alice, 'GET', `/api/tasks/${s.id}/activity`)).body.activity;
     expect(activity.map((x: { kind: string }) => x.kind)).toEqual(
       expect.arrayContaining(['subagent_started', 'subagent_integrated']),
     );
-    expect((await api(alice, 'GET', `/api/sessions/${s.id}`)).body.session.subagents).toBe(0);
+    expect((await api(alice, 'GET', `/api/tasks/${s.id}`)).body.task.subagents).toBe(0);
     a.close();
   });
 
   it('keeps failed work reviewable and says why', async () => {
     const s = await session();
     const sub = (
-      await api(bob, 'POST', `/api/sessions/${s.id}/subagents`, { task: 'Rename the seat map' })
+      await api(bob, 'POST', `/api/tasks/${s.id}/subagents`, { task: 'Rename the seat map' })
     ).body.subagent;
     await api(bob, 'PATCH', `/api/subagents/${sub.id}`, { status: 'checking' });
     await api(bob, 'PATCH', `/api/subagents/${sub.id}`, {
@@ -150,7 +149,7 @@ describe('subagents', () => {
       detail: 'src/seats.ts changed in the parent too',
     });
     expect((await api(bob, 'POST', `/api/subagents/${sub.id}/integrate`)).status).toBe(409);
-    const activity = (await api(alice, 'GET', `/api/sessions/${s.id}/activity`)).body.activity;
+    const activity = (await api(alice, 'GET', `/api/tasks/${s.id}/activity`)).body.activity;
     expect(activity[0]).toMatchObject({
       kind: 'subagent_failed',
       detail: 'src/seats.ts changed in the parent too',
@@ -163,9 +162,9 @@ describe('subagents at once', () => {
     const s = await session();
     for (let i = 0; i < 8; i++)
       expect(
-        (await api(bob, 'POST', `/api/sessions/${s.id}/subagents`, { task: `Task ${i}` })).status,
+        (await api(bob, 'POST', `/api/tasks/${s.id}/subagents`, { task: `Task ${i}` })).status,
       ).toBe(200);
-    const ninth = await api(bob, 'POST', `/api/sessions/${s.id}/subagents`, { task: 'One more' });
+    const ninth = await api(bob, 'POST', `/api/tasks/${s.id}/subagents`, { task: 'One more' });
     expect(ninth.status).toBe(429);
     expect(ninth.body.error.message).toContain('at most 8 subagents at once');
   });
@@ -176,21 +175,21 @@ describe('starting a subagent twice', () => {
     const s = await session();
     const body = { task: 'Write median()', requestKey: 'run-1:median:0' };
     const [a, b] = await Promise.all([
-      api(bob, 'POST', `/api/sessions/${s.id}/subagents`, body),
-      api(bob, 'POST', `/api/sessions/${s.id}/subagents`, body),
+      api(bob, 'POST', `/api/tasks/${s.id}/subagents`, body),
+      api(bob, 'POST', `/api/tasks/${s.id}/subagents`, body),
     ]);
     expect([a.status, b.status]).toEqual([200, 200]);
     expect(a.body.subagent.id).toBe(b.body.subagent.id);
     expect([a.body.existing, b.body.existing].sort()).toEqual([false, true]);
-    const again = await api(bob, 'POST', `/api/sessions/${s.id}/subagents`, body);
+    const again = await api(bob, 'POST', `/api/tasks/${s.id}/subagents`, body);
     expect(again.body).toMatchObject({ existing: true, subagent: { id: a.body.subagent.id } });
     // Another key, or no key, is another subagent.
-    const other = await api(bob, 'POST', `/api/sessions/${s.id}/subagents`, {
+    const other = await api(bob, 'POST', `/api/tasks/${s.id}/subagents`, {
       ...body,
       requestKey: 'run-1:median:1',
     });
     expect(other.body.subagent.id).not.toBe(a.body.subagent.id);
-    const list = (await api(alice, 'GET', `/api/sessions/${s.id}/subagents`)).body.subagents;
+    const list = (await api(alice, 'GET', `/api/tasks/${s.id}/subagents`)).body.subagents;
     expect(list).toHaveLength(2);
   });
 });
@@ -200,15 +199,15 @@ describe('sync state and the pull request', () => {
     const s = await session();
     const b = await connect(h, bob.token);
     await b.waitFor((m) => m.type === 'welcome');
-    b.send({ type: 'session.subscribe', sessionId: s.id });
-    await b.waitFor((m) => m.type === 'session.snapshot');
-    const view = async () => (await api(alice, 'GET', `/api/sessions/${s.id}`)).body.session;
+    b.send({ type: 'task.subscribe', taskId: s.id });
+    await b.waitFor((m) => m.type === 'task.snapshot');
+    const view = async () => (await api(alice, 'GET', `/api/tasks/${s.id}`)).body.task;
     const bobOf = async () =>
       (await view()).participants.find((p: { userId: string }) => p.userId === bob.id);
 
     b.send({
       type: 'lane.events',
-      sessionId: s.id,
+      taskId: s.id,
       events: [
         { type: 'sync', sha: 'c'.repeat(40), ref: `refs/kovan/snapshots/${s.id}/${bob.id}` },
       ],
@@ -218,27 +217,27 @@ describe('sync state and the pull request', () => {
 
     b.send({
       type: 'lane.events',
-      sessionId: s.id,
+      taskId: s.id,
       events: [{ type: 'paused', reason: 'You switched to main in the session checkout' }],
     });
     await expect.poll(async () => (await bobOf()).paused).toMatch(/switched to main/);
-    b.send({ type: 'lane.events', sessionId: s.id, events: [{ type: 'resumed' }] });
+    b.send({ type: 'lane.events', taskId: s.id, events: [{ type: 'resumed' }] });
     await expect.poll(async () => (await bobOf()).paused).toBeNull();
     // Sync bookkeeping isn't part of the stored transcript.
-    const lanes = (await api(alice, 'GET', `/api/sessions/${s.id}/transcript`)).body.lanes ?? [];
+    const lanes = (await api(alice, 'GET', `/api/tasks/${s.id}/transcript`)).body.lanes ?? [];
     const types = lanes.flatMap((l: { events: { type: string }[] }) => l.events.map((e) => e.type));
     expect(types).not.toContain('sync');
 
     expect(
       (
-        await api(bob, 'POST', `/api/sessions/${s.id}/pr`, {
+        await api(bob, 'POST', `/api/tasks/${s.id}/pr`, {
           url: 'javascript:alert(1)',
           number: 1,
           state: 'open',
         })
       ).status,
     ).toBe(400);
-    await api(bob, 'POST', `/api/sessions/${s.id}/pr`, {
+    await api(bob, 'POST', `/api/tasks/${s.id}/pr`, {
       url: 'https://github.com/acme/lobby/pull/7',
       number: 7,
       state: 'open',
@@ -248,18 +247,18 @@ describe('sync state and the pull request', () => {
       number: 7,
       state: 'open',
     });
-    const merged = await api(bob, 'POST', `/api/sessions/${s.id}/pr`, {
+    const merged = await api(bob, 'POST', `/api/tasks/${s.id}/pr`, {
       url: 'https://github.com/acme/lobby/pull/7',
       number: 7,
       state: 'merged',
       diff: 'diff --git a/x b/x\n',
     });
-    expect(merged.body.session).toMatchObject({
+    expect(merged.body.task).toMatchObject({
       status: 'ended',
       taskState: 'done',
       pr: { state: 'merged' },
     });
-    const activity = (await api(alice, 'GET', `/api/sessions/${s.id}/activity`)).body.activity;
+    const activity = (await api(alice, 'GET', `/api/tasks/${s.id}/activity`)).body.activity;
     expect(activity.map((x: { kind: string }) => x.kind)).toEqual(
       expect.arrayContaining(['pr_opened', 'merged', 'paused', 'resumed']),
     );

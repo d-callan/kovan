@@ -30,11 +30,11 @@ export interface SubagentDeps {
   /** Runs Kovan's agent outside any conversation (the window's agent manager). */
   run(run: DetachedRun): Promise<Extract<AgentEvent, { type: 'turn_end' }>>;
   /** A subagent's work joined the session checkout at `root`. */
-  changed?(sessionId: string, root: string): void;
+  changed?(taskId: string, root: string): void;
 }
 
 export interface StartSubagent {
-  sessionId: string;
+  taskId: string;
   /** The parent lane's checkout. */
   parentRoot: string;
   task: string;
@@ -229,7 +229,7 @@ export class SubagentRunner {
     const post = () =>
       this.deps.request<{ subagent: Subagent; existing?: boolean }>(
         'POST',
-        `/api/sessions/${input.sessionId}/subagents`,
+        `/api/tasks/${input.taskId}/subagents`,
         body,
       );
     // With a key, a request whose answer got lost is safe to send again.
@@ -625,7 +625,7 @@ export class SubagentRunner {
       });
       await this.cleanUp(local);
       this.settle(local, 'integrated', null);
-      this.deps.changed?.(local.input.sessionId, local.parentRoot);
+      this.deps.changed?.(local.input.taskId, local.parentRoot);
       return result;
     } finally {
       local.integrating = false;

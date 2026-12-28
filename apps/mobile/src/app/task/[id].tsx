@@ -89,10 +89,10 @@ export default function SessionScreen() {
       action,
     });
   const lane = lanes.find((p) => p.userId === laneId) ?? null;
-  const approvals = board.approvals.filter((a) => a.sessionId === session.id);
+  const approvals = board.approvals.filter((a) => a.taskId === session.id);
   const taskAsks = session.taskApprovals.length;
   const live = session.status === 'active';
-  const canJoin = live && may('session.join');
+  const canJoin = live && may('task.join');
   const mine = lanes.some((p) => p.userId === user?.id);
   const tabs: { value: Tab; label: string; badge?: number }[] = [
     { value: 'lanes', label: t('Lanes'), badge: approvals.length },

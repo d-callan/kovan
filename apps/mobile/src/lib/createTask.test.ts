@@ -1,17 +1,16 @@
-import type { Session } from '@kovan/shared';
+import type { Task } from '@kovan/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from './api';
 import { createTaskFromPhone } from './createTask';
 
 type Call = { method: string; path: string; body?: unknown };
 
-const session = (machine: Session['machine'] = null) =>
-  ({ id: 's-1', machine }) as unknown as Session;
+const session = (machine: Task['machine'] = null) => ({ id: 's-1', machine }) as unknown as Task;
 
-function apiReturning(answer: Session, calls: Call[]) {
+function apiReturning(answer: Task, calls: Call[]) {
   return async <T>(method: string, path: string, body?: unknown): Promise<T> => {
     calls.push({ method, path, ...(body !== undefined ? { body } : {}) });
-    return { session: answer } as T;
+    return { task: answer } as T;
   };
 }
 
@@ -33,7 +32,7 @@ describe('creating a task from the phone', () => {
     expect(calls).toEqual([
       {
         method: 'POST',
-        path: '/api/workspaces/w-1/sessions',
+        path: '/api/workspaces/w-1/tasks',
         body: {
           title: 'Tidy the lobby',
           branch: 'kovan/tidy-the-lobby',
@@ -62,7 +61,7 @@ describe('creating a task from the phone', () => {
     expect(calls).toEqual([
       {
         method: 'POST',
-        path: '/api/workspaces/w-1/sessions',
+        path: '/api/workspaces/w-1/tasks',
         body: {
           title: 'Tidy the lobby',
           branch: 'kovan/tidy-the-lobby',
@@ -85,7 +84,7 @@ describe('creating a task from the phone', () => {
         first = false;
         throw new ApiError(409, 'machine_unavailable', 'No machine has capacity');
       }
-      return { session: session() } as T;
+      return { task: session() } as T;
     };
     const prompt = vi.fn().mockResolvedValue(true);
     await createTaskFromPhone({

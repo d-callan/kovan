@@ -147,11 +147,11 @@ beforeEach(() => {
   fcmCalls.length = 0;
 });
 
-async function newSession(title: string) {
+async function newTask(title: string) {
   const s = (
-    await api(alice, 'POST', `/api/workspaces/${workspaceId}/sessions`, { title, branch: null })
-  ).body.session as { id: string };
-  await api(alice, 'POST', `/api/sessions/${s.id}/join`, { mode: 'join' });
+    await api(alice, 'POST', `/api/workspaces/${workspaceId}/tasks`, { title, branch: null })
+  ).body.task as { id: string };
+  await api(alice, 'POST', `/api/tasks/${s.id}/join`, { mode: 'join' });
   return s.id;
 }
 
@@ -204,11 +204,11 @@ describe('push notifications', () => {
   });
 
   it("sends an agent's approval to its owner's phones, straight to Apple and Google", async () => {
-    const sessionId = await newSession('Lobby race');
+    const taskId = await newTask('Lobby race');
     const desk = await awayDesktop();
     desk.send({
       type: 'lane.events',
-      sessionId,
+      taskId,
       events: [
         {
           type: 'approval',
@@ -237,13 +237,13 @@ describe('push notifications', () => {
     expect(a.body.aps).toMatchObject({
       alert: { title: 'Your agent asks: Run this?', subtitle: 'Lobby race' },
       category: 'approval',
-      'thread-id': sessionId,
+      'thread-id': taskId,
     });
     // Secrets never leave in a notification.
     expect(a.body.aps.alert.body).not.toContain('sk-or-v1');
     expect(a.body.body).toEqual({
       kind: 'approval',
-      sessionId,
+      taskId,
       laneUserId: alice.id,
       requestId: 'req-1',
     });
@@ -277,7 +277,7 @@ describe('push notifications', () => {
     fcmCalls.length = 0;
     desk.send({
       type: 'lane.events',
-      sessionId,
+      taskId,
       events: [{ type: 'turn_end', turnId: 't', reason: 'done', cost: 0 }],
     });
     await until(
@@ -290,19 +290,19 @@ describe('push notifications', () => {
 
   it('asks whoever called an AI teammate in with @, as well as the machine running it', async () => {
     await api(bob, 'POST', '/api/push/devices', { platform: 'ios', token: 'ios-token-bob' });
-    const sessionId = await newSession('Review call');
+    const taskId = await newTask('Review call');
     const ivy = (
       await api(alice, 'POST', `/api/workspaces/${workspaceId}/agents`, {
         name: 'Ivy',
         model: 'openai/gpt-5.6-luna',
       })
     ).body.agent.id as string;
-    await api(alice, 'POST', `/api/sessions/${sessionId}/agents`, { agentId: ivy });
+    await api(alice, 'POST', `/api/tasks/${taskId}/agents`, { agentId: ivy });
     const desk = await awayDesktop();
     const ask = (requestId: string, askerId: string) =>
       desk.send({
         type: 'lane.events',
-        sessionId,
+        taskId,
         agentId: ivy,
         events: [
           {
@@ -330,13 +330,13 @@ describe('push notifications', () => {
   });
 
   it('stays quiet while the person is at their desktop', async () => {
-    const sessionId = await newSession('At the desk');
+    const taskId = await newTask('At the desk');
     const desk = await connect(h, alice.token);
     await desk.waitFor((m) => m.type === 'welcome');
     desk.send({ type: 'presence', status: 'active', workspaceId: null });
     desk.send({
       type: 'lane.events',
-      sessionId,
+      taskId,
       events: [{ type: 'approval', request: { id: 'req-2', title: 'Run this?', detail: 'ls' } }],
     });
     await new Promise((r) => setTimeout(r, 300));
@@ -352,12 +352,12 @@ describe('push notifications', () => {
     });
     // A new phone starts with team questions off.
     expect(reg.body.device.muted).toContain('team');
-    const sessionId = await newSession('Team asks');
+    const taskId = await newTask('Team asks');
     const desk = await awayDesktop();
     const ask = (id: string) =>
       desk.send({
         type: 'lane.events',
-        sessionId,
+        taskId,
         events: [{ type: 'approval', request: { id, title: 'Run this?', detail: 'ls' } }],
       });
     await api(alice, 'PATCH', `/api/workspaces/${workspaceId}`, { othersAgents: 'editors' });
@@ -385,11 +385,11 @@ describe('push notifications', () => {
   });
 
   it('tells someone a comment named them, and not the one who wrote it', async () => {
-    const sessionId = await newSession('Mentions');
+    const taskId = await newTask('Mentions');
     const desk = await awayDesktop();
     const comment = (body: string, who: Person) =>
       api(who, 'POST', `/api/workspaces/${workspaceId}/comments`, {
-        sessionId,
+        taskId,
         anchor: { kind: 'session' },
         body,
       });
@@ -400,7 +400,7 @@ describe('push notifications', () => {
       title: 'bob mentioned you',
       body: '@alice can you look at the totals?',
     });
-    expect(apnsCalls[0]!.body.body).toEqual({ kind: 'mention', sessionId });
+    expect(apnsCalls[0]!.body.body).toEqual({ kind: 'mention', taskId });
     // Naming yourself, or an address that only looks like it, tells no one.
     apnsCalls.length = 0;
     await comment('note to self @alice', alice);
@@ -411,9 +411,9 @@ describe('push notifications', () => {
   });
 
   it('asks the work owner about a task that needs a yes, with buttons', async () => {
-    const sessionId = await newSession('Migration');
+    const taskId = await newTask('Migration');
     const desk = await awayDesktop();
-    const plan = await api(alice, 'POST', `/api/sessions/${sessionId}/plan/steps`, {
+    const plan = await api(alice, 'POST', `/api/tasks/${taskId}/plan/steps`, {
       steps: [{ title: 'Add a migration', approvalReason: 'changes the database' }],
     });
     const stepId = plan.body.plan.steps[0].id;
@@ -425,7 +425,7 @@ describe('push notifications', () => {
       },
       category: 'task',
     });
-    expect(apnsCalls[0]!.body.body).toEqual({ kind: 'task', sessionId, stepId });
+    expect(apnsCalls[0]!.body.body).toEqual({ kind: 'task', taskId, stepId });
     desk.close();
   });
 
@@ -440,7 +440,7 @@ describe('push notifications', () => {
     desk.send({ type: 'presence', status: 'idle', workspaceId: null });
     await h.ctx.push.handle({
       kind: 'handoff',
-      sessionId: await newSession('Handed'),
+      taskId: await newTask('Handed'),
       fromUserId: alice.id,
       toUserId: bob.id,
       reason: 'alice handed it over',
@@ -450,7 +450,7 @@ describe('push notifications', () => {
     // Both are gone: the next one reaches nobody.
     await h.ctx.push.handle({
       kind: 'handoff',
-      sessionId: await newSession('Handed again'),
+      taskId: await newTask('Handed again'),
       fromUserId: alice.id,
       toUserId: bob.id,
       reason: null,
@@ -467,7 +467,7 @@ describe('push notifications', () => {
       title: 't',
       subtitle: 's',
       body: 'b',
-      data: { kind: 'handoff', sessionId: 'x' },
+      data: { kind: 'handoff', taskId: 'x' },
     });
     expect(sent).toEqual({ sent: 0, failed: 0 });
     desk.close();

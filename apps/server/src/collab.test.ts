@@ -48,21 +48,21 @@ afterAll(async () => {
   await h.close();
 });
 
-async function newSession() {
+async function newTask() {
   return (
-    await api(alice, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+    await api(alice, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
       title: 'Lobby race',
       branch: 'kovan/lobby',
     })
-  ).body.session as { id: string };
+  ).body.task as { id: string };
 }
 
 type Step = { id: string; title: string; ownerId: string | null; status: string };
 
 describe('the session plan', () => {
   it('keeps the order steps depend on, and refuses a circle', async () => {
-    const s = await newSession();
-    const added = await api(alice, 'POST', `/api/sessions/${s.id}/plan/steps`, {
+    const s = await newTask();
+    const added = await api(alice, 'POST', `/api/tasks/${s.id}/plan/steps`, {
       steps: [
         { title: 'Add the model', acceptance: 'pnpm test passes' },
         { title: 'Expose it over the API', after: [0] },
@@ -78,7 +78,7 @@ describe('the session plan', () => {
     expect(api1!.dependsOn).toEqual([model!.id]);
     expect(ui!.dependsOn).toEqual([model!.id, api1!.id]);
 
-    const circle = await api(alice, 'POST', `/api/sessions/${s.id}/plan/steps`, {
+    const circle = await api(alice, 'POST', `/api/tasks/${s.id}/plan/steps`, {
       steps: [
         { title: 'a', after: [1] },
         { title: 'b', after: [0] },
@@ -86,15 +86,15 @@ describe('the session plan', () => {
     });
     expect(circle.status).toBe(400);
     expect(circle.body.error.message).toContain('circle');
-    const self = await api(alice, 'POST', `/api/sessions/${s.id}/plan/steps`, {
+    const self = await api(alice, 'POST', `/api/tasks/${s.id}/plan/steps`, {
       steps: [{ title: 'a', after: [3] }],
     });
     expect(self.status).toBe(400);
   });
 
   it('holds a step that needs a yes until an editor gives it', async () => {
-    const s = await newSession();
-    const added = await api(alice, 'POST', `/api/sessions/${s.id}/plan/steps`, {
+    const s = await newTask();
+    const added = await api(alice, 'POST', `/api/tasks/${s.id}/plan/steps`, {
       steps: [{ title: 'Add a users migration', approvalReason: 'Changes the database schema' }],
     });
     const step = added.body.plan.steps[0];
@@ -113,11 +113,11 @@ describe('the session plan', () => {
       (await api(alice, 'PATCH', `/api/plan-steps/${step.id}`, { runState: 'running' })).status,
     ).toBe(409);
     // The board sees it waiting for a yes, and counts it as a waiting task.
-    let card = (await api(alice, 'GET', `/api/sessions/${s.id}`)).body.session;
+    let card = (await api(alice, 'GET', `/api/tasks/${s.id}`)).body.task;
     expect(card.taskApprovals).toEqual([
       { stepId: step.id, title: 'Add a users migration', reason: 'Changes the database schema' },
     ]);
-    expect(card.tasks).toMatchObject({ waiting: 1, running: 0 });
+    expect(card.stepRuns).toMatchObject({ waiting: 1, running: 0 });
     // Viewers and commenters don't answer approvals; editors do, once.
     expect((await answer(carol, true)).status).toBe(403);
     expect((await answer(dave, true)).status).toBe(403);
@@ -128,16 +128,16 @@ describe('the session plan', () => {
     expect(
       (await api(alice, 'PATCH', `/api/plan-steps/${step.id}`, { runState: 'running' })).status,
     ).toBe(200);
-    card = (await api(alice, 'GET', `/api/sessions/${s.id}`)).body.session;
+    card = (await api(alice, 'GET', `/api/tasks/${s.id}`)).body.task;
     expect(card.taskApprovals).toEqual([]);
-    expect(card.tasks).toMatchObject({ waiting: 0, running: 1, failed: 0 });
-    const activity = (await api(alice, 'GET', `/api/sessions/${s.id}/activity`)).body.activity;
+    expect(card.stepRuns).toMatchObject({ waiting: 0, running: 1, failed: 0 });
+    const activity = (await api(alice, 'GET', `/api/tasks/${s.id}/activity`)).body.activity;
     expect(activity.map((a: { text: string }) => a.text)).toContain(
       'bob approved "Add a users migration"',
     );
 
     // A step without the flag can't be "approved".
-    const plain = await api(alice, 'POST', `/api/sessions/${s.id}/plan/steps`, {
+    const plain = await api(alice, 'POST', `/api/tasks/${s.id}/plan/steps`, {
       steps: [{ title: 'Write docs' }],
     });
     const docs = plain.body.plan.steps.at(-1);
@@ -146,9 +146,9 @@ describe('the session plan', () => {
     ).toBe(409);
   });
 
-  it("tracks a delegated run of a step, one allowed move at a time, in the activity", async () => {
-    const s = await newSession();
-    const added = await api(alice, 'POST', `/api/sessions/${s.id}/plan/steps`, {
+  it('tracks a delegated run of a step, one allowed move at a time, in the activity', async () => {
+    const s = await newTask();
+    const added = await api(alice, 'POST', `/api/tasks/${s.id}/plan/steps`, {
       steps: [{ title: 'Add the model' }],
     });
     const step = added.body.plan.steps[0] as Step & { runState: string | null };
@@ -173,7 +173,7 @@ describe('the session plan', () => {
     expect((await move(alice, 'done', 'verified: 3/3 checks')).status).toBe(200);
     expect((await move(alice, 'running')).status).toBe(409);
 
-    const activity = (await api(alice, 'GET', `/api/sessions/${s.id}/activity`)).body.activity as {
+    const activity = (await api(alice, 'GET', `/api/tasks/${s.id}/activity`)).body.activity as {
       kind: string;
       text: string;
       detail: string | null;
@@ -187,16 +187,16 @@ describe('the session plan', () => {
   });
 
   it('lets editors plan, hands over free steps at once and asks owners for theirs', async () => {
-    const s = await newSession();
+    const s = await newTask();
     const watcher = await connect(h, carol.token);
     await watcher.waitFor((m) => m.type === 'welcome');
     watcher.send({ type: 'subscribe', workspaceId });
 
     expect(
-      (await api(carol, 'POST', `/api/sessions/${s.id}/plan/steps`, { steps: [{ title: 'x' }] }))
+      (await api(carol, 'POST', `/api/tasks/${s.id}/plan/steps`, { steps: [{ title: 'x' }] }))
         .status,
     ).toBe(403);
-    const added = await api(alice, 'POST', `/api/sessions/${s.id}/plan/steps`, {
+    const added = await api(alice, 'POST', `/api/tasks/${s.id}/plan/steps`, {
       steps: [
         { title: 'Find the race', ownerId: alice.id },
         { title: 'Compare-and-set the seat write' },
@@ -211,7 +211,7 @@ describe('the session plan', () => {
     await api(alice, 'PATCH', `/api/plan-steps/${find!.id}`, { status: 'doing' });
 
     // Bob takes over: the free step moves now, Alice's started one is asked of her.
-    const take = await api(bob, 'POST', `/api/sessions/${s.id}/plan/takeover`, {
+    const take = await api(bob, 'POST', `/api/tasks/${s.id}/plan/takeover`, {
       stepIds: [find!.id, cas!.id],
     });
     expect(take.body.transferred).toEqual([cas!.id]);
@@ -231,10 +231,10 @@ describe('the session plan', () => {
 
     // A commenter (no agent needed) can hold work and finish it; a viewer can't.
     expect(
-      (await api(carol, 'POST', `/api/sessions/${s.id}/plan/takeover`, { stepIds: [test!.id] }))
+      (await api(carol, 'POST', `/api/tasks/${s.id}/plan/takeover`, { stepIds: [test!.id] }))
         .status,
     ).toBe(403);
-    await api(dave, 'POST', `/api/sessions/${s.id}/plan/takeover`, { stepIds: [test!.id] });
+    await api(dave, 'POST', `/api/tasks/${s.id}/plan/takeover`, { stepIds: [test!.id] });
     expect(
       (await api(dave, 'PATCH', `/api/plan-steps/${test!.id}`, { status: 'done' })).status,
     ).toBe(200);
@@ -247,14 +247,14 @@ describe('the session plan', () => {
 
     // The card's progress comes from the plan.
     const card = await watcher.waitFor<{
-      session: { id: string; plan: { done: number; total: number } };
+      task: { id: string; plan: { done: number; total: number } };
     }>(
       (m) =>
-        m.type === 'session' &&
-        (m['session'] as { id: string; plan: { done: number } }).id === s.id &&
-        (m['session'] as { plan: { done: number } }).plan.done === 1,
+        m.type === 'task' &&
+        (m['task'] as { id: string; plan: { done: number } }).id === s.id &&
+        (m['task'] as { plan: { done: number } }).plan.done === 1,
     );
-    expect(card.session.plan).toEqual({ done: 1, total: 3 });
+    expect(card.task.plan).toEqual({ done: 1, total: 3 });
 
     // Owners hand work back; agents claim only free steps.
     await api(dave, 'POST', `/api/plan-steps/${test!.id}/release`);
@@ -267,7 +267,7 @@ describe('the session plan', () => {
 
 describe('comments', () => {
   it('pins comments to code, keeps resolved ones, labels moved code and links what came of them', async () => {
-    const s = await newSession();
+    const s = await newTask();
     const anchor = {
       kind: 'file',
       path: 'src/lobby.ts',
@@ -280,7 +280,7 @@ describe('comments', () => {
         .status,
     ).toBe(403);
     const made = await api(dave, 'POST', `/api/workspaces/${workspaceId}/comments`, {
-      sessionId: s.id,
+      taskId: s.id,
       anchor,
       body: 'Both joins read the same revision here.',
     });
@@ -312,7 +312,7 @@ describe('comments', () => {
     );
 
     // A comment becomes a plan step and stays linked to it.
-    const step = await api(bob, 'POST', `/api/sessions/${s.id}/plan/steps`, {
+    const step = await api(bob, 'POST', `/api/tasks/${s.id}/plan/steps`, {
       steps: [{ title: 'Make the seat write compare-and-set' }],
       fromCommentId: comment.id,
     });

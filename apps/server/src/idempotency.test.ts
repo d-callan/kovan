@@ -49,43 +49,43 @@ afterAll(async () => {
 });
 
 const sessionCount = async () =>
-  (await api(alice, 'GET', `/api/workspaces/${workspaceId}/sessions`)).body.sessions.length;
-const startSession = (title: string, key?: string, by = alice) =>
-  api(by, 'POST', `/api/workspaces/${workspaceId}/sessions`, { title, branch: 'kovan/x' }, key);
+  (await api(alice, 'GET', `/api/workspaces/${workspaceId}/tasks`)).body.tasks.length;
+const startTask = (title: string, key?: string, by = alice) =>
+  api(by, 'POST', `/api/workspaces/${workspaceId}/tasks`, { title, branch: 'kovan/x' }, key);
 
 describe('Idempotency-Key', () => {
   it('starts a session once and gives a retry the first answer', async () => {
     const before = await sessionCount();
-    const first = await startSession('Retry me', 'start-1');
-    const again = await startSession('Retry me', 'start-1');
+    const first = await startTask('Retry me', 'start-1');
+    const again = await startTask('Retry me', 'start-1');
     expect(first.status).toBe(200);
     expect(first.replayed).toBe(false);
     expect(again).toMatchObject({ status: 200, replayed: true });
-    expect(again.body.session.id).toBe(first.body.session.id);
+    expect(again.body.task.id).toBe(first.body.task.id);
     expect(await sessionCount()).toBe(before + 1);
 
     // Without a key nothing changes: each request starts its own session.
-    await startSession('No key');
-    await startSession('No key');
+    await startTask('No key');
+    await startTask('No key');
     expect(await sessionCount()).toBe(before + 3);
   });
 
   it('refuses a key reused for a different request, and a malformed key', async () => {
-    await startSession('One', 'start-2');
-    const other = await startSession('Two', 'start-2');
+    await startTask('One', 'start-2');
+    const other = await startTask('Two', 'start-2');
     expect(other.status).toBe(422);
     expect(other.body.error.code).toBe('idempotency_mismatch');
-    expect((await startSession('Bad', 'has space')).status).toBe(400);
-    expect((await startSession('Bad', 'x'.repeat(256))).status).toBe(400);
+    expect((await startTask('Bad', 'has space')).status).toBe(400);
+    expect((await startTask('Bad', 'x'.repeat(256))).status).toBe(400);
   });
 
   it('keeps keys apart per caller, and answers a refusal afresh each time', async () => {
-    const mine = await startSession('Mine', 'shared-key');
+    const mine = await startTask('Mine', 'shared-key');
     expect(mine.status).toBe(200);
     // Dave may only watch: refused, and nothing is kept for his key.
-    const refused = await startSession('Mine', 'shared-key', dave);
+    const refused = await startTask('Mine', 'shared-key', dave);
     expect(refused).toMatchObject({ status: 403, replayed: false });
-    const again = await startSession('Mine', 'shared-key', dave);
+    const again = await startTask('Mine', 'shared-key', dave);
     expect(again).toMatchObject({ status: 403, replayed: false });
   });
 });

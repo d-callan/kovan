@@ -23,7 +23,7 @@ export type SubagentStatus = z.infer<typeof SubagentStatusSchema>;
 /** A child task running beside its parent lane, in its own worktree from a session snapshot. */
 export interface Subagent {
   id: string;
-  sessionId: string;
+  taskId: string;
   /** Whose lane started it (and whose account it runs on). */
   parentUserId: string;
   parentName: string;
@@ -75,13 +75,13 @@ export const UpdateSubagentSchema = z
   .partial();
 
 /** A session's pull request; merging it completes the session. */
-export interface SessionPr {
+export interface TaskPr {
   url: string;
   number: number;
   state: 'open' | 'merged' | 'closed';
 }
 
-export const SessionPrSchema = z.object({
+export const TaskPrSchema = z.object({
   url: z
     .string()
     .url()

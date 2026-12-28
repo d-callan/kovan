@@ -1,5 +1,5 @@
 import { getRemoteUrl, git } from '@kovan/git-engine';
-import type { SessionPr } from '@kovan/shared';
+import type { TaskPr } from '@kovan/shared';
 import { pushRemote } from '@kovan/runner';
 
 export interface GithubRepo {
@@ -86,7 +86,7 @@ export class GithubClient {
   async createPr(
     root: string,
     input: { title: string; body: string; head: string; base: string },
-  ): Promise<SessionPr> {
+  ): Promise<TaskPr> {
     const repo = await this.repoOf(root);
     const r = await this.call<{
       html_url?: string;
@@ -114,7 +114,7 @@ export class GithubClient {
     );
   }
 
-  async prState(root: string, number: number): Promise<SessionPr['state']> {
+  async prState(root: string, number: number): Promise<TaskPr['state']> {
     const repo = await this.repoOf(root);
     const r = await this.call<{ state?: string; merged?: boolean; merged_at?: string | null }>(
       root,

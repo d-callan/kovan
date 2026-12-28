@@ -1,5 +1,5 @@
 import { t } from '../i18n';
-import { can, type PlanStep, type Session, type StepStatus } from '@kovan/shared';
+import { can, type PlanStep, type Task, type StepStatus } from '@kovan/shared';
 import { Check, Circle, CircleDot, MoreHorizontal, Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import {
@@ -34,7 +34,7 @@ function StepMenu({
   onClose,
 }: {
   step: PlanStep;
-  session: Session;
+  session: Task;
   canManage: boolean;
   mine: boolean;
   onClose: () => void;
@@ -108,7 +108,7 @@ const RUN_LABEL: Record<NonNullable<PlanStep['runState']>, string> = {
   cancelled: 'stopped',
 };
 
-export function PlanPanel({ session }: { session: Session }) {
+export function PlanPanel({ session }: { session: Task }) {
   const plan = useStore((s) => s.plans[session.id]);
   const me = useStore((s) => s.user?.id);
   const role = useStore((s) => s.teamWorkspaces.find((w) => w.id === session.workspaceId)?.role);

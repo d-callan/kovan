@@ -1,6 +1,6 @@
 import {
   canMoveSubagent,
-  type SessionPr,
+  type TaskPr,
   type Subagent,
   type SubagentStatus,
   type StartSubagentSchema,
@@ -9,10 +9,10 @@ import {
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { Db } from '../db/client.js';
-import { sessionParticipants, sessions, subagents } from '../db/schema.js';
+import { taskParticipants, tasks as sessions, subagents } from '../db/schema.js';
 import { conflict, forbidden, notFound, tooMany } from '../errors.js';
 import type { FlowBroadcast } from './flow.js';
-import type { SessionService } from './service.js';
+import type { TaskService } from './service.js';
 
 type SubagentRow = typeof subagents.$inferSelect;
 
@@ -29,13 +29,13 @@ export class SubagentService {
   constructor(
     private readonly db: Db,
     private readonly out: FlowBroadcast,
-    private readonly sessions: SessionService,
+    private readonly sessions: TaskService,
   ) {}
 
   private async toSubagent(row: SubagentRow): Promise<Subagent> {
     return {
       id: row.id,
-      sessionId: row.sessionId,
+      taskId: row.taskId,
       parentUserId: row.parentUserId,
       parentName: await this.sessions.nameOf(row.parentUserId),
       task: row.task,
@@ -56,10 +56,10 @@ export class SubagentService {
 
   private async send(workspaceId: string, row: SubagentRow): Promise<Subagent> {
     const subagent = await this.toSubagent(row);
-    const session = await this.sessions.row(row.sessionId);
+    const session = await this.sessions.row(row.taskId);
     this.out.sendRoom(
       workspaceId,
-      row.sessionId,
+      row.taskId,
       { type: 'subagent', workspaceId, subagent },
       undefined,
       session.projectId,
@@ -75,56 +75,50 @@ export class SubagentService {
     const [found] = await this.db
       .select({ s: subagents, workspaceId: sessions.workspaceId })
       .from(subagents)
-      .innerJoin(sessions, eq(sessions.id, subagents.sessionId))
+      .innerJoin(sessions, eq(sessions.id, subagents.taskId))
       .where(eq(subagents.id, id));
     if (!found) throw notFound('Subagent not found');
-    await this.sessions.authorizeSession(
-      await this.sessions.row(found.s.sessionId),
-      userId,
-      'session.view',
-    );
+    await this.sessions.authorizeTask(await this.sessions.row(found.s.taskId), userId, 'task.view');
     // Only the machine running it reports on it.
     if (found.s.parentUserId !== userId) throw forbidden('Only its parent lane can update it');
     return { row: found.s, workspaceId: found.workspaceId };
   }
 
-  async list(sessionId: string, userId: string): Promise<Subagent[]> {
-    await this.sessions.visible(sessionId, userId);
+  async list(taskId: string, userId: string): Promise<Subagent[]> {
+    await this.sessions.visible(taskId, userId);
     const rows = await this.db
       .select()
       .from(subagents)
-      .where(eq(subagents.sessionId, sessionId))
+      .where(eq(subagents.taskId, taskId))
       .orderBy(asc(subagents.createdAt));
     return Promise.all(rows.map((r) => this.toSubagent(r)));
   }
 
   async start(
-    sessionId: string,
+    taskId: string,
     userId: string,
     input: z.infer<typeof StartSubagentSchema>,
   ): Promise<{ subagent: Subagent; existing: boolean }> {
-    const row = await this.sessions.row(sessionId);
-    await this.sessions.authorizeSession(row, userId, 'agent.prompt');
+    const row = await this.sessions.row(taskId);
+    await this.sessions.authorizeTask(row, userId, 'agent.prompt');
     if (row.status !== 'active') throw conflict('This task is no longer running');
     const [me] = await this.db
-      .select({ mode: sessionParticipants.mode })
-      .from(sessionParticipants)
-      .where(
-        and(eq(sessionParticipants.sessionId, sessionId), eq(sessionParticipants.userId, userId)),
-      );
+      .select({ mode: taskParticipants.mode })
+      .from(taskParticipants)
+      .where(and(eq(taskParticipants.taskId, taskId), eq(taskParticipants.userId, userId)));
     // A machine running the session's AI teammates starts their tasks
     // without a lane of its own.
     const [hosting] =
       me?.mode === 'join'
         ? [true]
         : await this.db
-            .select({ id: sessionParticipants.userId })
-            .from(sessionParticipants)
+            .select({ id: taskParticipants.userId })
+            .from(taskParticipants)
             .where(
               and(
-                eq(sessionParticipants.sessionId, sessionId),
-                eq(sessionParticipants.hostId, userId),
-                isNull(sessionParticipants.leftAt),
+                eq(taskParticipants.taskId, taskId),
+                eq(taskParticipants.hostId, userId),
+                isNull(taskParticipants.leftAt),
               ),
             );
     if (!hosting) throw forbidden('Join the task with your agent first');
@@ -145,7 +139,7 @@ export class SubagentService {
       .from(subagents)
       .where(
         and(
-          eq(subagents.sessionId, sessionId),
+          eq(subagents.taskId, taskId),
           eq(subagents.parentUserId, userId),
           inArray(subagents.status, ['running', 'checking', 'passed']),
         ),
@@ -155,7 +149,7 @@ export class SubagentService {
     const [created] = await this.db
       .insert(subagents)
       .values({
-        sessionId,
+        taskId,
         parentUserId: userId,
         task: input.task,
         baseSha: input.baseSha,
@@ -172,7 +166,7 @@ export class SubagentService {
       `${await this.sessions.nameOf(userId)} started a subagent`,
       input.task.slice(0, 140),
     );
-    await this.sessions.announce(sessionId);
+    await this.sessions.announce(taskId);
     return { subagent: await this.send(row.workspaceId, created), existing: false };
   }
 
@@ -191,7 +185,7 @@ export class SubagentService {
       .where(eq(subagents.id, id))
       .returning();
     if (patch.status && patch.status !== row.status) {
-      const session = await this.sessions.row(row.sessionId);
+      const session = await this.sessions.row(row.taskId);
       const checks = patch.checks ?? updated!.checks;
       await this.sessions.journal(session, {
         kind: 'subagent.status',
@@ -215,7 +209,7 @@ export class SubagentService {
             : "A subagent didn't pass its checks · kept for review",
           (patch.detail ?? row.detail ?? row.task).slice(0, 200),
         );
-      await this.sessions.announce(row.sessionId);
+      await this.sessions.announce(row.taskId);
     }
     return this.send(workspaceId, updated!);
   }
@@ -237,7 +231,7 @@ export class SubagentService {
           ? 'This subagent was integrated already'
           : 'Only a subagent that passed its checks can be integrated',
       );
-    const session = await this.sessions.row(row.sessionId);
+    const session = await this.sessions.row(row.taskId);
     await this.sessions.activity(
       session,
       userId,
@@ -245,29 +239,24 @@ export class SubagentService {
       `A subagent's work joined ${await this.sessions.nameOf(userId)}'s lane`,
       `+${claimed.added} −${claimed.removed} · ${claimed.checksPassed}/${claimed.checksTotal} checks · ${row.task.slice(0, 100)}`,
     );
-    await this.sessions.announce(row.sessionId);
+    await this.sessions.announce(row.taskId);
     return this.send(workspaceId, claimed);
   }
 
   /** Records the session's pull request; a merged one completes the session. */
-  async setPr(
-    sessionId: string,
-    userId: string,
-    pr: SessionPr,
-    diff: string | null,
-  ): Promise<void> {
-    const row = await this.sessions.row(sessionId);
-    await this.sessions.authorizeSession(row, userId, 'session.join');
+  async setPr(taskId: string, userId: string, pr: TaskPr, diff: string | null): Promise<void> {
+    const row = await this.sessions.row(taskId);
+    await this.sessions.authorizeTask(row, userId, 'task.join');
     if (row.prState === pr.state && row.prUrl === pr.url) return;
     await this.db
       .update(sessions)
       .set({ prUrl: pr.url, prNumber: pr.number, prState: pr.state, updatedAt: new Date() })
-      .where(eq(sessions.id, sessionId));
+      .where(eq(sessions.id, taskId));
     const name = await this.sessions.nameOf(userId);
     if (pr.state === 'open' && row.prUrl !== pr.url)
-      this.sessions.events.session(sessionId, 'pr.opened', { number: pr.number, by: name });
+      this.sessions.events.task(taskId, 'pr.opened', { number: pr.number, by: name });
     if (pr.state === 'merged' && row.prState !== 'merged')
-      this.sessions.events.session(sessionId, 'pr.merged', { number: pr.number });
+      this.sessions.events.task(taskId, 'pr.merged', { number: pr.number });
     if (pr.state === 'open' && row.prUrl !== pr.url)
       await this.sessions.activity(
         row,
@@ -284,10 +273,10 @@ export class SubagentService {
         `PR #${pr.number} was merged`,
         'the task is complete',
       );
-      if (row.status === 'active') await this.sessions.end(sessionId, userId, { diff });
-      await this.sessions.completeTask(sessionId);
+      if (row.status === 'active') await this.sessions.end(taskId, userId, { diff });
+      await this.sessions.completeTask(taskId);
       return;
     }
-    await this.sessions.announce(sessionId);
+    await this.sessions.announce(taskId);
   }
 }

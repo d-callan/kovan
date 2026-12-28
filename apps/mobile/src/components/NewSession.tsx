@@ -66,7 +66,7 @@ export function NewSession({ workspaceId, onClose }: { workspaceId: string; onCl
         promptOnDesktop: offline ? undefined : act.prompt,
       });
       onClose();
-      router.push({ pathname: '/session/[id]', params: { id: session.id } });
+      router.push({ pathname: '/task/[id]', params: { id: session.id } });
     } catch (e) {
       show(e instanceof Error ? e.message : String(e), 'error');
     } finally {

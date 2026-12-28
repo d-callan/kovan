@@ -122,7 +122,7 @@ describe('webhooks', () => {
       ).toBe(400);
     const made = await api(alice, 'POST', `/api/workspaces/${workspaceId}/webhooks`, {
       url,
-      events: ['session.started', 'session.finished', 'pr.opened'],
+      events: ['task.started', 'task.finished', 'pr.opened'],
     });
     expect(made.status).toBe(200);
     expect(made.body.secret).toMatch(/^whsec_/);
@@ -136,22 +136,22 @@ describe('webhooks', () => {
   it('post signed events with the session’s branch and issue, and skip unwanted types', async () => {
     got.length = 0;
     const s = (
-      await api(alice, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+      await api(alice, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
         title: 'Cart total',
         branch: 'kovan/cart',
         issue: { number: 12 },
       })
-    ).body.session;
+    ).body.task;
     const first = await until(() => got[0]);
-    expect(first.headers['x-kovan-event']).toBe('session.started');
+    expect(first.headers['x-kovan-event']).toBe('task.started');
     expect(first.headers['x-kovan-signature']).toBe(sign(secret, first.body));
     expect(first.headers['content-type']).toBe('application/json');
     const event = JSON.parse(first.body);
     expect(event).toMatchObject({
-      type: 'session.started',
+      type: 'task.started',
       workspaceId,
       data: {
-        sessionId: s.id,
+        taskId: s.id,
         title: 'Cart total',
         branch: 'kovan/cart',
         machineId: null,
@@ -163,7 +163,7 @@ describe('webhooks', () => {
     expect(event.id).toMatch(/^\d+$/);
 
     // pr.opened is wanted; unrelated activity isn't.
-    await api(alice, 'POST', `/api/sessions/${s.id}/pr`, {
+    await api(alice, 'POST', `/api/tasks/${s.id}/pr`, {
       url: 'https://github.com/acme/shop/pull/30',
       number: 30,
       state: 'open',
@@ -175,12 +175,12 @@ describe('webhooks', () => {
       number: 30,
       issue: { number: 12 },
     });
-    await api(alice, 'POST', `/api/sessions/${s.id}/end`, {});
-    await until(() => got.find((g) => g.headers['x-kovan-event'] === 'session.finished'));
+    await api(alice, 'POST', `/api/tasks/${s.id}/end`, {});
+    await until(() => got.find((g) => g.headers['x-kovan-event'] === 'task.finished'));
     expect(got.map((g) => g.headers['x-kovan-event'])).toEqual([
-      'session.started',
+      'task.started',
       'pr.opened',
-      'session.finished',
+      'task.finished',
     ]);
 
     const deliveries = (
@@ -196,7 +196,7 @@ describe('webhooks', () => {
   it('retry with growing waits, then give up; redirects count as failures', async () => {
     got.length = 0;
     answer = { code: 500 };
-    await api(alice, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+    await api(alice, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
       title: 'Flaky',
       branch: 'kovan/flaky',
     });
@@ -272,7 +272,7 @@ describe('webhooks', () => {
       (await api(alice, 'DELETE', `/api/workspaces/${workspaceId}/webhooks/${hookId}`)).status,
     ).toBe(200);
     got.length = 0;
-    await api(alice, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+    await api(alice, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
       title: 'After',
       branch: null,
     });
@@ -286,9 +286,9 @@ describe('the event stream', () => {
     const all = (await api(bob, 'GET', `/api/workspaces/${workspaceId}/events?limit=500`)).body;
     expect(all.events.length).toBeGreaterThan(3);
     const types = all.events.map((e: { type: string }) => e.type);
-    expect(types).toContain('session.started');
+    expect(types).toContain('task.started');
     expect(types).toContain('pr.opened');
-    expect(types).toContain('session.finished');
+    expect(types).toContain('task.finished');
     const ids = all.events.map((e: { id: string }) => Number(e.id));
     expect(ids).toEqual([...ids].sort((a, b) => a - b));
 
@@ -311,7 +311,7 @@ describe('the event stream', () => {
     );
     setTimeout(
       () =>
-        void api(alice, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+        void api(alice, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
           title: 'Live',
           branch: 'kovan/live',
         }),

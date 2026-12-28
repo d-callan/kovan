@@ -1,4 +1,4 @@
-import { can, type Comment, type Session } from '@kovan/shared';
+import { can, type Comment, type Task } from '@kovan/shared';
 import { t } from '../i18n';
 import { DialogKeys } from './DialogKeys';
 import { Bot, Check, CircleDot, ListPlus, MessageSquare, RotateCcw, Wand2, X } from 'lucide-react';
@@ -124,9 +124,9 @@ function Author({ comment, size }: { comment: Comment; size: number }) {
 }
 
 /** The live session a comment can turn into a plan step in: its own, else one in the workspace. */
-function sessionFor(comment: Comment, sessions: Session[]): Session | null {
+function sessionFor(comment: Comment, sessions: Task[]): Task | null {
   return (
-    sessions.find((s) => s.id === comment.sessionId && s.status === 'active') ??
+    sessions.find((s) => s.id === comment.taskId && s.status === 'active') ??
     sessions.find((s) => s.status === 'active') ??
     null
   );
@@ -255,13 +255,13 @@ export function CommentCard({ comment, replies }: { comment: Comment; replies: C
         <CommentComposer
           autoFocus
           placeholder="Reply"
-          workspaceId={comment.sessionId ? comment.workspaceId : undefined}
+          workspaceId={comment.taskId ? comment.workspaceId : undefined}
           onCancel={() => setReplying(false)}
           onSubmit={async (body) => {
             const made = await addComment(comment.workspaceId, {
               anchor: comment.anchor,
               body,
-              sessionId: comment.sessionId,
+              taskId: comment.taskId,
               parentId: comment.id,
             });
             if (made) setReplying(false);
@@ -287,14 +287,14 @@ export function Threads({ comments, empty }: { comments: Comment[]; empty: strin
 }
 
 /** A session's own conversation: comments on the session and on moments of its lanes. */
-export function SessionComments({ session }: { session: Session }) {
+export function SessionComments({ session }: { session: Task }) {
   const all = useStore((s) => s.comments[session.workspaceId] ?? EMPTY);
   const role = useStore((s) => s.teamWorkspaces.find((w) => w.id === session.workspaceId)?.role);
   const comments = useMemo(
     () =>
       all.filter(
         (c) =>
-          c.sessionId === session.id &&
+          c.taskId === session.id &&
           (c.anchor.kind === 'session' || c.anchor.kind === 'transcript'),
       ),
     [all, session.id],
@@ -313,7 +313,7 @@ export function SessionComments({ session }: { session: Session }) {
             addComment(session.workspaceId, {
               anchor: { kind: 'session' },
               body,
-              sessionId: session.id,
+              taskId: session.id,
             })
           }
         />
@@ -331,7 +331,7 @@ export function TranscriptThread({
   composing,
   onDone,
 }: {
-  session: Session;
+  session: Task;
   laneUserId: string;
   index: number;
   excerpt: string;
@@ -341,7 +341,7 @@ export function TranscriptThread({
   const all = useStore((s) => s.comments[session.workspaceId] ?? EMPTY);
   const comments = all.filter(
     (c) =>
-      c.sessionId === session.id &&
+      c.taskId === session.id &&
       c.anchor.kind === 'transcript' &&
       c.anchor.laneUserId === laneUserId &&
       c.anchor.index === index,
@@ -360,7 +360,7 @@ export function TranscriptThread({
             const made = await addComment(session.workspaceId, {
               anchor: { kind: 'transcript', laneUserId, index, excerpt: excerpt.slice(0, 300) },
               body,
-              sessionId: session.id,
+              taskId: session.id,
             });
             if (made) onDone();
             return made;
@@ -455,7 +455,7 @@ export function CommentDialog() {
     const made = await addComment(draft.workspaceId, {
       anchor: a,
       body: body.trim(),
-      sessionId: draft.sessionId,
+      taskId: draft.taskId,
       kind,
       proposal: kind === 'suggestion' ? (proposal ?? a.snippet) : null,
     });
@@ -566,7 +566,7 @@ export function startCodeComment(
   setState({
     commentDraft: {
       workspaceId: ws.id,
-      sessionId: session?.id ?? null,
+      taskId: session?.id ?? null,
       anchor: { kind, path, startLine, endLine, snippet, commit },
     },
   });

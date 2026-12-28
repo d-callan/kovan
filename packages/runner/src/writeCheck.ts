@@ -1,11 +1,11 @@
 import { stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import type { Plan, Session } from '@kovan/shared';
+import type { Plan, Task } from '@kovan/shared';
 import { importGraph, type ImportGraph } from './impact.js';
 
 /** What a live session elsewhere is doing to the code, as the Brain sees it. */
 export interface LiveWork {
-  sessionId: string;
+  taskId: string;
   title: string;
   /** Who works in it (names). */
   people: string[];
@@ -22,18 +22,18 @@ export async function liveWorkOf(
   workspaceId: string,
   own: string | null,
 ): Promise<LiveWork[]> {
-  const { sessions } = await request<{ sessions: Session[] }>(
+  const { tasks: sessions } = await request<{ tasks: Task[] }>(
     'GET',
-    `/api/workspaces/${workspaceId}/sessions`,
+    `/api/workspaces/${workspaceId}/tasks`,
   );
   const others = sessions.filter((s) => s.id !== own && s.status === 'active');
   return Promise.all(
     others.map(async (s) => {
-      const plan = await request<{ plan: Plan }>('GET', `/api/sessions/${s.id}/plan`).catch(
+      const plan = await request<{ plan: Plan }>('GET', `/api/tasks/${s.id}/plan`).catch(
         () => null,
       );
       return {
-        sessionId: s.id,
+        taskId: s.id,
         title: s.title,
         people: s.participants.filter((p) => p.mode === 'join').map((p) => p.name),
         touched: s.touchedFiles,
@@ -106,17 +106,17 @@ export class WriteCheck {
       const lock = w.locks.find((l) => l.path === path);
       if (lock)
         out.push({
-          key: `lock:${w.sessionId}:${path}`,
+          key: `lock:${w.taskId}:${path}`,
           text: `${path} is locked by ${lock.by} in "${w.title}": do not edit it without asking them.`,
         });
       else if (w.touched.includes(path))
         out.push({
-          key: `touched:${w.sessionId}:${path}`,
+          key: `touched:${w.taskId}:${path}`,
           text: `${who(w)} ${w.people.length > 1 ? 'are' : 'is'} changing ${path} right now in "${w.title}"; editing it too makes two versions.`,
         });
       else if (w.planned.includes(path))
         out.push({
-          key: `planned:${w.sessionId}:${path}`,
+          key: `planned:${w.taskId}:${path}`,
           text: `"${w.title}" (${who(w)}) plans to change ${path}.`,
         });
     }
@@ -132,7 +132,7 @@ export class WriteCheck {
       const hit = w.touched.find((t) => near.has(t));
       if (hit)
         out.push({
-          key: `near:${w.sessionId}:${path}:${hit}`,
+          key: `near:${w.taskId}:${path}:${hit}`,
           text: `${path} ${graph.imports.get(path)?.has(hit) ? 'imports' : 'is imported by'} ${hit}, which ${who(w)} is changing in "${w.title}": check that the two changes fit.`,
         });
     }
@@ -148,7 +148,7 @@ export class WriteCheck {
         const twin = w.touched.find((t) => t !== path && basename(t) === name);
         if (twin && !graph.files.includes(twin))
           out.push({
-            key: `twin:${w.sessionId}:${path}:${twin}`,
+            key: `twin:${w.taskId}:${path}:${twin}`,
             text: `${who(w)} is adding ${twin} in "${w.title}"; ${path} may duplicate it.`,
           });
       }

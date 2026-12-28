@@ -30,8 +30,8 @@ import type {
   ProjectGraduation,
   ProjectAgentRequest,
   PresenceEntry,
-  Session,
-  SessionApproval,
+  Task,
+  TaskApproval,
   Subagent,
   User,
   Workspace,
@@ -104,7 +104,7 @@ export type Tab =
 
 /** Top-level screens, matching the sidebar. */
 export type View =
-  | 'sessions'
+  | 'tasks'
   | 'session'
   | 'project'
   | 'brain'
@@ -119,7 +119,7 @@ export interface ProjectHome {
   projectId: string;
   project: Project | null;
   participants: ProjectParticipant[];
-  sessions: Session[];
+  sessions: Task[];
   activity: Activity[];
   /** The project's durable conversation, oldest first. */
   messages: ProjectMessage[];
@@ -134,8 +134,8 @@ export interface ProjectHome {
 
 /** The session open in the room view. */
 export interface Room {
-  sessionId: string;
-  session: Session | null;
+  taskId: string;
+  session: Task | null;
   /** Every lane's events, by person, as the Brain streams them. */
   lanes: Record<string, LaneEvent[]>;
   /** Why this machine can't join yet, from the last join attempt. */
@@ -273,15 +273,15 @@ interface State {
   notices: Notice[];
 
   /** Live sessions per shared workspace (Mission Control). */
-  sessions: Record<string, Session[]>;
+  sessions: Record<string, Task[]>;
   /** Ended sessions per workspace, loaded when History is opened. */
-  history: Record<string, Session[]>;
+  history: Record<string, Task[]>;
   /** Projects visible in the current organization, for grouping sessions in the sidebar. */
   orgProjects: Project[];
   /** The open project home, when the project view is showing. */
   projectHome: ProjectHome | null;
   /** Approval cards waiting in live sessions, across workspaces (the alerts strip). */
-  approvals: SessionApproval[];
+  approvals: TaskApproval[];
   room: Room | null;
   /** What the open session shows: its lanes, task graph, replay or final diff. */
   roomTab: 'lanes' | 'tasks' | 'replay' | 'diff';
@@ -289,7 +289,7 @@ interface State {
   boardTab: 'active' | 'history';
   newSessionOpen: boolean;
   /** The project preselected in the new-session dialog, when it was opened from a project. */
-  newSessionProject: string | null;
+  newTaskProject: string | null;
   /** A GitHub issue the person is writing from a comment or an agent's reply (the dialog). */
   issueDraft: { title: string; body: string } | null;
   /** The app's own update: once one is downloaded, the sidebar offers the restart. */
@@ -298,13 +298,13 @@ interface State {
   drafts: Record<string, string>;
   queues: Record<string, QueuedPrompt[]>;
 
-  /** Session plans, by session. */
+  /** Task plans, by session. */
   plans: Record<string, Plan>;
   /** Comments per workspace, as the Brain sends them (threads are built from parentId). */
   comments: Record<string, Comment[]>;
   /** Brain notes per workspace (live ones; retired ones load on demand). */
   memories: Record<string, Memory[]>;
-  /** Session activity feeds, newest first. */
+  /** Task activity feeds, newest first. */
   activity: Record<string, Activity[]>;
   /** Open handoffs and unknown outcomes per workspace (the alerts strip). */
   flow: Record<string, { handoffs: Handoff[]; outcomes: Outcome[] }>;
@@ -315,7 +315,7 @@ interface State {
   /** Where each followed session's checkout is on this machine (null: none here). */
   liveRoots: Record<string, string | null>;
   /** A comment being written on code (from the editor or a diff). */
-  commentDraft: { workspaceId: string; anchor: CommentAnchor; sessionId: string | null } | null;
+  commentDraft: { workspaceId: string; anchor: CommentAnchor; taskId: string | null } | null;
 }
 
 /** Per-viewer layout preferences; storage can be unavailable, so every access is guarded. */
@@ -374,8 +374,8 @@ export const useStore = create<State>(() => ({
   settings: DEFAULT_SETTINGS,
   workspace: null,
   recent: [],
-  view: 'sessions',
-  lastAppView: 'sessions',
+  view: 'tasks',
+  lastAppView: 'tasks',
   settingsSection: 'agents',
   settingsQuery: '',
   navCollapsed: readLocal('kovan.navCollapsed', false),
@@ -402,7 +402,7 @@ export const useStore = create<State>(() => ({
   boardWorkspace: null,
   boardTab: 'active',
   newSessionOpen: false,
-  newSessionProject: null,
+  newTaskProject: null,
   issueDraft: null,
   update: null,
   drafts: {},

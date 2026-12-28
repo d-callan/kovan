@@ -19,8 +19,8 @@ import {
   projectParticipants,
   projects,
   pushDevices,
-  sessionParticipants,
-  sessions,
+  taskParticipants,
+  tasks as sessions,
   users,
   workspaceMembers,
   workspaces,
@@ -35,7 +35,7 @@ type Translate = (text: string, values?: Record<string, string | number>) => str
 export type PushEvent =
   | {
       kind: 'approval';
-      sessionId: string;
+      taskId: string;
       laneUserId: string;
       requestId: string;
       title: string;
@@ -43,27 +43,27 @@ export type PushEvent =
       /** Who called an AI teammate in with @: its approvals are theirs to answer too. */
       askerId?: string | null;
     }
-  | { kind: 'finished'; sessionId: string; laneUserId: string; reason: string }
+  | { kind: 'finished'; taskId: string; laneUserId: string; reason: string }
   | {
       kind: 'handoff';
-      sessionId: string;
+      taskId: string;
       fromUserId: string;
       toUserId: string;
       reason: string | null;
     }
-  | { kind: 'task'; sessionId: string; stepId: string; title: string; reason: string | null }
-  | { kind: 'limit'; sessionId: string; laneUserId: string; reason: string }
+  | { kind: 'task'; taskId: string; stepId: string; title: string; reason: string | null }
+  | { kind: 'limit'; taskId: string; laneUserId: string; reason: string }
   | {
       /** A comment in the session that calls them by name. */
       kind: 'mention';
-      sessionId: string;
+      taskId: string;
       toUserId: string;
       fromName: string;
       text: string;
     }
   | {
       kind: 'message';
-      sessionId: string;
+      taskId: string;
       toUserId: string;
       fromName: string;
       messageKind: 'note' | 'question' | 'answer' | 'blocker';
@@ -167,7 +167,7 @@ export class PushService {
       })
       .from(sessions)
       .innerJoin(workspaces, eq(workspaces.id, sessions.workspaceId))
-      .where(eq(sessions.id, event.sessionId));
+      .where(eq(sessions.id, event.taskId));
     if (!row) return null;
     let members: { userId: string; role: Role }[];
     if (row.projectId) {
@@ -220,12 +220,12 @@ export class PushService {
     let to: string[];
     if (event.kind === 'approval') {
       const [lane] = await this.db
-        .select({ hostId: sessionParticipants.hostId })
-        .from(sessionParticipants)
+        .select({ hostId: taskParticipants.hostId })
+        .from(taskParticipants)
         .where(
           and(
-            eq(sessionParticipants.sessionId, event.sessionId),
-            eq(sessionParticipants.userId, event.laneUserId),
+            eq(taskParticipants.taskId, event.taskId),
+            eq(taskParticipants.userId, event.laneUserId),
           ),
         );
       to = members
@@ -257,18 +257,18 @@ export class PushService {
     const [session] = await this.db
       .select({ title: sessions.title })
       .from(sessions)
-      .where(eq(sessions.id, event.sessionId));
+      .where(eq(sessions.id, event.taskId));
     if (!session) return null;
     const lanes = await this.db
       .select({
-        userId: sessionParticipants.userId,
-        mode: sessionParticipants.mode,
-        hostId: sessionParticipants.hostId,
+        userId: taskParticipants.userId,
+        mode: taskParticipants.mode,
+        hostId: taskParticipants.hostId,
         kind: users.kind,
       })
-      .from(sessionParticipants)
-      .innerJoin(users, eq(users.id, sessionParticipants.userId))
-      .where(eq(sessionParticipants.sessionId, event.sessionId));
+      .from(taskParticipants)
+      .innerJoin(users, eq(users.id, taskParticipants.userId))
+      .where(eq(taskParticipants.taskId, event.taskId));
     const lane = (userId: string) => lanes.find((l) => l.userId === userId);
     // A person's own lane is theirs; an AI teammate's belongs to whoever runs it.
     const ownerOf = (userId: string) => {
@@ -276,7 +276,7 @@ export class PushService {
       return l?.kind === 'agent' ? l.hostId : userId;
     };
     const subtitle = session.title;
-    const base = { subtitle, data: { kind: event.kind, sessionId: event.sessionId } };
+    const base = { subtitle, data: { kind: event.kind, taskId: event.taskId } };
 
     switch (event.kind) {
       case 'approval': {
@@ -331,7 +331,7 @@ export class PushService {
         const [row] = await this.db
           .select({ createdBy: sessions.createdBy })
           .from(sessions)
-          .where(eq(sessions.id, event.sessionId));
+          .where(eq(sessions.id, event.taskId));
         const owners = lanes
           .filter((l) => l.kind === 'agent' && l.hostId)
           .map((l) => l.hostId!)
@@ -438,7 +438,7 @@ export class PushService {
           aps: {
             alert: { title: n.title, subtitle: n.subtitle, body: n.body },
             sound: 'default',
-            'thread-id': n.data.sessionId,
+            'thread-id': n.data.taskId,
             ...(n.category ? { category: n.category } : {}),
           },
           // expo-notifications reads a remote notification's data from "body".

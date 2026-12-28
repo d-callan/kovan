@@ -8,7 +8,7 @@ let bora: Person; // editor
 let cem: Person; // commenter
 let wsId: string;
 let otherWs: string;
-let sessionId: string;
+let taskId: string;
 let wren: string;
 
 async function api(person: Person, method: string, url: string, payload?: object) {
@@ -42,12 +42,12 @@ beforeAll(async () => {
     ['cem', 'commenter'],
   ])
     await api(ana, 'POST', `/api/workspaces/${wsId}/invites`, { githubLogin, role });
-  sessionId = (
-    await api(ana, 'POST', `/api/workspaces/${wsId}/sessions`, {
+  taskId = (
+    await api(ana, 'POST', `/api/workspaces/${wsId}/tasks`, {
       title: 'totals',
       branch: 'kovan/totals',
     })
-  ).body.session.id;
+  ).body.task.id;
   wren = (
     await api(ana, 'POST', `/api/workspaces/${wsId}/agents`, {
       name: 'Wren',
@@ -63,7 +63,7 @@ describe('calling an AI teammate in with @', () => {
   it("brings it into the session on the caller's machine and hands it the conversation", async () => {
     const desk = await connect(h, bora.token);
     await desk.waitFor((m) => m.type === 'welcome');
-    const r = await api(bora, 'POST', `/api/sessions/${sessionId}/mention`, {
+    const r = await api(bora, 'POST', `/api/tasks/${taskId}/mention`, {
       agentId: wren,
       text: 'Is total() right?',
       context:
@@ -73,7 +73,7 @@ describe('calling an AI teammate in with @', () => {
     expect(r.status).toBe(200);
     const steer = await desk.waitFor((m) => m.type === 'steer');
     expect(steer).toMatchObject({
-      sessionId,
+      taskId,
       laneUserId: wren,
       fromUserId: bora.id,
       fromName: 'Bora',
@@ -84,14 +84,14 @@ describe('calling an AI teammate in with @', () => {
     const context = (steer.mention as { context: string }).context;
     expect(context).toContain('Added src/total.ts');
     expect(context).not.toContain('sk-or-v1');
-    const { session } = (await api(ana, 'GET', `/api/sessions/${sessionId}`)).body;
+    const { task: session } = (await api(ana, 'GET', `/api/tasks/${taskId}`)).body;
     expect(session.participants.find((p: { userId: string }) => p.userId === wren)).toMatchObject({
       kind: 'agent',
       hostId: bora.id,
     });
 
     // Called again by someone else, it stays on the machine already running it.
-    await api(ana, 'POST', `/api/sessions/${sessionId}/mention`, {
+    await api(ana, 'POST', `/api/tasks/${taskId}/mention`, {
       agentId: wren,
       text: 'And the tests?',
       reply: { kind: 'lane', laneUserId: ana.id },
@@ -105,7 +105,7 @@ describe('calling an AI teammate in with @', () => {
     const desk = await connect(h, bora.token);
     await desk.waitFor((m) => m.type === 'welcome');
     const call = (reply: object, person = bora) =>
-      api(person, 'POST', `/api/sessions/${sessionId}/mention`, {
+      api(person, 'POST', `/api/tasks/${taskId}/mention`, {
         agentId: wren,
         text: 'Look at this',
         reply,
@@ -120,7 +120,7 @@ describe('calling an AI teammate in with @', () => {
     expect((await call({ kind: 'comment', commentId: elsewhere.id })).status).toBe(404);
     const here = (
       await api(bora, 'POST', `/api/workspaces/${wsId}/comments`, {
-        sessionId,
+        taskId,
         anchor: { kind: 'session' },
         body: '@Wren is this safe?',
       })
@@ -137,7 +137,7 @@ describe("a called-in teammate's answer", () => {
     const desk = await connect(h, bora.token);
     await desk.waitFor((m) => m.type === 'welcome');
     const answer = (person: Person, payload: object) =>
-      api(person, 'POST', `/api/sessions/${sessionId}/mention/answer`, {
+      api(person, 'POST', `/api/tasks/${taskId}/mention/answer`, {
         agentId: wren,
         requestId: 'req-1',
         askerId: bora.id,
@@ -159,7 +159,7 @@ describe("a called-in teammate's answer", () => {
     ).toBe(200);
     const live = await desk.waitFor((m) => m.type === 'teammate.reply');
     expect(live).toMatchObject({
-      sessionId,
+      taskId,
       agentId: wren,
       name: 'Wren',
       requestId: 'req-1',
@@ -175,7 +175,7 @@ describe("a called-in teammate's answer", () => {
 
     const root = (
       await api(bora, 'POST', `/api/workspaces/${wsId}/comments`, {
-        sessionId,
+        taskId,
         anchor: { kind: 'session' },
         body: '@Wren how are refunds summed?',
       })
@@ -184,7 +184,7 @@ describe("a called-in teammate's answer", () => {
     await answer(bora, { ...thread, status: 'working' });
     await answer(bora, { ...thread, status: 'answered', text: 'They are subtracted twice.' });
     const { comments } = (
-      await api(ana, 'GET', `/api/workspaces/${wsId}/comments?sessionId=${sessionId}`)
+      await api(ana, 'GET', `/api/workspaces/${wsId}/comments?taskId=${taskId}`)
     ).body;
     const replies = comments.filter((c: { parentId: string }) => c.parentId === root.id);
     expect(replies).toHaveLength(1);

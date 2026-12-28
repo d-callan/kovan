@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import type { ServerMessage, Session, TaskLifecycleState } from '@kovan/shared';
+import type { ServerMessage, Task, TaskLifecycleState } from '@kovan/shared';
 
 const invoke = vi.hoisted(() => vi.fn());
 const on = vi.hoisted(() => vi.fn());
@@ -13,11 +13,11 @@ const { getState, setState } = await import('../store');
 type RealtimeHandler = (message: ServerMessage) => void;
 let realtime: RealtimeHandler;
 
-function task(id: string, taskState: TaskLifecycleState, projectId = 'p1'): Session {
-  return { id, projectId, taskState, title: id } as unknown as Session;
+function task(id: string, taskState: TaskLifecycleState, projectId = 'p1'): Task {
+  return { id, projectId, taskState, title: id } as unknown as Task;
 }
 
-function openHome(sessions: Session[]): void {
+function openHome(sessions: Task[]): void {
   setState({
     projectHome: {
       projectId: 'p1',
@@ -45,7 +45,7 @@ describe('project home realtime task updates', () => {
   it('updates a task in the open project as its lifecycle changes', () => {
     openHome([task('dependent', 'ready'), task('dependency', 'active')]);
 
-    realtime({ type: 'session', session: task('dependency', 'done') });
+    realtime({ type: 'task', task: task('dependency', 'done') });
 
     const home = getState().projectHome;
     expect(home?.sessions.map((s) => s.id)).toEqual(['dependency', 'dependent']);
@@ -55,10 +55,10 @@ describe('project home realtime task updates', () => {
   it('removes archived tasks and ignores sessions from other projects', () => {
     openHome([task('dependent', 'ready'), task('dependency', 'done')]);
 
-    realtime({ type: 'session', session: task('dependency', 'archived') });
+    realtime({ type: 'task', task: task('dependency', 'archived') });
     expect(getState().projectHome?.sessions.map((s) => s.id)).toEqual(['dependent']);
 
-    realtime({ type: 'session', session: task('elsewhere', 'ready', 'p2') });
+    realtime({ type: 'task', task: task('elsewhere', 'ready', 'p2') });
     expect(getState().projectHome?.sessions.map((s) => s.id)).toEqual(['dependent']);
   });
 });
@@ -72,7 +72,7 @@ describe('manual draft creation', () => {
         return {
           project: null,
           participants: [],
-          sessions: [],
+          tasks: [],
           activity: [],
           messages: [],
           plan: null,
@@ -94,12 +94,12 @@ describe('draft proposal editing', () => {
   it('posts the revision to the draft endpoint and reloads the project home', async () => {
     invoke.mockReset();
     invoke.mockImplementation(async (_channel: string, method: string, path: string) => {
-      if (method === 'PATCH') return { session: task('draft-task', 'draft') };
+      if (method === 'PATCH') return { task: task('draft-task', 'draft') };
       if (method === 'GET' && path === '/api/projects/p1/home')
         return {
           project: null,
           participants: [],
-          sessions: [],
+          tasks: [],
           activity: [],
           messages: [],
           plan: null,
@@ -119,7 +119,7 @@ describe('draft proposal editing', () => {
     expect(invoke).toHaveBeenCalledWith(
       'brain:request',
       'PATCH',
-      '/api/sessions/draft-task/task-draft',
+      '/api/tasks/draft-task/task-draft',
       {
         title: 'Revised proposal',
         detail: 'Build the small version first.',
@@ -135,12 +135,12 @@ describe('draft proposal merging', () => {
   it('posts the merge to the surviving draft endpoint and reloads the project home', async () => {
     invoke.mockReset();
     invoke.mockImplementation(async (_channel: string, method: string, path: string) => {
-      if (method === 'POST') return { session: task('target-draft', 'draft') };
+      if (method === 'POST') return { task: task('target-draft', 'draft') };
       if (method === 'GET' && path === '/api/projects/p1/home')
         return {
           project: null,
           participants: [],
-          sessions: [],
+          tasks: [],
           activity: [],
           messages: [],
           plan: null,
@@ -160,7 +160,7 @@ describe('draft proposal merging', () => {
     expect(invoke).toHaveBeenCalledWith(
       'brain:request',
       'POST',
-      '/api/sessions/target-draft/task-draft/merge',
+      '/api/tasks/target-draft/task-draft/merge',
       {
         sourceIds: ['00000000-0000-4000-8000-000000000002'],
         title: 'Combined proposal',
@@ -176,12 +176,12 @@ describe('task owner reassignment', () => {
   it('posts the owner to the task endpoint and reloads the project home', async () => {
     invoke.mockReset();
     invoke.mockImplementation(async (_channel: string, method: string, path: string) => {
-      if (method === 'PATCH') return { session: task('ready-task', 'ready') };
+      if (method === 'PATCH') return { task: task('ready-task', 'ready') };
       if (method === 'GET' && path === '/api/projects/p1/home')
         return {
           project: null,
           participants: [],
-          sessions: [],
+          tasks: [],
           activity: [],
           messages: [],
           plan: null,
@@ -198,7 +198,7 @@ describe('task owner reassignment', () => {
     expect(invoke).toHaveBeenCalledWith(
       'brain:request',
       'PATCH',
-      '/api/sessions/ready-task/task-owner',
+      '/api/tasks/ready-task/task-owner',
       { ownerId: '00000000-0000-4000-8000-000000000002' },
     );
     expect(invoke).toHaveBeenCalledWith('brain:request', 'GET', '/api/projects/p1/home');

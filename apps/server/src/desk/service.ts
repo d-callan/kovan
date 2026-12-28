@@ -3,9 +3,9 @@ import type { DeskAction, DeskRequest, ServerMessage } from '@kovan/shared';
 import { and, eq } from 'drizzle-orm';
 import { authorize } from '../authz.js';
 import type { Db } from '../db/client.js';
-import { handoffs, sessionParticipants } from '../db/schema.js';
+import { handoffs, taskParticipants } from '../db/schema.js';
 import { badRequest, conflict, notFound } from '../errors.js';
-import type { SessionService } from '../sessions/service.js';
+import type { TaskService } from '../sessions/service.js';
 
 /** How long a desktop has to say it will do the work, and then to do it. */
 const CLAIM_MS = 15_000;
@@ -35,31 +35,28 @@ export class DeskService {
   constructor(
     private readonly db: Db,
     private readonly out: DeskOut,
-    private readonly sessions: SessionService,
+    private readonly sessions: TaskService,
   ) {}
 
   /** The same checks the real endpoint makes, so the phone hears no at once instead of later. */
   private async check(userId: string, action: DeskAction): Promise<void> {
     switch (action.kind) {
       case 'takeover': {
-        const row = await this.sessions.visible(action.sessionId, userId);
+        const row = await this.sessions.visible(action.taskId, userId);
         await authorize(this.db, row.workspaceId, userId, 'agent.takeover');
         if (row.status !== 'active') throw conflict('This task is no longer running');
         if (action.laneUserId === userId) throw badRequest("That's your own lane");
         return;
       }
       case 'handoff': {
-        const row = await this.sessions.visible(action.sessionId, userId);
-        await authorize(this.db, row.workspaceId, userId, 'session.join');
+        const row = await this.sessions.visible(action.taskId, userId);
+        await authorize(this.db, row.workspaceId, userId, 'task.join');
         if (row.status !== 'active') throw conflict('This task is no longer running');
         const [lane] = await this.db
-          .select({ mode: sessionParticipants.mode })
-          .from(sessionParticipants)
+          .select({ mode: taskParticipants.mode })
+          .from(taskParticipants)
           .where(
-            and(
-              eq(sessionParticipants.sessionId, action.sessionId),
-              eq(sessionParticipants.userId, userId),
-            ),
+            and(eq(taskParticipants.taskId, action.taskId), eq(taskParticipants.userId, userId)),
           );
         if (lane?.mode !== 'join') throw badRequest("You don't have a lane in this task");
         if (action.toUserId === userId) throw badRequest("That's you");
@@ -67,15 +64,15 @@ export class DeskService {
       }
       case 'continue': {
         const [h] = await this.db.select().from(handoffs).where(eq(handoffs.id, action.handoffId));
-        if (!h || h.toUserId !== userId || h.sessionId !== action.sessionId)
+        if (!h || h.toUserId !== userId || h.taskId !== action.taskId)
           throw notFound('Handoff not found');
-        await this.sessions.visible(h.sessionId, userId);
+        await this.sessions.visible(h.taskId, userId);
         if (h.status !== 'ready') throw conflict(`This handoff is ${h.status}`);
         return;
       }
       case 'prompt': {
-        const row = await this.sessions.visible(action.sessionId, userId);
-        await authorize(this.db, row.workspaceId, userId, 'session.join');
+        const row = await this.sessions.visible(action.taskId, userId);
+        await authorize(this.db, row.workspaceId, userId, 'task.join');
         if (row.status !== 'active') throw conflict('This task is no longer running');
         return;
       }

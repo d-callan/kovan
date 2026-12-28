@@ -1,4 +1,4 @@
-import type { LaneEvent, Participant, SessionApproval } from '@kovan/shared';
+import type { LaneEvent, Participant, TaskApproval } from '@kovan/shared';
 import { Check, CircleAlert, CircleHelp, LoaderCircle, Minus, X } from 'lucide-react-native';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
@@ -169,7 +169,7 @@ const Item = memo(function Item({ item }: { item: LaneItem }) {
 });
 
 /** The approval card a lane waits on; anyone allowed may answer, the first answer wins. */
-function Waiting({ approval, canAnswer }: { approval: SessionApproval; canAnswer: boolean }) {
+function Waiting({ approval, canAnswer }: { approval: TaskApproval; canAnswer: boolean }) {
   useLocale();
   const act = useActions();
   return (
@@ -211,7 +211,7 @@ export function LaneView({
 }: {
   participant: Participant;
   events: LaneEvent[];
-  approvals: SessionApproval[];
+  approvals: TaskApproval[];
   canAnswer: boolean;
   /** The registered machine running the session (agentd), when one does. */
   machine?: string | null;

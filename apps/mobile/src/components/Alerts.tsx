@@ -148,7 +148,7 @@ function Actions({ alert, board }: { alert: Alert; board: Board }) {
               t('Your desktop picks up their work from the last checkpoint, on your account.'),
               t('Take over'),
             )) &&
-            act.desk({ kind: 'takeover', sessionId: alert.session.id, laneUserId: alert.userId }),
+            act.desk({ kind: 'takeover', taskId: alert.session.id, laneUserId: alert.userId }),
         });
       break;
     case 'handoff':
@@ -161,7 +161,7 @@ function Actions({ alert, board }: { alert: Alert; board: Board }) {
             act.desk({
               kind: 'continue',
               handoffId: alert.handoff.id,
-              sessionId: alert.session.id,
+              taskId: alert.session.id,
             }),
         },
         { title: t('Decline'), run: () => act.declineHandoff(alert.handoff) },
@@ -221,7 +221,7 @@ export function Alerts({
           <View key={alert.key} style={[s.alert, danger && s.danger]}>
             <Pressable
               onPress={() =>
-                router.push({ pathname: '/session/[id]', params: { id: alert.session.id } })
+                router.push({ pathname: '/task/[id]', params: { id: alert.session.id } })
               }
               accessibilityRole="button"
               accessibilityHint={t('Opens the task')}

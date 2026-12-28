@@ -63,7 +63,7 @@ export const UpdateAiAgentSchema = z.object(AI_AGENT_FIELDS).partial();
 
 /** What an AI teammate's direct task cost (the machine running it reports as it goes). */
 export const AgentSpendSchema = z.object({
-  sessionId: z.string().uuid(),
+  taskId: z.string().uuid(),
   /** 0 asks only whether it may work. */
   amount: z.number().min(0).max(1000),
 });
@@ -104,7 +104,7 @@ export type MentionStatus = z.infer<typeof MentionStatusSchema>;
 /** The machine running a called-in teammate reports back to the conversation it was called into. */
 export const MentionAnswerSchema = z.object({
   agentId: z.string().uuid(),
-  /** The call it answers (the id `POST /api/sessions/:id/mention` gave). */
+  /** The call it answers (the id `POST /api/tasks/:id/mention` gave). */
   requestId: z.string().min(1).max(100),
   /** Who called it in. */
   askerId: z.string().uuid(),
@@ -184,4 +184,3 @@ export const UpdateLearningSchema = z
     status: z.enum(['accepted', 'forgotten']),
   })
   .partial();
-

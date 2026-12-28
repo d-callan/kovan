@@ -91,7 +91,7 @@ function upsertBy<T extends { id: string }>(list: T[] | undefined, item: T): T[]
 function handleMessage(message: ServerMessage): void {
   switch (message.type) {
     case 'plan':
-      setState((s) => ({ plans: { ...s.plans, [message.plan.sessionId]: message.plan } }));
+      setState((s) => ({ plans: { ...s.plans, [message.plan.taskId]: message.plan } }));
       return;
     case 'comment': {
       const c = message.comment;
@@ -125,19 +125,19 @@ function noticeMention(c: Comment): void {
   const me = getState().user;
   if (!me || c.authorId === me.id || !c.body.includes('@')) return;
   if (!mentionedPeople(c.body, [{ id: me.id, name: me.name }]).length) return;
-  const sessionId = c.sessionId;
+  const taskId = c.taskId;
   notify({
     kind: 'info',
     title: t('{name} mentioned you', { name: c.authorName }),
     message: c.body.length > 160 ? `${c.body.slice(0, 159)}…` : c.body,
     sticky: true,
-    ...(sessionId
+    ...(taskId
       ? {
           action: {
             label: 'Open',
             run: () => {
               setState({ railFocus: 'comments' });
-              if (getState().room?.session?.id !== sessionId) void openSession(sessionId);
+              if (getState().room?.session?.id !== taskId) void openSession(taskId);
             },
           },
         }
@@ -147,23 +147,20 @@ function noticeMention(c: Comment): void {
 
 // ---------- the plan ----------
 
-const setPlan = (plan: Plan) =>
-  setState((s) => ({ plans: { ...s.plans, [plan.sessionId]: plan } }));
+const setPlan = (plan: Plan) => setState((s) => ({ plans: { ...s.plans, [plan.taskId]: plan } }));
 
-export async function loadPlan(sessionId: string): Promise<void> {
-  const r = await request<{ plan: Plan }>('GET', `/api/sessions/${sessionId}/plan`).catch(
-    () => null,
-  );
+export async function loadPlan(taskId: string): Promise<void> {
+  const r = await request<{ plan: Plan }>('GET', `/api/tasks/${taskId}/plan`).catch(() => null);
   if (r) setPlan(r.plan);
 }
 
 export async function addSteps(
-  sessionId: string,
+  taskId: string,
   steps: { title: string; ownerId?: string | null }[],
   fromCommentId: string | null = null,
 ): Promise<boolean> {
   const r = await attempt(() =>
-    request<{ plan: Plan }>('POST', `/api/sessions/${sessionId}/plan/steps`, {
+    request<{ plan: Plan }>('POST', `/api/tasks/${taskId}/plan/steps`, {
       steps: steps.map((s) => ({ title: s.title, ownerId: s.ownerId ?? null })),
       fromCommentId,
     }),
@@ -214,11 +211,11 @@ export async function releaseStep(stepId: string): Promise<void> {
 }
 
 /** Free steps move at once; owned or started ones are asked of their owner. */
-export async function takeOver(sessionId: string, stepIds: string[]): Promise<void> {
+export async function takeOver(taskId: string, stepIds: string[]): Promise<void> {
   const r = await attempt(() =>
     request<{ plan: Plan; transferred: string[]; requested: string[] }>(
       'POST',
-      `/api/sessions/${sessionId}/plan/takeover`,
+      `/api/tasks/${taskId}/plan/takeover`,
       { stepIds },
     ),
   );
@@ -257,7 +254,7 @@ export async function addComment(
   input: {
     anchor: CommentAnchor;
     body: string;
-    sessionId?: string | null;
+    taskId?: string | null;
     parentId?: string | null;
     kind?: 'comment' | 'suggestion';
     proposal?: string | null;
@@ -265,7 +262,7 @@ export async function addComment(
 ): Promise<Comment | null> {
   const r = await attempt(() =>
     request<{ comment: Comment }>('POST', `/api/workspaces/${workspaceId}/comments`, {
-      sessionId: input.sessionId ?? null,
+      taskId: input.taskId ?? null,
       parentId: input.parentId ?? null,
       anchor: input.anchor,
       kind: input.kind ?? 'comment',
@@ -290,9 +287,9 @@ export async function setCommentStatus(
 }
 
 /** Turns a comment into a step of a live session's plan; the step remembers where it came from. */
-export async function commentToStep(comment: Comment, sessionId: string): Promise<void> {
+export async function commentToStep(comment: Comment, taskId: string): Promise<void> {
   const title = comment.body.split('\n')[0]!.slice(0, 200);
-  if (await addSteps(sessionId, [{ title }], comment.id)) toast('Added to the plan.');
+  if (await addSteps(taskId, [{ title }], comment.id)) toast('Added to the plan.');
 }
 
 function where(anchor: CommentAnchor): string {
@@ -327,8 +324,8 @@ async function callInFromComment(comment: Comment): Promise<void> {
   const all = getState().comments[comment.workspaceId] ?? [];
   const rootId = comment.parentId ?? comment.id;
   const root = all.find((c) => c.id === rootId) ?? comment;
-  const sessionId = comment.sessionId ?? root.sessionId;
-  if (!sessionId) {
+  const taskId = comment.taskId ?? root.taskId;
+  if (!taskId) {
     toast(`${called.name} works on tasks: comment on one to call them in.`, 'error');
     return;
   }
@@ -339,7 +336,7 @@ async function callInFromComment(comment: Comment): Promise<void> {
         `${c.authorName}: ${c.body}${c.proposal ? `\nProposed code:\n\`\`\`\n${c.proposal}\n\`\`\`` : ''}`,
     );
   const context = `A comment thread on ${where(root.anchor)}:\n${thread.join('\n')}${await codeAround(root.anchor)}`;
-  await request('POST', `/api/sessions/${sessionId}/mention`, {
+  await request('POST', `/api/tasks/${taskId}/mention`, {
     agentId: called.id,
     text: comment.body,
     context,
