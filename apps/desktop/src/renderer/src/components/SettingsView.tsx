@@ -87,10 +87,12 @@ import {
 import {
   ACCOUNT_PROVIDER,
   CLI_MODELS,
+  DEFAULT_MODEL_CHOICE,
   defaultOption,
   EXTERNAL_HARNESSES,
   HARNESS_NAMES,
   TERMINAL_SIGNIN,
+  SIGNIN_FLOW,
   JEV_MODEL_ID,
   optionLabel,
   parseCustomModelId,
@@ -2735,20 +2737,6 @@ function useAccountStatus(harness: ExternalHarness, account: string) {
   }, [harness, account]);
   return status;
 }
-
-const SIGNIN_FLOW: Record<ExternalHarness, string> = {
-  'claude-code': 'type /login if it does not ask',
-  codex: 'it opens your browser',
-  antigravity: 'it opens your browser',
-  devin: 'it opens your browser',
-};
-
-const DEFAULT_MODEL_CHOICE: Record<ExternalHarness, string> = {
-  'claude-code': 'Auto pick by how hard the task is',
-  codex: 'Codex decide',
-  antigravity: 'Antigravity use its current model',
-  devin: 'Devin use its current model',
-};
 
 /** One added account: its sign-in, its usage, and a way to sign in only while it is signed out. */
 function AccountRow({ account: a, installed }: { account: AgentAccount; installed: boolean }) {

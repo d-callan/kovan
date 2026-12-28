@@ -1,3 +1,21 @@
+export const CLAUDE_MODELS: { id: string; label: string }[] = [
+  { id: 'default', label: 'Default' },
+  { id: 'sonnet', label: 'Sonnet' },
+  { id: 'opus', label: 'Opus' },
+  { id: 'haiku', label: 'Haiku' },
+];
+
+export const CODEX_MODELS: { id: string; label: string }[] = [
+  { id: 'default', label: 'Default' },
+  { id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol' },
+  { id: 'gpt-6-astra', label: 'GPT-6 Astra' },
+  { id: 'gpt-6-luna', label: 'GPT-6 Luna' },
+  { id: 'gpt-5.6-terra', label: 'GPT-5.6 Terra' },
+];
+
+/** Dynamic account-specific catalogs replace this seed once the CLI answers. */
+export const ACP_MODELS: { id: string; label: string }[] = [{ id: 'default', label: 'Default' }];
+
 /**
  * Canonical harness descriptor metadata. Capability booleans are verification statements, not
  * guesses: false means unsupported or not yet proven for Kovan's use.
@@ -12,6 +30,9 @@ export const HARNESSES = {
     external: true,
     accountProvider: 'Claude',
     terminalSignin: 'claude, then /login',
+    signinFlow: 'type /login if it does not ask',
+    defaultModelChoice: 'Auto pick by how hard the task is',
+    models: CLAUDE_MODELS,
     resume: false,
   },
   codex: {
@@ -19,6 +40,9 @@ export const HARNESSES = {
     external: true,
     accountProvider: 'OpenAI',
     terminalSignin: 'codex login',
+    signinFlow: 'it opens your browser',
+    defaultModelChoice: 'Codex decide',
+    models: CODEX_MODELS,
     resume: false,
   },
   antigravity: {
@@ -26,6 +50,9 @@ export const HARNESSES = {
     external: true,
     accountProvider: 'Antigravity',
     terminalSignin: 'agy login',
+    signinFlow: 'it opens your browser',
+    defaultModelChoice: 'Antigravity use its current model',
+    models: ACP_MODELS,
     resume: true,
   },
   devin: {
@@ -33,6 +60,9 @@ export const HARNESSES = {
     external: true,
     accountProvider: 'Devin',
     terminalSignin: 'devin auth login',
+    signinFlow: 'it opens your browser',
+    defaultModelChoice: 'Devin use its current model',
+    models: ACP_MODELS,
     resume: true,
   },
 } as const;
@@ -64,3 +94,15 @@ export const TERMINAL_SIGNIN = Object.fromEntries(
 export const HARNESS_RESUME = Object.fromEntries(
   EXTERNAL_HARNESSES.map((id) => [id, HARNESSES[id].resume]),
 ) as Record<ExternalHarness, boolean>;
+
+export const CLI_MODELS = Object.fromEntries(
+  EXTERNAL_HARNESSES.map((id) => [id, HARNESSES[id].models]),
+) as Record<ExternalHarness, { id: string; label: string }[]>;
+
+export const SIGNIN_FLOW = Object.fromEntries(
+  EXTERNAL_HARNESSES.map((id) => [id, HARNESSES[id].signinFlow]),
+) as Record<ExternalHarness, string>;
+
+export const DEFAULT_MODEL_CHOICE = Object.fromEntries(
+  EXTERNAL_HARNESSES.map((id) => [id, HARNESSES[id].defaultModelChoice]),
+) as Record<ExternalHarness, string>;

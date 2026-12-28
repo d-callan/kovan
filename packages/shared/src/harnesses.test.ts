@@ -4,6 +4,9 @@ import {
   EXTERNAL_HARNESSES,
   HARNESS_NAMES,
   HARNESS_RESUME,
+  CLI_MODELS,
+  SIGNIN_FLOW,
+  DEFAULT_MODEL_CHOICE,
   HARNESSES,
   TERMINAL_SIGNIN,
 } from './harnesses.js';
@@ -17,6 +20,9 @@ describe('harness descriptors', () => {
       expect(ACCOUNT_PROVIDER[harness]).toBe(HARNESSES[harness].accountProvider);
       expect(TERMINAL_SIGNIN[harness]).toBe(HARNESSES[harness].terminalSignin);
       expect(HARNESS_RESUME[harness]).toBe(HARNESSES[harness].resume);
+      expect(CLI_MODELS[harness]).toBe(HARNESSES[harness].models);
+      expect(SIGNIN_FLOW[harness]).toBe(HARNESSES[harness].signinFlow);
+      expect(DEFAULT_MODEL_CHOICE[harness]).toBe(HARNESSES[harness].defaultModelChoice);
     }
   });
 

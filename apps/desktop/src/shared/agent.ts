@@ -1,4 +1,4 @@
-import { HARNESS_NAMES, type ExternalHarness, type Harness } from '@kovan/shared';
+import { CLI_MODELS, HARNESS_NAMES, type ExternalHarness, type Harness } from '@kovan/shared';
 import type {
   AgentEvent,
   ApprovalRequest,
@@ -74,6 +74,12 @@ export {
   EXTERNAL_HARNESSES,
   HARNESS_NAMES,
   TERMINAL_SIGNIN,
+  ACP_MODELS,
+  CLAUDE_MODELS,
+  CLI_MODELS,
+  CODEX_MODELS,
+  DEFAULT_MODEL_CHOICE,
+  SIGNIN_FLOW,
   type ExternalHarness,
   type Harness,
 } from '@kovan/shared';
@@ -120,29 +126,12 @@ export interface ConversationConfig {
   account?: string | undefined;
 }
 
-export const CLAUDE_MODELS: { id: string; label: string }[] = [
-  { id: 'default', label: 'Default' },
-  { id: 'sonnet', label: 'Sonnet' },
-  { id: 'opus', label: 'Opus' },
-  { id: 'haiku', label: 'Haiku' },
-];
-
 /** Codex picks its own model unless one is named; these are from its built-in list (0.162). */
-export const CODEX_MODELS: { id: string; label: string }[] = [
-  { id: 'default', label: 'Default' },
-  { id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol' },
-  { id: 'gpt-6-astra', label: 'GPT-6 Astra' },
-  { id: 'gpt-6-luna', label: 'GPT-6 Luna' },
-  { id: 'gpt-5.6-terra', label: 'GPT-5.6 Terra' },
-];
-
 /**
  * Antigravity and Devin model catalogs are dynamic and account-specific. Kovan queries the CLI
  * for the selected account and merges that live list into the picker; this is only the fallback
  * seed before the query finishes (or when the CLI is signed out). Never add entries here.
  */
-export const ACP_MODELS: { id: string; label: string }[] = [{ id: 'default', label: 'Default' }];
-
 export interface ConversationSummary {
   id: string;
   title: string;
@@ -479,14 +468,6 @@ export function compactEvents(events: ConversationEvent[]): ConversationEvent[] 
 
 /** The virtual model that lets JevRouter choose (mirrors @kovan/jevrouter's JEV_MODEL_ID). */
 export const JEV_MODEL_ID = 'kovan/jevrouter';
-
-/** The models offered for an agent's CLI; Kovan's own come from the catalog. */
-export const CLI_MODELS: Record<ExternalHarness, { id: string; label: string }[]> = {
-  'claude-code': CLAUDE_MODELS,
-  codex: CODEX_MODELS,
-  antigravity: ACP_MODELS,
-  devin: ACP_MODELS,
-};
 
 /** "Claude Code · Opus", "Codex", "Kovan · JevRouter", "Kovan · deepseek-ai/DeepSeek-V3". */
 export function optionLabel(option: AgentOption, modelName?: string, accountName?: string): string {
