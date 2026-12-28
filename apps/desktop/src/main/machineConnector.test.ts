@@ -63,9 +63,15 @@ function harness(
       return { ...run } as T;
     }
     if (method === 'POST' && path === '/api/orgs/o1/machines')
-      return { machine, runs: [{ ...run }] } as T;
+      return {
+        machine,
+        runs: ((state as { runs?: MachineRun[] }).runs ?? [{ ...run }]) as MachineRun[],
+      } as T;
     if (method === 'POST' && path === '/api/machines/m1/heartbeat')
-      return { machine, runs: [{ ...run }] } as T;
+      return {
+        machine,
+        runs: ((state as { runs?: MachineRun[] }).runs ?? [{ ...run }]) as MachineRun[],
+      } as T;
     if (method === 'GET' && path === '/api/tasks/s1') return { task: session } as T;
     if (method === 'PUT' && path === '/api/tasks/s1/checkout') return {} as T;
     throw new Error(`${method} ${path}`);
@@ -117,6 +123,7 @@ function connector(
     laneReply: () => (state as { reply?: string | null }).reply ?? null,
     laneId: () => (state.running ? 'lane-1' : null),
     stopLane: () => {
+      (state as { stops?: number }).stops = ((state as { stops?: number }).stops ?? 0) + 1;
       state.running = false;
       return true;
     },
@@ -247,6 +254,43 @@ describe('machine connector', () => {
     expect(prompts).toEqual([]);
     expect(requests.some((r) => r.path === '/api/machine-runs/r1/claim')).toBe(false);
     expect(requests.some((r) => r.path === '/api/machine-runs/r1/report')).toBe(false);
+  });
+
+  it('stops a local lane when its server-side assignment disappears', async () => {
+    const requests: { method: string; path: string; body?: unknown }[] = [];
+    const checkout = vi.fn(async (_session: Task) => '/tmp/session-checkout');
+    const state = { running: false, runs: undefined as MachineRun[] | undefined };
+    const run = makeRun();
+    const c = connector(requests, checkout, true, [], state, run);
+    await c.tick();
+    expect(c.isAssigned('s1')).toBe(true);
+    expect(state.running).toBe(true);
+
+    state.runs = [];
+    await c.tick();
+    expect(c.isAssigned('s1')).toBe(false);
+    expect(state.running).toBe(false);
+    expect((state as { stops?: number }).stops).toBe(1);
+  });
+
+  it('stops the old lane before prompting a retried attempt', async () => {
+    const requests: { method: string; path: string; body?: unknown }[] = [];
+    const checkout = vi.fn(async (_session: Task) => '/tmp/session-checkout');
+    const prompts: { session: Task; text: string }[] = [];
+    const state = { running: false };
+    const run = makeRun();
+    const c = connector(requests, checkout, true, prompts, state, run);
+    await c.tick();
+    expect(prompts).toHaveLength(1);
+
+    state.running = true;
+    run.status = 'queued';
+    run.attempt = 2;
+    run.claimedAt = null;
+    run.startedAt = null;
+    await c.tick();
+    expect((state as { stops?: number }).stops).toBe(1);
+    expect(prompts).toHaveLength(2);
   });
 
   it('cancels a live run locally and reports the cancellation', async () => {

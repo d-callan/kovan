@@ -99,12 +99,14 @@ export class MachineConnector {
         '/api/workspaces',
       );
       if (workspaces.length === 0) {
+        this.reconcile(new Set());
         this.assigned = new Set();
         return;
       }
       const [agents, repos] = await Promise.all([this.agents(), this.repos(workspaces)]);
       const orgIds = [...new Set(workspaces.map((w) => w.orgId))];
       const assigned = new Set<string>();
+      let healthy = true;
       for (const orgId of orgIds)
         try {
           const orgRepos = repos.filter((r) =>
@@ -137,10 +139,12 @@ export class MachineConnector {
           for (const run of response.runs) assigned.add(run.taskId);
           await Promise.all(response.runs.map((run) => this.prepare(run)));
         } catch (error) {
+          healthy = false;
           if ((error as { status?: number }).status === 404) this.machineIds.delete(orgId);
           console.warn(`Machine connector (${orgId}):`, error);
         }
       await this.captureReplies();
+      if (healthy) this.reconcile(assigned);
       this.assigned = assigned;
     } catch (error) {
       console.warn('Machine connector:', error);
@@ -150,6 +154,15 @@ export class MachineConnector {
         this.again = false;
         void this.tick();
       }
+    }
+  }
+
+  private reconcile(current: Set<string>): void {
+    for (const taskId of [...this.assigned]) {
+      if (current.has(taskId)) continue;
+      this.runIds.delete(taskId);
+      this.awaitingReply.delete(taskId);
+      this.deps.stopLane(taskId);
     }
   }
 
@@ -196,6 +209,7 @@ export class MachineConnector {
     try {
       const session = await this.session(run.taskId);
       const execution = run.harness ? { harness: run.harness, model: run.model } : undefined;
+      if (run.attempt > 1 && this.deps.laneRunning(run.taskId)) this.deps.stopLane(run.taskId);
       // Instructions can be steered into an already-running lane, but a lane this connector
       // launched must not receive the same assignment repeatedly.
       if (!(this.launched.has(run.id) && this.deps.laneRunning(run.taskId)))
