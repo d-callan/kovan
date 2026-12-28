@@ -951,7 +951,7 @@ This review reflects the branch after the project-session authorization and mach
 ### What is accurate and substantially complete
 
 1. **Explicit execution configuration is real.** Fresh installs do not silently assume Claude/Codex/Kovan; execution choices are host-scoped harness/model/account bindings. This is a correctness improvement, not just a settings-label change.
-2. **The conflicting swarm control plane is gone from runtime code.** Runtime orchestration, persistence, APIs, launch UI, push/activity contracts, and shared read models were removed. Remaining swarm references are historical migrations/snapshots, legacy screenshot filenames, explicitly marked obsolete demo flows, or historical documentation, not active server orchestration.
+2. **The conflicting swarm control plane is gone from runtime code.** Runtime orchestration, persistence, APIs, launch UI, push/activity contracts, shared read models, and obsolete mobile store capture assets were removed. Remaining swarm references are historical migrations/snapshots or historical documentation, not active server orchestration.
 3. **Direct AI teammates survived the removal intentionally.** Personas, mentions, direct lane delegation, spend reporting, subagents, and learnings are separate product mechanisms and should not be deleted as “leftover swarm code.”
 4. **Organization/project authorization now has a real foundation.** Closed bootstrap, membership classes, recipient-bound invitations, collaborator restriction, project-linked sessions, centralized project-aware checks, revocation effects, and broad negative tests exist.
 5. **Machine execution has a real first-pass lifecycle.** Machines are owner-scoped; machine runs are first-class records; connectors register/heartbeat/claim/start/report/lease; owners can retry or cancel. This is much healthier than implicit session columns or workspace-wide machine access.
@@ -959,10 +959,10 @@ This review reflects the branch after the project-session authorization and mach
 
 ### Important accuracy caveats
 
-1. **Project isolation is not the final project model.** It covers current session-linked artifacts well, but projects do not yet own durable tasks, specs, conversations, usage, repository metadata, credentials, issues, pull requests, or broad workspace artifacts. Every future artifact must enter the centralized authorization model deliberately.
+1. **Project isolation is not the final artifact model.** Projects now own durable tasks, plan documents, conversations, decomposition, ownership, and dependencies. Repository metadata, credentials, issues, pull requests, usage accounting, and broad workspace artifacts still need deliberate centralized authorization as they are reshaped.
 2. **Workspace-wide realtime delivery is a bridge, not the final organization feed.** Project-linked session events now fan out per authorized recipient and reconnect journals use the same fresh checks. However, unlinked legacy workspace artifacts still require legacy workspace membership; full organization members who lack a legacy workspace seat do not receive those unrelated artifacts. This is deliberate isolation during the transition, but workspace/organization-level activity semantics still need a final project-centric design.
 3. **Machine completion is execution completion, not verified task success.** `turn_end` can mark a machine run ended; it does not prove tests passed, intent was satisfied, or the correct repository scope was respected.
-4. **The machine model is still session-centric.** `machine_runs` are one-per-session execution assignments with attempts folded into the same row. They are a useful bridge, but durable task/multi-repo execution will require reshaping payloads and perhaps separating assignment attempts/history more explicitly.
+4. **Machine execution is task-centric but not yet multi-repo-aware.** `machine_runs` are one-per-task execution assignments with attempts folded into the same row. Multi-repo execution will require repo-qualified payloads and perhaps separating assignment attempts/history more explicitly.
 5. **Recovery is explicit but still narrow.** Owners can retry on the same machine, cancel work, and now reassign stalled/failed/queued work to another of their machines. Offline machines accept queued work instead of refusing it, and `auto` falls back to the least-loaded offline machine when nothing online is free. There is no automatic abandoned-claim sweep or rich capability-aware scheduling yet; capacity stays bounded by slots, so dead runs hold their slot until the owner acts.
 6. **Shared/team machine execution is absent.** Personal machines are deliberately owner-only. Product copy or demo flows that imply a teammate’s machine can run another person’s work are inaccurate until shared-machine grants exist.
 7. **External harness breadth is unproven operationally.** Fake ACP tests and integration architecture are valuable, but they are not evidence of a successful credentialed Devin/Claude/Codex/Antigravity run. Approval mediation, model selection, spend reporting, stop behavior, and error visibility remain harness-specific verification items.
@@ -974,8 +974,8 @@ This review reflects the branch after the project-session authorization and mach
 - **High-priority correctness risk:** repository and credential authorization are still workspace-era concepts. Git relay/repository metadata need repository-scoped authorization and cross-organization negative tests during the repository refactor.
 - **Medium-priority consistency risk:** organization/project access now coexists with legacy workspace membership. This is a deliberate bridge, but every new route should use centralized project-aware authorization rather than copying legacy workspace checks.
 - **Medium-priority connector risk:** process identity and lane completion are correlated rather than strongly verified. A connector-local process id helps, but crash-after-claim, duplicate connector, machine sleep, and checkout-conflict behavior still need integration tests.
-- **Medium-priority deletion debt:** mobile screenshot/demo assets still need retaking or rewriting for direct-agent/machine-run flows. Obsolete swarm demo scripts are now explicitly marked, but they should eventually be replaced or removed rather than kept as dead test assets.
-- **Low-priority structural debt:** harness descriptor knowledge is still scattered across desktop, shared, server, and mobile display code. The harness integration plan correctly identifies this; central descriptors would reduce future integration errors.
+- **Store-asset gap:** obsolete swarm screenshot/video/demo assets were removed. Fresh direct-agent/machine-run screenshots and a review video still must be captured before mobile store submission.
+- **Low-priority structural debt:** core harness descriptor knowledge is now centralized in `@kovan/shared`, but dynamic catalog probing and some probe-verified runner launch details still live near the desktop runners. Keep extending the descriptors as harness behavior is verified.
 - **Documentation health:** `docs/FEATURES.md` and `docs/HARNESS-INTEGRATION-PLAN.md` are historical/stale in important ways and are now labelled accordingly. Treat this plan plus the code/tests as the current source of truth.
 
 ### Completeness assessment against the hosted-lab goal
@@ -985,9 +985,7 @@ The branch is **not yet ready** for a real hosted lab pilot. The largest blocker
 1. connector credential narrowing (execution-scope UI warnings are done);
 2. automatic machine-recovery sweep policy (manual retry/reassign/offline queueing are done);
 3. repository-scoped credential and metadata authorization;
-4. real credentialed external-harness smoke verification;
-5. project/task/spec/conversation model implementation;
-6. preservation-oriented migration discipline before real data exists.
+4. real credentialed external-harness smoke verification.
 
 The progress so far is coherent: the highest-risk architectural conflicts were removed before adding polish. The main danger now would be overstating completeness—especially around harness support, machine recovery, and project isolation.
 
@@ -1122,6 +1120,8 @@ First-class `machine_runs` records, atomic claiming, connector execution, lease 
 4. Stale billing translation/copy DONE. Swarm-based mobile demo/test/store assets DONE: the active mobile e2e board flow no longer accepts the removed `Swarm paused` state; the two swarm-specific obsolete YAML flows, stale screenshots, and review video were deleted rather than shipped as product documentation. Store docs now state that fresh direct-agent/machine-run screenshots and a review video must be captured before submission.
 5. Harness descriptor metadata foundation DONE: canonical harness ids, display names, account providers, terminal sign-in commands, external-harness ordering, and verified resume capability now live in `@kovan/shared` (`HARNESSES` plus derived `HARNESS_NAMES`/`ACCOUNT_PROVIDER`/`TERMINAL_SIGNIN`/`HARNESS_RESUME`); desktop, machine capability advertisement, and mobile display consume that table instead of duplicate copies. Remaining descriptor work before adding another harness: exact approval/permission behavior, dynamic catalog probing and other probe-verified launch details still live nearer the desktop runners; ACP launch-model flags, MCP injection, close behavior, and resume-method details are now centralized in the shared descriptors too.
 
+**Required credentialed smoke matrix — recorded, not yet run.** This environment has no `claude`, `codex`, `agy`, or `devin` binary on `PATH`, so the matrix cannot be executed here and fake ACP/unit coverage remains non-authoritative. Before hosted-pilot claims, run every external harness (Claude Code, Codex, Antigravity, Devin) through both entry points on a machine with real accounts: (a) a direct interactive desktop lane and (b) an unattended machine-assigned run. Use a small real edit prompt, then record results in `HARNESSES` and this plan. Common assertions: correct binary/account resolution; no fallback to the wrong harness; correct actual harness/model metadata; first prompt executes in the lane worktree; transcript/tool activity streams; one real file edit reaches the diff; stop/cancel is honored; failures are visibly attributed; informational usage is reported when the harness exposes it; secrets do not enter transcripts; and phone/desktop "needs you" surfaces reflect any approval request. Harness-specific assertions: Claude Code mediates interactive request-mode prompts and uses the unattended policy bridge without bypass; Codex honestly behaves as read-only in request mode because `codex exec` cannot pause mid-run; Antigravity mediates shell/network actions while file writes remain free, uses dynamic model catalog data, and resumes through ACP `resume`; Devin mediates non-whitelisted shell/network/MCP actions while file writes remain free, has no verified autonomous mode, uses `load` rather than `resume`, and loads coordination MCP through the lane-local config workaround. Any capability not proven in this matrix remains false or uncorroborated in copy.
+
 Current priority: after Slice 4 migration discipline, finish this Slice 3 cleanup before starting Slice 5 discovery workstreams.
 
 ### Slice 4 — project/task refactor and planning artifacts
@@ -1200,9 +1200,9 @@ An important semantic correction followed from implementation: harness choice sh
 
 Still incomplete:
 
-1. A real credentialed external CLI run has not been manually proven in this development environment; fake ACP coverage is not a substitute for a live harness smoke matrix.
-2. Machine assignments now use first-class run records, but reassignment, automatic stale-lease recovery, offline queueing, and richer host capability selection remain incomplete.
+1. A real credentialed external CLI run has not been manually proven in this development environment; fake ACP coverage is not a substitute for the live harness smoke matrix recorded in Slice 3.
+2. Machine assignments now use first-class run records, manual reassignment, and offline queueing; automatic stale-lease recovery and richer host capability selection remain incomplete.
 3. Mid-turn steering support varies by harness; unsupported steering queues for the next task honestly rather than pretending to interrupt.
 4. Exact external subscription/seat cost is not portable or uniformly available, so built-in monthly dollar limits cannot meaningfully meter it.
-5. Approval/permission behavior is uneven across harnesses and must be verified before making product claims.
+5. Approval/permission mappings are now centralized, but their live behavior is uneven across harnesses and must be verified before making product claims.
 6. Kovan-managed swarm orchestration has been removed and remains out of scope; do not rebuild it as part of direct teammate execution.
