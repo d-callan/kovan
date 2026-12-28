@@ -9,7 +9,7 @@ Başka sistemler Kovan'da iş başlatıp onu takip edebilir: bir görevi bir aja
 
 ## API anahtarları
 
-Bir anahtar (`kv_live_` ile başlar) yalnızca oluşturulduğunda, bir kez gösterilir: güvenli bir yerde saklayın. Kendi başına bir üye gibi davranır; bu yüzden kişiler ayrılınca da çalışmaya devam eder ve üyeleri, ayarları ya da ödemeyi asla değiştiremez. Yalnızca gerektiği kapsamları seçin:
+Bir anahtar (`kv_live_` ile başlar) yalnızca oluşturulduğunda, bir kez gösterilir: güvenli bir yerde saklayın. Kendi başına bir üye gibi davranır; bu yüzden kişiler ayrılınca da çalışmaya devam eder ve üyeleri ya da ayarları asla değiştiremez. Yalnızca gerektiği kapsamları seçin:
 
 | Kapsam     | Neler yapabilir                                               |
 | ---------- | ------------------------------------------------------------- |

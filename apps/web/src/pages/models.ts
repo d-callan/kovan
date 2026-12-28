@@ -20,7 +20,7 @@ interface Row {
   output: number | null;
 }
 
-type SortKey = 'name' | 'provider' | 'context' | 'input' | 'output' | 'managed';
+type SortKey = 'name' | 'provider' | 'context' | 'input' | 'output';
 
 const COLUMNS: { key: SortKey; label: string; text?: boolean }[] = [
   { key: 'name', label: 'Model', text: true },
@@ -28,7 +28,6 @@ const COLUMNS: { key: SortKey; label: string; text?: boolean }[] = [
   { key: 'context', label: 'Context' },
   { key: 'input', label: 'Input $/M' },
   { key: 'output', label: 'Output $/M' },
-  { key: 'managed', label: `Through Kovan (× ${__MANAGED_MARKUP__})` },
 ];
 
 const host = document.querySelector<HTMLElement>('[data-models]')!;
@@ -70,12 +69,7 @@ function contextLabel(tokens: number | null): string {
   return `${Math.round(tokens / 1000)}K`;
 }
 
-const managed = (value: number | null) => (value === null ? null : value * __MANAGED_MARKUP__);
-
 function sortValue(row: Row, key: SortKey): string | number | null {
-  // What a model costs through Kovan, reading and writing together.
-  if (key === 'managed')
-    return row.input === null || row.output === null ? null : managed(row.input + row.output);
   return row[key];
 }
 
@@ -144,7 +138,6 @@ function render(): void {
 
   const body = h('tbody', {});
   for (const row of shown) {
-    const fixed = row.input !== null && row.output !== null;
     body.append(
       h(
         'tr',
@@ -159,11 +152,6 @@ function render(): void {
         h('td', { class: 'num', 'data-label': 'Context' }, contextLabel(row.context)),
         h('td', { class: 'num', 'data-label': 'Input' }, money(row.input)),
         h('td', { class: 'num', 'data-label': 'Output' }, money(row.output)),
-        h(
-          'td',
-          { class: 'num managed', 'data-label': 'Through Kovan' },
-          fixed ? `${money(managed(row.input))} / ${money(managed(row.output))}` : 'varies',
-        ),
       ),
     );
   }

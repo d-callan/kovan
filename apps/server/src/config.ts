@@ -89,17 +89,8 @@ const EnvSchema = z.object({
   OPS_STATUS_FILE: z.string().default(''),
   /** The mobile app's over-the-air updates, written by `apps/mobile/scripts/updates.mjs`. */
   MOBILE_UPDATES_DIR: z.string().default(''),
-  /** Kovan's own provider key for managed usage; empty turns managed usage off. */
-  MANAGED_OPENROUTER_API_KEY: z.string().default(''),
-  MANAGED_OPENROUTER_BASE_URL: z.string().url().default('https://openrouter.ai/api/v1'),
-  /** Stripe (test or live mode, by key); empty turns payments off. */
-  STRIPE_SECRET_KEY: z.string().default(''),
-  STRIPE_WEBHOOK_SECRET: z.string().default(''),
-  STRIPE_API_BASE: z.string().url().default('https://api.stripe.com'),
-  /** Balances under this carry forward to the next day. Stripe's own minimum is 50 cents. */
-  BILLING_MINIMUM_CENTS: z.coerce.number().int().min(1).default(50),
-  /** The daily off-session charge runs at this hour (UTC). */
-  BILLING_CHARGE_HOUR_UTC: z.coerce.number().int().min(0).max(23).default(3),
+  /** OpenRouter's public catalog endpoint, proxied for the website's model browser. */
+  OPENROUTER_BASE_URL: z.string().url().default('https://openrouter.ai/api/v1'),
   /**
    * Push to iPhones, straight to Apple: the .p8 key file and its ids. Empty: no iOS push.
    * Relative paths are from the server's working directory.
@@ -130,8 +121,6 @@ const EnvSchema = z.object({
 export type Config = z.infer<typeof EnvSchema> & {
   githubEnabled: boolean;
   googleEnabled: boolean;
-  /** Managed usage needs both a provider key and payments. */
-  managedEnabled: boolean;
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -142,17 +131,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     const host = new URL(parsed.PUBLIC_URL).hostname;
     if (!parsed.PUBLIC_URL.startsWith('https://') && host !== 'localhost' && host !== '127.0.0.1')
       throw new Error('PUBLIC_URL must be https in production');
-    if (parsed.BILLING_MINIMUM_CENTS < 50)
-      throw new Error(
-        "BILLING_MINIMUM_CENTS can't be under Stripe's 50-cent minimum in production",
-      );
-    if (parsed.STRIPE_SECRET_KEY && !parsed.STRIPE_WEBHOOK_SECRET)
-      throw new Error('STRIPE_WEBHOOK_SECRET is required with STRIPE_SECRET_KEY in production');
   }
   return {
     ...parsed,
     githubEnabled: Boolean(parsed.GITHUB_CLIENT_ID && parsed.GITHUB_CLIENT_SECRET),
     googleEnabled: Boolean(parsed.GOOGLE_CLIENT_ID && parsed.GOOGLE_CLIENT_SECRET),
-    managedEnabled: Boolean(parsed.MANAGED_OPENROUTER_API_KEY && parsed.STRIPE_SECRET_KEY),
   };
 }

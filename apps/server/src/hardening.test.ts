@@ -147,7 +147,7 @@ describe('http hardening', () => {
     expect(json.headers['x-frame-options']).toBe('SAMEORIGIN');
     expect(json.headers['content-security-policy']).toBeUndefined();
 
-    const html = await h.app.inject({ method: 'GET', url: '/billing/cancelled' });
+    const html = await h.app.inject({ method: 'GET', url: '/download' });
     const csp = String(html.headers['content-security-policy']);
     expect(csp).toContain("script-src 'self'");
     expect(csp).toContain("object-src 'none'");

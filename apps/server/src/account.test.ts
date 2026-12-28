@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { invoices, users } from './db/schema.js';
+import { users } from './db/schema.js';
 import { auth, connect, oauthLogin, startHarness, type Harness } from './test/harness.js';
 
 let h: Harness;
@@ -67,7 +67,7 @@ describe('deleting an account', () => {
     expect(preview.orgsKept).toEqual([
       { id: orgId, name: expect.any(String), owner: { id: bob.id, name: 'bob' } },
     ]);
-    expect(preview).toMatchObject({ blocker: null, unbilled: 0, orgsDeleted: [] });
+    expect(preview).toMatchObject({ orgsDeleted: [] });
 
     // It takes an explicit yes.
     expect((await api(alice, 'POST', '/api/me/delete', {})).status).toBe(400);
@@ -101,20 +101,5 @@ describe('deleting an account', () => {
       expect.objectContaining({ id: orgId, role: 'owner' }),
     );
     bobApp.close();
-  });
-
-  it('waits while a failed payment is still owed', async () => {
-    await h.ctx.db
-      .insert(invoices)
-      .values({ userId: dana.id, amountCents: 500, usage: 4.76, status: 'failed' });
-    const plan = (await api(dana, 'GET', '/api/me/deletion')).body.plan;
-    expect(plan.blocker).toMatch(/payment .* failed/);
-    expect((await api(dana, 'POST', '/api/me/delete', { confirm: true })).status).toBe(409);
-    expect((await api(dana, 'GET', '/api/me')).status).toBe(200);
-
-    await h.ctx.db.update(invoices).set({ status: 'paid' }).where(eq(invoices.userId, dana.id));
-    expect((await api(dana, 'POST', '/api/me/delete', { confirm: true })).status).toBe(200);
-    // Her personal org had nothing anyone else used: it went with her.
-    expect((await api(dana, 'GET', '/api/me')).status).toBe(401);
   });
 });

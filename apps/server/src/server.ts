@@ -18,8 +18,6 @@ import { Hub } from './realtime/hub.js';
 import { CollabService } from './collab/service.js';
 import { FlowService } from './sessions/flow.js';
 import { SubagentService } from './sessions/subagents.js';
-import { BillingService } from './billing/service.js';
-import { StripeClient } from './billing/stripe.js';
 import { AgentService } from './agents/service.js';
 import { TaskService } from './sessions/service.js';
 import { AppleSignIn } from './auth/apple.js';
@@ -96,15 +94,6 @@ export async function createContext(config: Config, options: StartOptions = {}) 
   sessions.push = push;
   flow.push = push;
   agents.push = push;
-  const billing = new BillingService(
-    db,
-    config,
-    config.STRIPE_SECRET_KEY
-      ? new StripeClient(config.STRIPE_SECRET_KEY, config.STRIPE_API_BASE)
-      : null,
-    mailer,
-  );
-  billing.start();
   const audit = new AuditLog(db, (m) => console.warn(m));
   const auditSweep = setInterval(() => void audit.sweep().catch(() => {}), 86_400_000);
   auditSweep.unref();
@@ -177,7 +166,6 @@ export async function createContext(config: Config, options: StartOptions = {}) 
     subagents,
     desk,
     push,
-    billing,
     audit,
     idempotency,
     apiKeys,
@@ -189,7 +177,6 @@ export async function createContext(config: Config, options: StartOptions = {}) 
   };
   const app = await buildApp(ctx, { logger: options.logger ?? false });
   const close = async () => {
-    billing.close();
     desk.close();
     senders.apns?.close();
     clearInterval(auditSweep);

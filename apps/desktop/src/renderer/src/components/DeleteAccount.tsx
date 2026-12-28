@@ -6,7 +6,6 @@ import { deleteAccount, loadDeletionPlan } from '../services/team';
 
 const WORD = 'delete';
 
-
 /**
  * Deleting the account: what goes and what stays is shown first (the server works it out), and
  * it takes typing a word to go ahead. It can't be undone.
@@ -22,7 +21,7 @@ export function DeleteAccountDialog({ onClose }: { onClose: () => void }) {
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
   }, []);
   const submit = async () => {
-    if (typed.trim().toLowerCase() !== WORD || !plan || plan.blocker) return;
+    if (typed.trim().toLowerCase() !== WORD || !plan) return;
     setBusy(true);
     try {
       await deleteAccount();
@@ -96,20 +95,16 @@ export function DeleteAccountDialog({ onClose }: { onClose: () => void }) {
               <p className="setting-desc">
                 Repositories on GitHub and code on this computer aren&apos;t touched.
               </p>
-              {plan.blocker ? (
-                <p className="setting-desc danger-text">{plan.blocker}</p>
-              ) : (
-                <label className="field-label">
-                  Type {WORD} to confirm
-                  <input
-                    className="input"
-                    autoFocus
-                    value={typed}
-                    placeholder={WORD}
-                    onChange={(e) => setTyped(e.target.value)}
-                  />
-                </label>
-              )}
+              <label className="field-label">
+                Type {WORD} to confirm
+                <input
+                  className="input"
+                  autoFocus
+                  value={typed}
+                  placeholder={WORD}
+                  onChange={(e) => setTyped(e.target.value)}
+                />
+              </label>
             </>
           )}
         </div>
@@ -120,7 +115,7 @@ export function DeleteAccountDialog({ onClose }: { onClose: () => void }) {
           <button
             type="submit"
             className="btn btn-danger-ghost"
-            disabled={busy || !plan || !!plan.blocker || typed.trim().toLowerCase() !== WORD}
+            disabled={busy || !plan || typed.trim().toLowerCase() !== WORD}
           >
             {busy ? 'Deleting…' : 'Delete my account'}
           </button>

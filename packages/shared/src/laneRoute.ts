@@ -1,7 +1,7 @@
 /**
  * What a lane runs on and who pays for it, in words for the person watching: a Claude Code or
  * Codex lane runs on their own subscription; a Kovan agent lane calls a model that is billed per
- * use (OpenRouter on the key of the machine that runs it, or Kovan's billing).
+ * use through the provider key on the machine that runs it.
  */
 export interface LaneRoute {
   kind: 'subscription' | 'paid' | 'unknown';
@@ -13,8 +13,7 @@ export interface LaneRoute {
 }
 
 const SUBSCRIPTION_DETAIL = 'Runs on your own subscription: nothing is billed per use.';
-const PAID_DETAIL =
-  "Billed per use: by OpenRouter to the key on the machine that runs it, or by Kovan if you use Kovan's billing.";
+const PAID_DETAIL = 'Billed per use by the model provider, on the key of the machine that runs it.';
 
 export function laneRoute(p: { harness: string | null; model: string | null }): LaneRoute {
   const model = (p.model ?? '').replace(/^(claude-code|codex|antigravity|devin) · /, '');

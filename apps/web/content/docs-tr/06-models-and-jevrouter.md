@@ -12,14 +12,11 @@ Mesaj kutusunda tek bir model düğmesi var. Tıklayınca fiyatları ve bağlam 
 
 Mesaj kutusu, bir sonraki turda tam olarak hangi modelin çalışacağını ve parasını kimin ödeyeceğini her zaman gösterir.
 
-## Kendi anahtarınız ya da Kovan üzerinden ödeme
+## Kendi sağlayıcınız
 
-Modellerin parasını iki şekilde ödeyebilirsiniz:
+**Kendi OpenRouter anahtarınızı** kullanın. Kovan onu işletim sisteminizin anahtar zincirinde saklar. OpenRouter'a doğrudan ödersiniz, Kovan üstüne bir şey eklemez.
 
-- **Kendi OpenRouter anahtarınız.** Kovan onu işletim sisteminizin anahtar zincirinde saklar. OpenRouter'a doğrudan ödersiniz, Kovan üstüne bir şey eklemez.
-- **Kovan üzerinden ödeme.** Modeli sizin yerinize Kovan'ın sunucusu çağırır ve size sağlayıcının maliyetinin × 1.05'ini faturalar. Bkz. [Yapay zekâ için ödeme](/tr/docs/managed-usage-and-billing/).
-
-OpenAI uyumlu herhangi bir uç noktayı da **Ayarlar → Model anahtarları ve harcama** (Settings → Model keys & spend) bölümünden özel sağlayıcı olarak ekleyebilirsiniz.
+OpenAI uyumlu herhangi bir uç noktayı da **Ayarlar → Model anahtarları ve harcama** (Settings → Model keys & spend) bölümünden özel sağlayıcı olarak ekleyebilirsiniz. Kovan barındırılan model kullanımı satmaz.
 
 ## JevRouter
 

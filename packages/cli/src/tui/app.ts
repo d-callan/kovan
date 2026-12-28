@@ -30,7 +30,7 @@ export type ApprovalAnswer = 'allow' | 'deny' | 'always';
 
 /** What the screen asks of the agent side. Everything it shows or does goes through this, so the screen knows nothing of models or files. */
 export interface TuiHost {
-  header(): { model: string; provider: string; folder: string; managed: boolean };
+  header(): { model: string; provider: string; folder: string };
   mode(): PermissionMode;
   setMode(m: PermissionMode): void;
   effort(): string;

@@ -8,7 +8,7 @@ Kovan, sizin ve ekip arkadaşlarınızın her birinin bir yapay zekâ ajanıyla 
 2. [Ajanlar](/tr/docs/agents-and-harnesses/): Kovan'ın kendi ajanı ya da sizin Claude Code veya Codex'iniz.
 3. [Yapay zekâ modelleri ve JevRouter](/tr/docs/models-and-jevrouter/): hangi model ve ne kadar tutar.
 
-Bunun için hesap gerekmez. Kovan erken erişim döneminde ücretsizdir; yalnızca ajanlarınızın kullandığı yapay zekâ için ödersiniz: kendi anahtarınızla, kendi aboneliğinizle ya da Kovan üzerinden.
+Bunun için hesap gerekmez. Kovan erken erişim döneminde ücretsizdir; yalnızca ajanlarınızın kullandığı yapay zekâ için ödersiniz: kendi anahtarınızla ya da kendi aboneliğinizle.
 
 ## Biri beni ekibine davet etti
 
@@ -21,7 +21,7 @@ Yalnızca işleri takip edip onay vermek mi istiyorsunuz? [Telefon uygulaması](
 ## Ekibi ben yönetiyorum
 
 1. [Çalışma alanları ve kim ne yapabilir](/tr/docs/workspaces-and-roles/): bir projeyi paylaşın, kişileri davet edin, rollerini seçin.
-2. [Yapay zekâ için ödeme](/tr/docs/managed-usage-and-billing/): herkes kendi yolundan öder ya da ekip herkesin yerine öder.
+2. [Yapay zekâ modelleri ve JevRouter](/tr/docs/models-and-jevrouter/): herkesin modelleri nasıl çalıştıracağını seçin.
 3. [Güvenlik ve gizlilik](/tr/docs/security-and-privacy/): Kovan'ın sunucusu neyi, ne kadar süre saklar.
 
 ## Terminalden çıkmıyorum

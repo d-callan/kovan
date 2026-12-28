@@ -137,11 +137,6 @@ const AUDIT_LABELS: Record<string, string> = {
   'project.invite_accepted': 'joined project',
   'project.participant_removed': 'removed a project participant',
   'project.participant_left': 'left project',
-  'billing.settings_changed': 'changed their Kovan billing limit',
-  'billing.card_setup_started': 'started adding a card',
-  'billing.payment_retried': 'retried a payment',
-  'billing.team_settings_changed': 'changed team billing',
-  'billing.team_turned_off': 'turned team billing off',
 };
 
 /** The action in words, for the log: "changed the role of". Unknown actions read as their name. */

@@ -12,7 +12,7 @@ Invited by someone? Their email has a link: open it, and the page says whose wor
 
 1. **Kovan on your computer.** To only follow along, the Kovan phone app is enough.
 2. **Access to the repository** on GitHub (or wherever it lives). Kovan opens it with your own Git access; if you can't open it, ask the person who invited you to add you there too.
-3. **A way to run models**, when you want an agent of your own: your OpenRouter key, your Claude Code or Codex account, or paying through Kovan. Kovan asks the first time you need it.
+3. **A way to run models**, when you want an agent of your own: your OpenRouter key or your Claude Code or Codex account. Kovan asks the first time you need it.
 
 ## Sign in
 
@@ -46,7 +46,6 @@ An agent needs an AI model to think with. Any one of these works:
 
 - **Claude Code or Codex you already use.** In **Settings → Agents → Accounts**, choose **Use this computer's Claude Code** (or Codex): it runs with your own sign-in and settings, nothing extra to pay.
 - **Your own key.** In **Settings → Model keys & spend**, paste an [OpenRouter](https://openrouter.ai) key (one account that reaches hundreds of models; you pay them per use). It's kept in your system's keychain.
-- **Through Kovan.** Set up [Kovan billing](/docs/managed-usage-and-billing/): no key of your own, you pay what the model costs plus 5%, up to a monthly limit you set.
 
 Until one is ready, the chat says what's missing before you send anything. See [Agents](/docs/agents-and-harnesses/).
 

@@ -9,7 +9,7 @@ Other systems can start work in Kovan and follow it: an issue tracker that hands
 
 ## API keys
 
-A key (it starts with `kv_live_`) is shown once, when it's made: keep it somewhere safe. It acts as a member of its own, so it keeps working when people leave, and it can never change members, settings or billing. Pick only the scopes it needs:
+A key (it starts with `kv_live_`) is shown once, when it's made: keep it somewhere safe. It acts as a member of its own, so it keeps working when people leave, and it can never change members or settings. Pick only the scopes it needs:
 
 | Scope      | What it may do                                        |
 | ---------- | ----------------------------------------------------- |

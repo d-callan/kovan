@@ -14,7 +14,7 @@ export const MAX_API_KEYS = 20;
 
 /**
  * The requests a key may make beyond reading, by scope. Anything not listed (members, roles,
- * settings, billing, account, other keys, model calls) is refused to every key, whatever its
+ * settings, account, other keys, model calls) is refused to every key, whatever its
  * scopes: a key drives work, it doesn't administer the workspace.
  */
 const WRITES: Record<string, ApiKeyScope[]> = {

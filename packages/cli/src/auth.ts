@@ -1,7 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Provider } from './config.js';
 import { cliDir } from './paths.js';
 
 /**
@@ -190,20 +189,4 @@ export async function logout(auth: Auth, fetchImpl: typeof fetch): Promise<void>
   } catch {
     /* offline: the token is dropped here regardless */
   }
-}
-
-/**
- * Kovan's managed model usage: the server's OpenAI-compatible endpoint, signed in with the session token. It is billed to the account
- * (provider cost + 5%), so the screen says so, and it is only used when nothing of your own is configured.
- */
-export function managedProvider(auth: Auth, model?: string | null): Provider {
-  return {
-    baseUrl: `${auth.server.replace(/\/$/, '')}/api/inference/v1`,
-    apiKey: auth.token,
-    model: model ?? 'openrouter/auto',
-    dialect: 'openrouter',
-    label:
-      'Kovan account (managed usage: Kovan bills you for the models, if this server sells them)',
-    managed: true,
-  };
 }

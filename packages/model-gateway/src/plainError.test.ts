@@ -11,6 +11,5 @@ describe('a provider error in words', () => {
     );
     expect(unreachable('localhost:11434')).toMatch(/server at localhost:11434 is running/);
     expect(hostLabel('https://openrouter.ai/api/v1')).toBe('OpenRouter');
-    expect(hostLabel('https://kovan.example/api/inference/v1')).toBe('Kovan');
   });
 });

@@ -30,12 +30,11 @@ export function plainModelError(input: {
   return `${host} turned the request away (HTTP ${status}).${tail}`;
 }
 
-/** The name a person knows a model server by: OpenRouter, Kovan, or its address. */
+/** The name a person knows a model server by: OpenRouter, or its address. */
 export function hostLabel(baseUrl: string): string {
   try {
     const url = new URL(baseUrl);
     if (/(^|\.)openrouter\.ai$/.test(url.hostname)) return 'OpenRouter';
-    if (url.pathname.includes('/api/inference')) return 'Kovan';
     return url.host;
   } catch {
     return baseUrl;

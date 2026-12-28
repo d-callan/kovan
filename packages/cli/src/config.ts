@@ -18,8 +18,6 @@ export interface Provider {
   dialect: 'openrouter' | 'openai';
   /** For the screen: which server, never the key. */
   label: string;
-  /** Kovan's own managed usage, billed to the account, as opposed to a key or gateway of your own. */
-  managed: boolean;
 }
 
 export type ProviderResult =
@@ -66,7 +64,7 @@ export function loadProvider(
         ok: false,
         noKey: true,
         why: t(
-          "No model is set up yet. Run 'kovan setup' to choose one: an OpenRouter key, your Kovan account, or a gateway of your own. (Or set OPENROUTER_API_KEY, or KOVAN_BASE_URL with KOVAN_MODEL.)",
+          "No model is set up yet. Run 'kovan setup' to choose one: an OpenRouter key or a gateway of your own. (Or set OPENROUTER_API_KEY, or KOVAN_BASE_URL with KOVAN_MODEL.)",
         ),
       };
     }
@@ -78,7 +76,6 @@ export function loadProvider(
         model: model ?? 'openrouter/auto',
         dialect: 'openrouter',
         label: 'openrouter.ai',
-        managed: false,
       },
     };
   }
@@ -104,7 +101,6 @@ export function loadProvider(
       model,
       dialect: dialect === 'openrouter' ? 'openrouter' : 'openai',
       label,
-      managed: false,
     },
   };
 }

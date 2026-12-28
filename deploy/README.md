@@ -20,9 +20,7 @@ installers** (built and signed by `.github/workflows/release.yml`).
    database is reachable.
 
 4. OAuth callback URLs: `https://<domain>/auth/github/callback` and
-   `https://<domain>/auth/google/callback`. Stripe webhook: `https://<domain>/webhooks/stripe`
-   (events `checkout.session.completed`, `payment_intent.succeeded`,
-   `payment_intent.payment_failed`).
+   `https://<domain>/auth/google/callback`.
 
 ### A host with its own proxy
 
@@ -429,9 +427,7 @@ prebuild puts the production address back.
   Account) and on the website at `https://kovan.alperkayan.dev/account/#delete` (the link Play
   asks for). It shows what goes and what stays first and takes typing "delete". Workspaces only
   that person was in go with everything in them; shared ones stay, and the longest-standing
-  person with the highest role becomes owner when they were the last owner. A failed payment
-  that is still owed must be settled first; usage not charged yet is dropped, and the Stripe
-  customer and saved card are deleted.
+  person with the highest role becomes owner when they were the last owner.
 - **Sign in with Apple** (App Store guideline 4.8: an app that offers GitHub or Google sign-in
   must offer it too). iPhone only: the app gets Apple's identity token and the server checks it
   against Apple's public keys (`POST /auth/apple`); a verified email that matches an account

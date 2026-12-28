@@ -117,8 +117,6 @@ export const TR: Readonly<Record<string, string>> = {
   'a commenter: you can watch and leave comments': 'yorumcu: izleyebilir ve yorum bırakabilirsiniz',
   'an editor: you can run agents and change the code':
     'düzenleyici: ajan çalıştırabilir ve kodu değiştirebilirsiniz',
-  'an owner: you can also manage people and billing':
-    'sahip: ayrıca kişileri ve ödemeleri yönetebilirsiniz',
 
   // ---------- push notifications ----------
   'Your agent asks: {title}': 'Ajanınız soruyor: {title}',
@@ -151,18 +149,12 @@ export const TR: Readonly<Record<string, string>> = {
   "This Kovan server doesn't sell model usage. Use your own model key instead: in the app, Settings → Model keys & spend; in the terminal, kovan setup.":
     'Bu Kovan sunucusu model kullanımı satmıyor. Bunun yerine kendi model anahtarınızı kullanın: uygulamada Ayarlar → Model keys & spend; terminalde kovan setup.',
   'A workspace needs at least one owner': 'Bir çalışma alanının en az bir sahibi olmalı',
-  'Add a card for the organization first': 'Önce kuruluş için bir kart ekleyin',
-  'Add a payment method first': 'Önce bir ödeme yöntemi ekleyin',
   'Another of your computers took it': 'Bilgisayarlarınızdan bir başkası aldı',
   'Join the task to run an agent in it': 'Bir ajan çalıştırmak için göreve katılın',
   'Join the task with your agent first': 'Önce ajanınızla göreve katılın',
-  'No card was saved. Try adding it again.': 'Kart kaydedilmedi. Yeniden eklemeyi deneyin.',
   'Only an organization owner can change this': 'Bunu yalnız bir kuruluş sahibi değiştirebilir',
-  'Only an owner of the organization can change its billing':
-    'Kuruluşun ödemesini yalnız sahiplerinden biri değiştirebilir',
   'Only the author can edit a comment': 'Bir yorumu yalnız yazan düzenleyebilir',
   'Only the organization’s owners can do this': 'Bunu yalnız kuruluşun sahipleri yapabilir',
-  "Payments aren't set up on this Kovan server.": 'Bu Kovan sunucusunda ödemeler kurulu değil.',
   'Someone already answered this': 'Buna zaten biri cevap verdi',
   'Someone already joined with this invite. Ask for a new one.':
     'Bu davetle zaten biri katıldı. Yeni bir davet isteyin.',

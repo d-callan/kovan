@@ -12,14 +12,11 @@ The composer has a single model pill. Click it for a searchable picker with pric
 
 The composer always shows the exact model the next turn will use and who pays for it.
 
-## Your key or Kovan billing
+## Your own provider
 
-There are two ways to pay for models:
+Use **your own OpenRouter key**. Kovan stores it in your operating system's keychain. You pay OpenRouter directly and Kovan adds nothing.
 
-- **Your own OpenRouter key.** Kovan stores it in your operating system's keychain. You pay OpenRouter directly and Kovan adds nothing.
-- **Kovan billing.** Kovan's server calls the model for you and bills you the provider's cost × 1.05. See [Paying for AI](/docs/managed-usage-and-billing/).
-
-You can also add any OpenAI-compatible endpoint as a custom provider in **Settings → Model keys & spend**.
+You can also add any OpenAI-compatible endpoint as a custom provider in **Settings → Model keys & spend**. Kovan does not sell hosted model usage.
 
 ## JevRouter
 

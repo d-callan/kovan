@@ -72,9 +72,7 @@ export KOVAN_BASE_URL=http://localhost:20128/v1 KOVAN_MODEL=auto/best-coding-fas
 
 The same fields can live in `~/.config/kovan/agent.json` (`baseUrl`, `apiKey`, `model`, `dialect`); the environment wins.
 
-Your own key or gateway always comes first. Signed in with `kovan login` and with nothing of your own set up, `kovan` uses your Kovan
-account's Kovan billing instead (billed to the account, provider cost + 5%), if the server offers it. `KOVAN_PROVIDER=managed` asks
-for the account even when you have a key; `KOVAN_PROVIDER=own` never falls back to it.
+Your own key or gateway is required. Signing in with `kovan login` connects collaboration features, but it is not a model payment method: Kovan does not sell hosted model usage.
 
 ## Asking before it acts
 

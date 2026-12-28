@@ -14,14 +14,14 @@ The workspace has no folder on this computer yet. Choose your existing clone, or
 
 Kovan gives one reason at a time, with a fix:
 
-| Reason                      | What to do                                                                 |
-| --------------------------- | -------------------------------------------------------------------------- |
-| Your role does not allow it | Ask an owner for the editor role. Viewers and commenters can watch.        |
-| The session is full         | A session holds up to 20 agents. Watch, or wait until someone leaves.      |
-| Workspace not open here     | Set the workspace up on this machine.                                      |
-| No agent available          | Add a provider key, set up Kovan billing, or install Claude Code or Codex. |
-| Wrong branch                | Use the button to switch to the session's branch.                          |
-| Cannot push                 | See "Sync paused" below.                                                   |
+| Reason                      | What to do                                                            |
+| --------------------------- | --------------------------------------------------------------------- |
+| Your role does not allow it | Ask an owner for the editor role. Viewers and commenters can watch.   |
+| The session is full         | A session holds up to 20 agents. Watch, or wait until someone leaves. |
+| Workspace not open here     | Set the workspace up on this machine.                                 |
+| No agent available          | Add a provider key, or install Claude Code or Codex.                  |
+| Wrong branch                | Use the button to switch to the session's branch.                     |
+| Cannot push                 | See "Sync paused" below.                                              |
 
 ## Sync paused
 
@@ -59,7 +59,6 @@ The message says why. The usual causes:
 
 - no card saved, no allowance set, or the charges not authorized yet,
 - the allowance is used up: raise or reset it,
-- a payment failed: retry the invoice on the [billing page](/account/billing/).
 
 ## A command shows "Outcome unknown"
 

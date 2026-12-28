@@ -117,7 +117,7 @@ function fakeIO(cols = 80, rows = 24) {
 function host(over: Partial<TuiHost> = {}): TuiHost {
   let mode: 'allow' | 'plan' | 'request' | 'full' = 'allow';
   return {
-    header: () => ({ model: 'm/x', provider: 'test', folder: '~/proje', managed: false }),
+    header: () => ({ model: 'm/x', provider: 'test', folder: '~/proje' }),
     mode: () => mode,
     setMode: (m) => (mode = m),
     effort: () => 'medium',

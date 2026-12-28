@@ -385,10 +385,6 @@ th[aria-sort='descending'] .sort::after {
   color: var(--text-body);
 }
 
-.num.managed {
-  color: var(--jev);
-}
-
 .state {
   padding: 56px 24px;
   border: 1px dashed var(--divider);

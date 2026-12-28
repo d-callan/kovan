@@ -28,7 +28,7 @@ kovan "fix the failing test"  # one message: it does the work and exits
 kovan -c                   # continue the last conversation in this folder
 kovan -r "Auth work"       # continue a conversation by its name (or id), from any folder
 kovan sessions             # conversations kept on this machine
-kovan setup                # choose the model: an OpenRouter key, your Kovan account, or your own gateway
+kovan setup                # choose the model: an OpenRouter key or your own gateway
 kovan config               # which server and model it talks to
 ```
 
@@ -47,14 +47,14 @@ Coming back to a conversation brings back how you left it: the model (or the Cla
 
 ## Which model it uses
 
-The first time you run `kovan` with nothing set up, it asks how you want to run models: paste an OpenRouter key (kept in `~/.config/kovan/agent.json`, readable only by you), sign in to your Kovan account and pay for models through Kovan, or use a gateway of your own. Nothing opens and nothing is saved until you choose. Run `kovan setup` to change it later.
+The first time you run `kovan` with nothing set up, it asks how you want to run models: paste an OpenRouter key (kept in `~/.config/kovan/agent.json`, readable only by you) or use a gateway of your own. Nothing is saved until you choose. Run `kovan setup` to change it later.
 
-Your own key or gateway always comes first:
+Your own key or gateway is required:
 
 - `OPENROUTER_API_KEY` for any model through OpenRouter, or
 - `KOVAN_BASE_URL` and `KOVAN_MODEL` (plus `KOVAN_API_KEY` if it needs one) for an OpenAI-compatible gateway of your own.
 
-With nothing of your own set up, sign in with `kovan login` and `kovan` uses your Kovan account's [Kovan billing](/docs/managed-usage-and-billing/), if the server offers it. `KOVAN_PROVIDER=managed` asks for the account even when you have a key; `KOVAN_PROVIDER=own` never uses it.
+Signing in with `kovan login` connects collaboration features, but it is not a model payment method: Kovan does not sell hosted model usage.
 
 The Claude Code and Codex accounts you added in the desktop app (**Settings → Agents → Accounts**) can also run a conversation: pick them with `/models`.
 

@@ -16,7 +16,6 @@ import { registerDeskRoutes } from './desk/routes.js';
 import { registerPushRoutes } from './push/routes.js';
 import { registerCollabRoutes } from './collab/routes.js';
 import { registerTaskRoutes } from './sessions/routes.js';
-import { registerBillingRoutes } from './billing/routes.js';
 import { signInCode } from './auth/code.js';
 import { messagePage } from './auth/pages.js';
 import { requestLocale, runInLocale, t } from './i18n/index.js';
@@ -129,7 +128,6 @@ export async function buildApp(
   registerApiRoutes(app, ctx);
   registerAgentRoutes(app, ctx);
   registerTaskRoutes(app, ctx);
-  registerBillingRoutes(app, ctx);
   registerCollabRoutes(app, ctx);
   registerDeskRoutes(app, ctx);
   registerEventRoutes(app, ctx);

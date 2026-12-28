@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { AuthStore, login, managedProvider, type Auth } from './auth.js';
+import { AuthStore, login } from './auth.js';
 import { ConversationStore } from './store.js';
 import { main, resolveProvider, VERSION, type Terminal } from './run.js';
 import { bundlePath, checkAndUpdate, isNewer, manifestUrl } from './update.js';
@@ -346,79 +346,56 @@ describe('the commands', () => {
       user: { id: 'u', name: 'Alper' },
       at: 'x',
     });
-    const r = run(['config'], { auth: store, configFile: join(dir, 'none.json') });
+    const r = run(['config'], {
+      auth: store,
+      configFile: join(dir, 'none.json'),
+      env: { OPENROUTER_API_KEY: 'sk-own' },
+    });
     expect(await r.done).toBe(0);
     expect(r.t.text()).toContain('signed in: Alper (https://kovan.test)');
-    expect(r.t.text()).toContain('managed usage');
     expect(r.t.text()).not.toContain(TOKEN);
   });
 });
 
-// ── which model: their own first, the account when there is none ───────────────
+// ── which model server: only a key or gateway of your own ────────────────────
 
 describe('which model server', () => {
-  const auth: Auth = {
-    server: 'https://kovan.test/',
-    token: TOKEN,
-    machineId: 'm',
-    user: null,
-    at: 'x',
-  };
   const none = '/nonexistent/agent.json';
 
-  it('signed in, an own key still wins: the account is billed only when asked for', () => {
-    expect(resolveProvider({ OPENROUTER_API_KEY: 'sk-own' }, none, auth, null)).toMatchObject({
+  it('uses your own OpenRouter key', () => {
+    expect(resolveProvider({ OPENROUTER_API_KEY: 'sk-own' }, none, null)).toMatchObject({
       ok: true,
-      provider: { managed: false, label: 'openrouter.ai', apiKey: 'sk-own' },
+      provider: { label: 'openrouter.ai', apiKey: 'sk-own' },
     });
-    expect(
-      resolveProvider(
-        { OPENROUTER_API_KEY: 'sk-own', KOVAN_PROVIDER: 'managed' },
-        none,
-        auth,
-        null,
-      ),
-    ).toMatchObject({ ok: true, provider: { managed: true } });
   });
-  it('KOVAN_PROVIDER=own never falls back to the account', () => {
-    const p = resolveProvider({ KOVAN_PROVIDER: 'own' }, none, auth, null);
+
+  it('KOVAN_PROVIDER=managed is refused because Kovan does not sell model usage', () => {
+    const p = resolveProvider(
+      { OPENROUTER_API_KEY: 'sk-own', KOVAN_PROVIDER: 'managed' },
+      none,
+      null,
+    );
     expect(p.ok).toBe(false);
+    if (!p.ok) expect(p.why).toMatch(/doesn't sell model usage/);
   });
+
   it('your own gateway is used when you ask for it', () => {
     const p = resolveProvider(
       { KOVAN_BASE_URL: 'http://localhost:20128/v1', KOVAN_MODEL: 'm', KOVAN_PROVIDER: 'own' },
       none,
-      auth,
       null,
     );
-    expect(p).toMatchObject({ ok: true, provider: { managed: false } });
+    expect(p).toMatchObject({ ok: true, provider: { baseUrl: 'http://localhost:20128/v1' } });
   });
-  it('with nothing of your own and a sign-in, Kovan’s managed usage, filed against the account and said so', () => {
-    const p = resolveProvider({}, none, auth, null);
-    expect(p).toMatchObject({
-      ok: true,
-      provider: {
-        managed: true,
-        baseUrl: 'https://kovan.test/api/inference/v1',
-        apiKey: TOKEN,
-        model: 'openrouter/auto',
-      },
-    });
-    expect(p.ok && p.provider.label).toMatch(/Kovan bills you/);
-  });
-  it('a model you named is kept', () => {
-    expect(resolveProvider({}, none, auth, 'anthropic/claude-sonnet')).toMatchObject({
-      provider: { model: 'anthropic/claude-sonnet' },
-    });
-    expect(managedProvider(auth, 'x/y').model).toBe('x/y');
-  });
-  it('a half-configured gateway is theirs to fix, not a reason to bill the account', () => {
-    const p = resolveProvider({ KOVAN_BASE_URL: 'http://localhost:20128/v1' }, none, auth, null);
+
+  it('a half-configured gateway is theirs to fix', () => {
+    const p = resolveProvider({ KOVAN_BASE_URL: 'http://localhost:20128/v1' }, none, null);
     expect(p.ok).toBe(false);
     if (!p.ok) expect(p.why).toMatch(/Which model on/);
   });
-  it('no key and no sign-in says how to set one up', () => {
-    const p = resolveProvider({}, none, null, null);
+
+  it('no key says how to set one up, even when signed in', () => {
+    const p = resolveProvider({}, none, null);
     expect(p.ok).toBe(false);
     if (!p.ok) expect(p.why).toMatch(/kovan setup/);
   });
@@ -427,54 +404,11 @@ describe('which model server', () => {
     const p = resolveProvider(
       { KOVAN_BASE_URL: 'http://localhost:20128/v1', KOVAN_MODEL: 'from-env' },
       none,
-      null,
       'from-flag',
     );
     expect(p.ok && p.provider.model).toBe('from-flag');
-    const q = resolveProvider(
-      { KOVAN_BASE_URL: 'http://localhost:20128/v1' },
-      none,
-      null,
-      'only-flag',
-    );
+    const q = resolveProvider({ KOVAN_BASE_URL: 'http://localhost:20128/v1' }, none, 'only-flag');
     expect(q.ok && q.provider.model).toBe('only-flag');
-  });
-
-  it('a managed turn goes to the server’s endpoint with the token and files its usage under this conversation', async () => {
-    const srv = await serve((r) => {
-      if (r.url.endsWith('/models')) return { json: { data: [] } };
-      const chunk = (delta: object, finish: string | null = null) =>
-        `data: ${JSON.stringify({ choices: [{ delta, finish_reason: finish }] })}\n\n`;
-      return {
-        type: 'text/event-stream',
-        body: `${chunk({ content: 'merhaba' }, 'stop')}data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 5, completion_tokens: 2 } })}\n\ndata: [DONE]\n\n`,
-      };
-    });
-    try {
-      const store = new ConversationStore(join(dir, 'data'));
-      const t = term();
-      const authStore = new AuthStore(join(dir, 'k'));
-      authStore.save({ server: srv.url, token: TOKEN, machineId: 'm', user: null, at: 'x' });
-      const code = await main(['selam'], {
-        env: {},
-        cwd: dir,
-        terminal: t.t,
-        store,
-        auth: authStore,
-        err: () => {},
-        configFile: join(dir, 'none.json'),
-        checkUpdates: false,
-        home: join(dir, 'home'),
-      });
-      expect(code).toBe(0);
-      const chat = srv.seen.find((s) => s.url === '/api/inference/v1/chat/completions')!;
-      expect(chat.headers['authorization']).toBe(`Bearer ${TOKEN}`);
-      expect(chat.headers['x-kovan-run']).toBe(store.list()[0]!.id);
-      expect(decodeURIComponent(String(chat.headers['x-kovan-run-label']))).toBe('Kovan terminal');
-      expect(t.text()).toContain('merhaba');
-    } finally {
-      srv.close();
-    }
   });
 });
 

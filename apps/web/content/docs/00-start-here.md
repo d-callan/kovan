@@ -8,7 +8,7 @@ Kovan is a code editor where you and your teammates each work with an AI agent, 
 2. [Agents](/docs/agents-and-harnesses/): Kovan's own agent, or your Claude Code or Codex.
 3. [AI models and JevRouter](/docs/models-and-jevrouter/): which model, and what it costs.
 
-You don't need an account for this. Kovan is free during early access; you pay only for the AI your agents use, with your own key or subscription, or through Kovan.
+You don't need an account for this. Kovan is free during early access; you pay only for the AI your agents use, with your own provider key or subscription.
 
 ## Someone invited me to their team
 
@@ -21,7 +21,7 @@ Only want to follow along and approve things? The [phone app](/docs/phone-app/) 
 ## I run the team
 
 1. [Workspaces and who can do what](/docs/workspaces-and-roles/): share a project, invite people, pick their roles.
-2. [Paying for AI](/docs/managed-usage-and-billing/): each person pays their own way, or the team pays for everyone.
+2. [AI models and JevRouter](/docs/models-and-jevrouter/): choose how each person runs models.
 3. [Security and privacy](/docs/security-and-privacy/): what Kovan's server keeps, and for how long.
 
 ## I live in the terminal

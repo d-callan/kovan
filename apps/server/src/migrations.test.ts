@@ -38,7 +38,7 @@ it('repairs migration metadata timestamps before deciding which migrations to ap
     const [before] = await sql<{ max: string | number }[]>`
         select max(created_at) as max from drizzle.__drizzle_migrations
       `;
-    expect(Number(before.max)).toBe(all.find((m) => m.idx === 55)!.when);
+    expect(Number(before!.max)).toBe(all.find((m) => m.idx === 55)!.when);
 
     await runMigrations(db, sql);
 

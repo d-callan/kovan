@@ -26,8 +26,6 @@ export interface SetupDeps {
   readLine(prompt: string): Promise<string | null>;
   /** Where the choice is kept. */
   file: string;
-  /** Signs in to a Kovan account (the browser confirms it); true when it worked. */
-  signIn(): Promise<boolean>;
 }
 
 /**
@@ -40,14 +38,13 @@ export async function chooseSetup(d: SetupDeps): Promise<boolean> {
       '',
       t('Kovan needs a model to work with. Choose how:'),
       t('  1  Paste an OpenRouter key (kept in {file}, readable only by you)', { file: d.file }),
-      t('  2  Sign in to a Kovan account and pay for models through Kovan (opens your browser)'),
-      t('  3  Use a gateway of your own (an OpenAI-compatible address, a local model say)'),
+      t('  2  Use a gateway of your own (an OpenAI-compatible address, a local model say)'),
       t('  q  Not now'),
       '',
     ].join('\n'),
   );
   for (;;) {
-    const answer = (await d.readLine(t('1, 2, 3 or q › ')))?.trim().toLowerCase();
+    const answer = (await d.readLine(t('1, 2 or q › ')))?.trim().toLowerCase();
     if (answer === undefined || answer === 'q' || answer === 'quit') {
       d.out(t("Nothing was set up. Run 'kovan setup' when you're ready."));
       return false;
@@ -67,8 +64,7 @@ export async function chooseSetup(d: SetupDeps): Promise<boolean> {
       d.out(t("Key saved in {file}. To change it later, run 'kovan setup'.", { file: d.file }));
       return true;
     }
-    if (answer === '2') return d.signIn();
-    if (answer === '3') {
+    if (answer === '2') {
       const url = (
         await d.readLine(t('Address (for example http://localhost:11434/v1) › '))
       )?.trim();
@@ -88,6 +84,6 @@ export async function chooseSetup(d: SetupDeps): Promise<boolean> {
       d.out(t("Saved in {file}. To change it later, run 'kovan setup'.", { file: d.file }));
       return true;
     }
-    d.out(t('Type 1, 2, 3 or q.'));
+    d.out(t('Type 1, 2 or q.'));
   }
 }

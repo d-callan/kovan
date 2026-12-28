@@ -12,7 +12,7 @@ Biri sizi davet mi etti? E-postasında bir link var: açın, sayfa size bunun ki
 
 1. **Bilgisayarınızda Kovan.** Yalnızca takip etmek için Kovan telefon uygulaması yeterli.
 2. **Depoya erişim**, GitHub'da (ya da depo nerede duruyorsa orada). Kovan depoyu sizin kendi Git erişiminizle açar; açamıyorsanız sizi davet eden kişiden sizi oraya da eklemesini isteyin.
-3. **Modelleri çalıştırmanın bir yolu**, kendi ajanınızı kullanmak istediğinizde: OpenRouter anahtarınız, Claude Code veya Codex hesabınız ya da Kovan üzerinden ödeme. Kovan buna ilk ihtiyaç duyduğunuzda sorar.
+3. **Modelleri çalıştırmanın bir yolu**, kendi ajanınızı kullanmak istediğinizde: OpenRouter anahtarınız ya da Claude Code veya Codex hesabınız. Kovan buna ilk ihtiyaç duyduğunuzda sorar.
 
 ## Giriş yapın
 
@@ -46,7 +46,6 @@ Bir ajanın düşünmek için bir yapay zekâ modeline ihtiyacı vardır. Bunlar
 
 - **Zaten kullandığınız Claude Code veya Codex.** **Ayarlar → Ajanlar → Hesaplar** (Settings → Agents → Accounts) bölümünde **Bu bilgisayarın Claude Code'unu kullan** (Use this computer's Claude Code) seçin (ya da Codex'i): kendi girişiniz ve ayarlarınızla çalışır, fazladan bir şey ödemezsiniz.
 - **Kendi anahtarınız.** **Ayarlar → Model anahtarları ve harcama** (Settings → Model keys & spend) bölümüne bir [OpenRouter](https://openrouter.ai) anahtarı yapıştırın (yüzlerce modele ulaşan tek bir hesap; kullandıkça ödersiniz). Anahtar sisteminizin anahtar zincirinde saklanır.
-- **Kovan üzerinden.** [Kovan üzerinden ödemeyi](/tr/docs/managed-usage-and-billing/) kurun: kendi anahtarınız gerekmez, modelin maliyetinin %5 fazlasını, belirlediğiniz aylık sınıra kadar ödersiniz.
 
 Biri hazır olana kadar sohbet kutusu, siz bir şey göndermeden önce neyin eksik olduğunu söyler. Bkz. [Ajanlar](/tr/docs/agents-and-harnesses/).
 

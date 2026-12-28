@@ -14,14 +14,14 @@ Kovan sunucuya ulaşamadı. Çalışmaya devam edebilirsiniz: ajanlar bilgisayar
 
 Kovan her seferinde tek bir neden ve bir çözüm söyler:
 
-| Neden                           | Ne yapmalı                                                                                        |
-| ------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Rolünüz buna izin vermiyor      | Bir sahipten Düzenleyici rolünü isteyin. İzleyiciler ve Yorumcular oturumu izleyebilir.           |
-| Oturum dolu                     | Bir oturumda en çok 20 ajan olur. İzleyin ya da biri ayrılana kadar bekleyin.                     |
-| Çalışma alanı burada açık değil | Çalışma alanını bu bilgisayarda kurun.                                                            |
-| Kullanılabilir ajan yok         | Bir sağlayıcı anahtarı ekleyin, Kovan üzerinden ödemeyi kurun ya da Claude Code veya Codex kurun. |
-| Yanlış dal                      | Oturumun dalına geçmek için düğmeyi kullanın.                                                     |
-| Push yapılamıyor                | Aşağıdaki "Eşitleme duraklatıldı" bölümüne bakın.                                                 |
+| Neden                           | Ne yapmalı                                                                              |
+| ------------------------------- | --------------------------------------------------------------------------------------- |
+| Rolünüz buna izin vermiyor      | Bir sahipten Düzenleyici rolünü isteyin. İzleyiciler ve Yorumcular oturumu izleyebilir. |
+| Oturum dolu                     | Bir oturumda en çok 20 ajan olur. İzleyin ya da biri ayrılana kadar bekleyin.           |
+| Çalışma alanı burada açık değil | Çalışma alanını bu bilgisayarda kurun.                                                  |
+| Kullanılabilir ajan yok         | Bir sağlayıcı anahtarı ekleyin ya da Claude Code veya Codex kurun.                      |
+| Yanlış dal                      | Oturumun dalına geçmek için düğmeyi kullanın.                                           |
+| Push yapılamıyor                | Aşağıdaki "Eşitleme duraklatıldı" bölümüne bakın.                                       |
 
 ## Eşitleme duraklatıldı
 
@@ -52,14 +52,6 @@ Codex sohbet ekranında durup soru soramaz, bu yüzden orada Önce sor salt okun
 ## Ajan kullanım limiti yüzünden durdu
 
 Şerit, birinin işi devralmasını bekler. Bir ekip arkadaşınız son eşitlenen anlık görüntüyle işi devralabilir ya da limitiniz yenilenince veya sağlayıcı değiştirdikten sonra siz devam edebilirsiniz.
-
-## Kovan üzerinden yapılan istekler reddediliyor
-
-Mesaj nedenini söyler. Olağan nedenler:
-
-- kayıtlı kart yok, aylık limit belirlenmemiş ya da çekimlere henüz izin verilmemiş,
-- aylık limit dolmuş: artırın ya da sıfırlayın,
-- bir ödeme başarısız olmuş: faturayı [ödeme sayfasında](/account/billing/) yeniden deneyin.
 
 ## Bir komutta "Outcome unknown" yazıyor
 

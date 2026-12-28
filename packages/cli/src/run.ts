@@ -21,16 +21,7 @@ import {
 import { EFFORTS, MODES, parseArgs, type Args } from './args.js';
 import { alwaysKey, alwaysLabel } from './approvals.js';
 import { chooseSetup } from './setup.js';
-import {
-  DEFAULT_SERVER,
-  LoginError,
-  login,
-  logout,
-  managedProvider,
-  whoami,
-  type Auth,
-  type AuthStore,
-} from './auth.js';
+import { DEFAULT_SERVER, LoginError, login, logout, whoami, type AuthStore } from './auth.js';
 import { expandCommand, findCommand, skillPlaces, userNotes } from './extras.js';
 import { CONFIG_FILE, loadProvider, type Provider, type ProviderResult } from './config.js';
 import { NOOP_NOTCH, createNotch, notchEventsFor, hookTool, type Notch } from './notch.js';
@@ -180,23 +171,20 @@ export function workspaceRoot(dir: string): { root: string; isRepo: boolean } {
   }
 }
 
-/**
- * The person's own key or gateway comes first. Kovan's managed usage (billed to the account) is used only when nothing of their
- * own is set up and they are signed in, or when they ask for it with KOVAN_PROVIDER=managed. KOVAN_PROVIDER=own never falls back to it.
- */
+/** The person's own key or gateway is the only model route; Kovan does not sell model usage. */
 export function resolveProvider(
   env: Record<string, string | undefined>,
   file: string | undefined,
-  auth: Auth | null,
   model: string | null,
 ): ProviderResult {
-  const managed = () =>
-    ({ ok: true, provider: managedProvider(auth!, model ?? env['KOVAN_MODEL'] ?? null) }) as const;
-  if (auth && env['KOVAN_PROVIDER'] === 'managed') return managed();
-  const own = loadProvider(env, file, model);
-  if (own.ok || !auth || env['KOVAN_PROVIDER'] === 'own') return own;
-  // A gateway missing its model is theirs to fix, not a reason to bill the account.
-  return own.noKey ? managed() : own;
+  if (env['KOVAN_PROVIDER'] === 'managed')
+    return {
+      ok: false,
+      why: tr(
+        "This Kovan server doesn't sell model usage. Use your own model key or gateway instead; run 'kovan setup' to choose one.",
+      ),
+    };
+  return loadProvider(env, file, model);
 }
 
 export async function main(argv: readonly string[], deps: Deps): Promise<number> {
@@ -286,32 +274,12 @@ export async function main(argv: readonly string[], deps: Deps): Promise<number>
         write: (s) => t.write(s),
         readLine: (prompt) => t.readLine(prompt),
         file: deps.configFile ?? CONFIG_FILE,
-        signIn: async () => {
-          try {
-            const a = await login({
-              server,
-              machineId: deps.auth.machineId(),
-              fetchImpl,
-              open: deps.open ?? (() => {}),
-              out,
-              sleep: deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
-            });
-            deps.auth.save(a);
-            out(
-              tr('Signed in: {name} ({server})', { name: a.user?.name ?? '—', server: a.server }),
-            );
-            return true;
-          } catch (e) {
-            deps.err(e instanceof LoginError ? e.message : String(e));
-            return false;
-          }
-        },
       });
       return ok ? 0 : 1;
     }
     case 'config': {
       const auth = deps.auth.load();
-      const p = resolveProvider(deps.env, deps.configFile, auth, null);
+      const p = resolveProvider(deps.env, deps.configFile, null);
       const who = auth
         ? `signed in: ${auth.user?.name ?? 'yes'} (${auth.server})`
         : 'signed in: no';
@@ -418,8 +386,6 @@ async function chat(args: Args, deps: Deps, server: string): Promise<number> {
     found = { id: match.id, root: match.root };
   }
   const { root, isRepo } = workspaceRoot(found?.root ?? resolve(args.cwd ?? deps.cwd));
-  let auth = deps.auth.load();
-
   // Looking for a newer version never holds the prompt up: it runs beside it and speaks at the end.
   const update: Promise<UpdateResult> | null =
     deps.checkUpdates && t.isTTY
@@ -439,9 +405,9 @@ async function chat(args: Args, deps: Deps, server: string): Promise<number> {
     return code;
   };
 
-  // Nothing of their own set up and no account: it asks how to run models, and the chat opens right after.
+  // Nothing of their own set up: it asks how to run models, and the chat opens right after.
   const own = loadProvider(deps.env, deps.configFile);
-  if (!deps.model && !auth && !own.ok && own.noKey && deps.env['KOVAN_PROVIDER'] !== 'own') {
+  if (!deps.model && !own.ok && own.noKey && deps.env['KOVAN_PROVIDER'] !== 'own') {
     if (!t.isTTY) {
       deps.err(
         tr(
@@ -456,24 +422,6 @@ async function chat(args: Args, deps: Deps, server: string): Promise<number> {
       write: (s) => t.write(s),
       readLine: (prompt) => t.readLine(prompt),
       file: deps.configFile ?? CONFIG_FILE,
-      signIn: async () => {
-        try {
-          auth = await login({
-            server,
-            machineId: deps.auth.machineId(),
-            fetchImpl: deps.fetchImpl ?? fetch,
-            open: deps.open ?? (() => {}),
-            out,
-            sleep: deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
-          });
-          deps.auth.save(auth);
-          out(`Signed in: ${auth.user?.name ?? '—'}`);
-          return true;
-        } catch (e) {
-          deps.err(e instanceof LoginError ? e.message : String(e));
-          return false;
-        }
-      },
     });
     if (!ready) return 1;
   }
@@ -486,10 +434,9 @@ async function chat(args: Args, deps: Deps, server: string): Promise<number> {
       model: args.model ?? 'test/model',
       dialect: 'openai',
       label: 'test',
-      managed: false,
     };
   } else {
-    const p = resolveProvider(deps.env, deps.configFile, auth, args.model);
+    const p = resolveProvider(deps.env, deps.configFile, args.model);
     if (!p.ok) {
       deps.err(p.why);
       return 1;
@@ -550,15 +497,6 @@ async function chat(args: Args, deps: Deps, server: string): Promise<number> {
       dialect: provider.dialect,
       appName: 'kovan',
       appUrl: 'https://kovan.alperkayan.dev',
-      // Managed usage is filed under the run it belongs to (the same headers the desktop sends).
-      ...(provider.managed
-        ? {
-            headers: {
-              'X-Kovan-Run': conv.id,
-              'X-Kovan-Run-Label': encodeURIComponent('Kovan terminal'),
-            },
-          }
-        : {}),
     });
     streamer = client;
     // The catalogue prices a turn and gives the context window; the prompt does not wait for it.
@@ -780,7 +718,7 @@ async function chat(args: Args, deps: Deps, server: string): Promise<number> {
       } catch (e) {
         return e instanceof Error ? e.message : String(e);
       }
-      provider = { ...provider, model: custom[2]!, label: p.name, managed: false };
+      provider = { ...provider, model: custom[2]!, label: p.name };
       claude = null;
       codex = null;
       modelChoice = id;
@@ -983,7 +921,6 @@ async function chat(args: Args, deps: Deps, server: string): Promise<number> {
             ? 'Claude account (from the Kovan desktop app)'
             : provider.label,
         folder: root.replace(ex.home, '~'),
-        managed: provider.managed,
       }),
       mode: () => mode,
       effort: () => effort ?? 'default',
@@ -1087,12 +1024,9 @@ async function chat(args: Args, deps: Deps, server: string): Promise<number> {
           });
         if (client)
           groups.push({
-            // Who you pay: Kovan, your OpenRouter key, or the gateway you pointed it at.
-            label: provider.managed
-              ? tr('Kovan account (billed through Kovan)')
-              : provider.label === 'openrouter.ai'
-                ? tr('OpenRouter (your key)')
-                : provider.label,
+            // Who you pay: your OpenRouter key, or the gateway you pointed it at.
+            label:
+              provider.label === 'openrouter.ai' ? tr('OpenRouter (your key)') : provider.label,
             hint: catalog.length
               ? `${catalog.length} ${catalog.length === 1 ? 'model' : 'models'}`
               : modelError,

@@ -7,7 +7,6 @@ export * from './sessions.js';
 export * from './collab.js';
 export * from './git.js';
 export * from './agents.js';
-export * from './billing.js';
 export * from './org.js';
 export * from './projects.js';
 export * from './redact.js';

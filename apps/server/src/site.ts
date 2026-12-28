@@ -84,7 +84,7 @@ export async function registerSiteRoutes(app: FastifyInstance, ctx: AppContext):
     { config: { rateLimit: { max: 60, timeWindow: '1 minute', keyGenerator: (r) => r.ip } } },
     async (_req, reply) => {
       if (!catalog || Date.now() - catalog.at > 3_600_000) {
-        const res = await fetch(`${config.MANAGED_OPENROUTER_BASE_URL.replace(/\/$/, '')}/models`, {
+        const res = await fetch(`${config.OPENROUTER_BASE_URL.replace(/\/$/, '')}/models`, {
           signal: AbortSignal.timeout(15_000),
         }).catch(() => null);
         if (!res?.ok) {

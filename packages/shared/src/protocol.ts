@@ -609,8 +609,4 @@ export interface AccountDeletionPlan {
   /** Orgs that go (nothing and nobody left) or stay with a new owner. */
   orgsDeleted: { id: string; name: string }[];
   orgsKept: { id: string; name: string; owner: { id: string; name: string } | null }[];
-  /** Managed usage used but not charged yet: it is not charged once the account is gone. */
-  unbilled: number;
-  /** Why the account can't be deleted yet, or null. */
-  blocker: string | null;
 }

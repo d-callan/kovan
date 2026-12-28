@@ -4,7 +4,7 @@
 
 The plan has two deliberately separate tracks:
 
-1. **Immediate correctness track:** remove payment UX from normal use, stop pretending unconfigured agents are ready, make agent setup explicit, and fix the mismatch between “add AI teammate” and actually delegated execution. Most of this product-facing slice is now implemented; server billing internals and real-harness smoke verification remain.
+1. **Immediate correctness track:** remove payment UX from normal use, stop pretending unconfigured agents are ready, make agent setup explicit, and fix the mismatch between “add AI teammate” and actually delegated execution. This product-facing slice is now implemented, including deletion of the managed-payment server internals; real-harness smoke verification remains.
 2. **Architecture track:** refactor directly toward an authenticated organization/lab product with multi-repo workspaces, durable collaborative projects, and task-centric work. Sessions/runs become internal execution substrate rather than primary user-facing objects. Swarm orchestration has been removed. Core organization/project authorization and first-class machine-run connector execution slices also exist; the remaining architecture work is hardening those slices, completing repository/credential authorization, and performing the project/task refactor.
 
 Important product decisions now fixed:
@@ -168,7 +168,7 @@ Credentials should be scoped per repository or narrowly defined credential refer
 This section condenses the pre-refactor audit that motivated the current plan. It is retained as context, not as a description of the present product.
 
 - **Sessions were ambiguous.** A session was simultaneously a live collaborative room, an executable task container, and sometimes a project/workspace identity. **Current status:** still substantially true. Machine runs are now first-class execution records, and sessions can link to projects, but durable project/task decomposition remains future work.
-- **Legacy readiness semantics blurred billing, configuration, and failover.** Agent order and billing state influenced whether work appeared usable. **Current status:** fresh desktop installs require explicit agent setup; normal desktop billing UX and billing-based failover pressure were removed. Server-side billing and managed-usage internals remain legacy cleanup.
+- **Legacy readiness semantics blurred billing, configuration, and failover.** Agent order and billing state influenced whether work appeared usable. **Current status:** fresh desktop installs require explicit agent setup; normal desktop billing UX and billing-based failover pressure were removed. Server-side billing and managed-usage internals have now been deleted as well.
 - **Workspace identity was overloaded.** A “workspace” represented both a remote repository and a collaborative organization boundary. **Current status:** organizations and projects now exist, and project-linked sessions use project-aware authorization. Legacy workspace rows and repository binding still remain underneath and need the planned repository/task refactor.
 - **Swarm control planes conflicted with the target architecture.** Kovan had overlapping orchestration, AI-teammate, background-runner, and swarm concepts. **Current status:** Kovan-managed swarm orchestration and persistence were removed while direct AI teammates, subagents, learnings, and lane delegation were preserved. Historical references remain only in migrations, snapshots, store screenshots/scripts, and old documentation.
 - **External harnesses were not uniformly first-class.** The older detached runner centered on built-in Kovan execution and external harness support was uneven. **Current status:** desktop lane execution, delegated AI-teammate execution, and machine-assigned execution can use configured harness bindings. Approval behavior and real credentialed end-to-end operation still need verification per harness.
@@ -788,7 +788,7 @@ The absence of migration constraints reduces risk, but it does not make the refa
 The following slices have landed and should be treated as constraints on subsequent work rather than re-litigated:
 
 - **Explicit agent setup:** fresh desktop installs start with no configured execution order; composer/join/start flows use explicit host-scoped harness/model/account choices; hidden global harness/model defaults were removed.
-- **Billing UX removal:** desktop payment/billing setup, team billing, Stripe/card/invoice surfaces, and billing-driven readiness/failover no longer appear in normal use. Server billing internals still need eventual deletion or explicit feature isolation.
+- **Billing UX removal:** desktop payment/billing setup, team billing, Stripe/card/invoice surfaces, and billing-driven readiness/failover no longer appear in normal use. Server billing internals, payment routes/services, billing tables, terminal managed-provider fallback, and stale payment copy have now been deleted; informational provider-reported usage remains.
 - **Honest AI teammate semantics:** participant/planning membership is distinct from delegated work; delegation failures surface visibly; participant execution metadata is harness/model based while accounts remain local to hosts.
 - **Harness-neutral delegated execution:** Claude Code/Codex use unattended detached runners; Devin/Antigravity use ACP detached execution; fake ACP integration coverage exists. A real credentialed external harness smoke matrix is still required.
 - **Swarm removal:** server control plane, runner orchestration, desktop/mobile launch surfaces, shared read model, persistence tables/columns, push/activity contracts, and obsolete tests are removed. Direct AI teammates, mentions, direct lanes, machines, subagents, and learnings are preserved.
@@ -966,7 +966,7 @@ This review reflects the branch after the project-session authorization and mach
 5. **Recovery is explicit but still narrow.** Owners can retry on the same machine, cancel work, and now reassign stalled/failed/queued work to another of their machines. Offline machines accept queued work instead of refusing it, and `auto` falls back to the least-loaded offline machine when nothing online is free. There is no automatic abandoned-claim sweep or rich capability-aware scheduling yet; capacity stays bounded by slots, so dead runs hold their slot until the owner acts.
 6. **Shared/team machine execution is absent.** Personal machines are deliberately owner-only. Product copy or demo flows that imply a teammate’s machine can run another person’s work are inaccurate until shared-machine grants exist.
 7. **External harness breadth is unproven operationally.** Fake ACP tests and integration architecture are valuable, but they are not evidence of a successful credentialed Devin/Claude/Codex/Antigravity run. Approval mediation, model selection, spend reporting, stop behavior, and error visibility remain harness-specific verification items.
-8. **Billing removal is incomplete internally.** Normal desktop billing UX is gone, but server payment/managed-usage schema, services, routes, tests, and some dead translation/copy remain. This is acceptable only as staged legacy cleanup.
+8. **Managed billing is now deleted end to end.** Normal desktop billing UX, server payment/managed-usage schema, services, routes, tests, terminal managed-provider fallback, website payment surfaces, and stale translation/copy are gone. Informational provider-reported usage remains observability, not a payment product.
 
 ### Code-health findings
 
@@ -974,7 +974,7 @@ This review reflects the branch after the project-session authorization and mach
 - **High-priority correctness risk:** repository and credential authorization are still workspace-era concepts. Git relay/repository metadata need repository-scoped authorization and cross-organization negative tests during the repository refactor.
 - **Medium-priority consistency risk:** organization/project access now coexists with legacy workspace membership. This is a deliberate bridge, but every new route should use centralized project-aware authorization rather than copying legacy workspace checks.
 - **Medium-priority connector risk:** process identity and lane completion are correlated rather than strongly verified. A connector-local process id helps, but crash-after-claim, duplicate connector, machine sleep, and checkout-conflict behavior still need integration tests.
-- **Medium-priority deletion debt:** stale billing translation entries remain, and mobile screenshot/demo assets still need retaking or rewriting for direct-agent/machine-run flows. Obsolete swarm demo scripts are now explicitly marked, but they should eventually be replaced or removed rather than kept as dead test assets.
+- **Medium-priority deletion debt:** mobile screenshot/demo assets still need retaking or rewriting for direct-agent/machine-run flows. Obsolete swarm demo scripts are now explicitly marked, but they should eventually be replaced or removed rather than kept as dead test assets.
 - **Low-priority structural debt:** harness descriptor knowledge is still scattered across desktop, shared, server, and mobile display code. The harness integration plan correctly identifies this; central descriptors would reduce future integration errors.
 - **Documentation health:** `docs/FEATURES.md` and `docs/HARNESS-INTEGRATION-PLAN.md` are historical/stale in important ways and are now labelled accordingly. Treat this plan plus the code/tests as the current source of truth.
 
@@ -987,8 +987,7 @@ The branch is **not yet ready** for a real hosted lab pilot. The largest blocker
 3. repository-scoped credential and metadata authorization;
 4. real credentialed external-harness smoke verification;
 5. project/task/spec/conversation model implementation;
-6. billing internals cleanup or explicit isolation;
-7. preservation-oriented migration discipline before real data exists.
+6. preservation-oriented migration discipline before real data exists.
 
 The progress so far is coherent: the highest-risk architectural conflicts were removed before adding polish. The main danger now would be overstating completeness—especially around harness support, machine recovery, and project isolation.
 
@@ -1088,7 +1087,7 @@ The progress so far is coherent: the highest-risk architectural conflicts were r
 ### Deferred product/platform questions
 
 17. Should informational cost tracking remain prominent, or be de-emphasized behind an optional Usage page?
-18. Should billing code be deleted outright after UI removal, or preserved behind an explicit compile-time/server feature flag for a future commercial distribution? The current recommendation is eventual deletion unless there is a concrete commercialization requirement.
+18. Billing code was deleted outright rather than preserved behind a feature flag, because this distribution explicitly has no commercial hosted-model requirement and no valuable billing data. Reintroducing payments would be a future product decision requiring new implementation, not reactivation of the removed ledger.
 19. When, if ever, should Kovan-managed swarm orchestration be reconsidered? There is no current reason to revisit it; independent task lanes and project decomposition are the intended replacement.
 20. Will private projects hidden from full organization members ever be needed, or is the initial trusted-lab visibility rule sufficient?
 
@@ -1119,8 +1118,8 @@ First-class `machine_runs` records, atomic claiming, connector execution, lease 
 
 1. Run the credentialed harness smoke matrix and record capability differences.
 2. Exact approval/permission behavior per harness INCREMENT DONE: interactive and unattended mode mappings plus the honest mediation constraints now live in the canonical `@kovan/shared` harness descriptors, and Claude Code, Codex, Antigravity, and Devin runners consume those mappings. Remaining: prove them in the credentialed smoke matrix and keep runner-specific launch details centralized as harnesses evolve.
-3. Delete or isolate remaining server billing/payment internals once informational usage requirements are clear.
-4. Remove stale billing translation/copy and replace or remove obsolete swarm-based mobile demo/test/store assets. INCREMENT: active mobile e2e board flow no longer accepts the removed `Swarm paused` state; the two swarm-specific obsolete YAML flows and old screenshots/video still require replacement or deletion.
+3. Server billing/payment internals DONE: managed inference, Stripe/routes/services/tests, payment tables, terminal managed-provider fallback, account-deletion payment blockers, deploy payment configuration, desktop/web/mobile billing surfaces, and stale billing copy/translations are removed; migration `0065_remove_managed_billing.sql` intentionally drops the obsolete payment ledger because this distribution has no valuable billing data. Informational provider-reported usage records remain.
+4. Stale billing translation/copy DONE. Swarm-based mobile demo/test/store assets remain: the active mobile e2e board flow no longer accepts the removed `Swarm paused` state, but the two swarm-specific obsolete YAML flows and old screenshots/video still require replacement or deletion.
 5. Harness descriptor metadata foundation DONE: canonical harness ids, display names, account providers, terminal sign-in commands, external-harness ordering, and verified resume capability now live in `@kovan/shared` (`HARNESSES` plus derived `HARNESS_NAMES`/`ACCOUNT_PROVIDER`/`TERMINAL_SIGNIN`/`HARNESS_RESUME`); desktop, machine capability advertisement, and mobile display consume that table instead of duplicate copies. Remaining descriptor work before adding another harness: exact approval/permission behavior, dynamic catalog probing and other probe-verified launch details still live nearer the desktop runners; ACP launch-model flags, MCP injection, close behavior, and resume-method details are now centralized in the shared descriptors too.
 
 Current priority: after Slice 4 migration discipline, finish this Slice 3 cleanup before starting Slice 5 discovery workstreams.

@@ -12,7 +12,6 @@ import {
   workspaceMembers,
   workspaces,
 } from './db/schema.js';
-import { conflict } from './errors.js';
 
 export type DeletionPlan = AccountDeletionPlan;
 
@@ -48,8 +47,6 @@ export async function planDeletion(ctx: AppContext, userId: string): Promise<Del
     kept: [],
     orgsDeleted: [],
     orgsKept: [],
-    unbilled: 0,
-    blocker: null,
   };
   const mine = await db
     .select({
@@ -115,15 +112,12 @@ export async function planDeletion(ctx: AppContext, userId: string): Promise<Del
     plan.orgsKept.push({ id: o.id, name: o.name, owner });
   }
 
-  const billing = await ctx.billing.beforeDeletion(userId);
-  plan.unbilled = billing.unbilled;
-  plan.blocker = billing.blocker;
   return plan;
 }
 
 /**
  * Deletes an account for good: the workspaces only this person was in (with their sessions,
- * transcripts and AI teammates), their memberships, sign-ins, phones and billing details.
+ * transcripts and AI teammates), their memberships, sign-ins and phones.
  * Workspaces and orgs others are in stay, with a new owner where this person was the last one.
  * What they wrote in shared workspaces (comments, their lanes) goes with them.
  */
@@ -133,7 +127,6 @@ export async function deleteAccount(
   req?: FastifyRequest,
 ): Promise<DeletionPlan> {
   const plan = await planDeletion(ctx, user.id);
-  if (plan.blocker) throw conflict(plan.blocker);
   const { db } = ctx;
   // Written first: the log keeps the actor's name once the account is gone.
   for (const w of plan.kept)
@@ -145,8 +138,6 @@ export async function deleteAccount(
       meta: { newOwner: w.owner?.name ?? null },
       ...(req ? { req } : {}),
     });
-  await ctx.billing.settleBeforeDeletion(user.id);
-  await ctx.billing.forget(user.id);
   // Apple asks apps to revoke Sign in with Apple when the account goes (after it is gone here).
   const apple = await db
     .select({ token: identities.accessTokenEnc })

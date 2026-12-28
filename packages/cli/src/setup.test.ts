@@ -11,7 +11,7 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-function asked(answers: (string | null)[], signIn: () => Promise<boolean> = async () => false) {
+function asked(answers: (string | null)[]) {
   const said: string[] = [];
   const raw: string[] = [];
   const queue = [...answers];
@@ -21,7 +21,6 @@ function asked(answers: (string | null)[], signIn: () => Promise<boolean> = asyn
     write: (s) => raw.push(s),
     readLine: async () => (queue.length ? (queue.shift() ?? null) : null),
     file,
-    signIn,
   });
   return { done, said, raw, file };
 }
@@ -47,18 +46,8 @@ describe('choosing a model on first run', () => {
     expect(s.said.join('\n')).toMatch(/start with sk-or-/);
   });
 
-  it('signs in only when that is the choice', async () => {
-    let signedIn = 0;
-    const s = asked(['2'], async () => {
-      signedIn++;
-      return true;
-    });
-    expect(await s.done).toBe(true);
-    expect(signedIn).toBe(1);
-  });
-
   it('keeps a gateway of your own with its model', async () => {
-    const s = asked(['3', 'http://localhost:11434/v1', 'llama3', '']);
+    const s = asked(['2', 'http://localhost:11434/v1', 'llama3', '']);
     expect(await s.done).toBe(true);
     const p = loadProvider({}, s.file);
     expect(p.ok && p.provider.baseUrl).toBe('http://localhost:11434/v1');
@@ -66,13 +55,8 @@ describe('choosing a model on first run', () => {
   });
 
   it('sets nothing up, and opens nothing, when the answer is no', async () => {
-    let signedIn = 0;
-    const s = asked(['q'], async () => {
-      signedIn++;
-      return true;
-    });
+    const s = asked(['q']);
     expect(await s.done).toBe(false);
-    expect(signedIn).toBe(0);
     expect(() => readFileSync(s.file)).toThrow();
     expect(s.said.join('\n')).toMatch(/kovan setup/);
   });

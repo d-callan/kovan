@@ -16,7 +16,6 @@ Kovan is local-first. Your repository stays in your checkouts and the server nev
 - snapshot metadata: commit, ref and time, never file contents,
 - transcript chunks of session lanes, which include code an agent read or wrote,
 - the changes of a shared session: each member's diff against the base branch, new files included, so teammates and the phone app can review it. A live diff is replaced as work goes on; when the session ends only the final diff is kept,
-- for Kovan billing: usage records and invoices.
 
 Diffs and transcripts are redacted and encrypted the same way (below).
 
@@ -44,7 +43,7 @@ Sign-in sessions are random tokens. The server stores only a hash of each, and a
 
 ## Models and your prompts
 
-When an agent runs, your prompt and the code it reads are sent to the model provider you chose: through your own key, through Kovan billing, or through the CLI you connected. Overlap detection and task summaries may also send a short summary derived from your prompt to a small model.
+When an agent runs, your prompt and the code it reads are sent to the model provider you chose: through your own key or through the CLI you connected. Overlap detection and task summaries may also send a short summary derived from your prompt to a small model.
 
 ## Permissions
 

@@ -16,7 +16,6 @@ import type { FlowService } from './sessions/flow.js';
 import type { AgentService } from './agents/service.js';
 import type { TaskService } from './sessions/service.js';
 import type { SubagentService } from './sessions/subagents.js';
-import type { BillingService } from './billing/service.js';
 import type { AppleSignIn } from './auth/apple.js';
 import type { Projects } from './projects/service.js';
 import type { Organizations } from './organizations/service.js';
@@ -35,7 +34,6 @@ export interface AppContext {
   subagents: SubagentService;
   desk: DeskService;
   push: PushService;
-  billing: BillingService;
   audit: AuditLog;
   idempotency: Idempotency;
   apiKeys: ApiKeys;

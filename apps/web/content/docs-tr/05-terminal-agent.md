@@ -47,14 +47,14 @@ Bir sohbete geri döndüğünüzde onu bıraktığınız gibi bulursunuz: model 
 
 ## Hangi modeli kullanır
 
-Hiçbir şey ayarlanmamışken `kovan`'ı ilk kez çalıştırdığınızda, modelleri nasıl çalıştırmak istediğinizi sorar: bir OpenRouter anahtarı yapıştırın (`~/.config/kovan/agent.json` dosyasında, yalnızca sizin okuyabileceğiniz şekilde saklanır), Kovan hesabınızla giriş yapıp modeller için Kovan üzerinden ödeyin ya da kendi gateway'inizi kullanın. Siz seçene kadar hiçbir şey açılmaz ve hiçbir şey kaydedilmez. Daha sonra değiştirmek için `kovan setup` çalıştırın.
+Hiçbir şey ayarlanmamışken `kovan`'ı ilk kez çalıştırdığınızda, modelleri nasıl çalıştırmak istediğinizi sorar: bir OpenRouter anahtarı yapıştırın (`~/.config/kovan/agent.json` dosyasında, yalnızca sizin okuyabileceğiniz şekilde saklanır) ya da kendi gateway'inizi kullanın. Siz seçene kadar hiçbir şey kaydedilmez. Daha sonra değiştirmek için `kovan setup` çalıştırın.
 
-Kendi anahtarınız ya da gateway'iniz her zaman önce gelir:
+Kendi anahtarınız ya da gateway'iniz gereklidir:
 
 - OpenRouter üzerinden herhangi bir model için `OPENROUTER_API_KEY` ya da
 - kendi OpenAI uyumlu gateway'iniz için `KOVAN_BASE_URL` ve `KOVAN_MODEL` (gerekiyorsa `KOVAN_API_KEY` de).
 
-Kendinize ait hiçbir şey ayarlanmamışsa `kovan login` ile giriş yapın; sunucu sunuyorsa `kovan`, Kovan hesabınızın [Kovan üzerinden ödeme](/tr/docs/managed-usage-and-billing/) seçeneğini kullanır. `KOVAN_PROVIDER=managed` bir anahtarınız olsa bile hesabı kullanır; `KOVAN_PROVIDER=own` hesabı hiç kullanmaz.
+`kovan login` ortak çalışma özelliklerini bağlar, ancak bir model ödeme yöntemi değildir: Kovan barındırılan model kullanımı satmaz.
 
 Masaüstü uygulamasında eklediğiniz Claude Code ve Codex hesapları (**Ayarlar → Ajanlar → Hesaplar** (Settings → Agents → Accounts)) da bir sohbet yürütebilir: onları `/models` ile seçin.
 

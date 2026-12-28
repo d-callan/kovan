@@ -472,7 +472,7 @@ export const errorReports = pgTable('error_reports', {
   createdAt: createdAt(),
 });
 
-/** What each model call cost, per person, for usage pages and (later) managed billing. */
+/** What each model call cost, per person, for informational usage pages. */
 export const usageRecords = pgTable(
   'usage_records',
   {
@@ -1073,142 +1073,8 @@ export const learnings = pgTable(
   (t) => [index('learnings_workspace').on(t.workspaceId, t.kind)],
 );
 
-/** A person's managed-usage billing: their allowance, consent and saved payment method. */
-export const billingAccounts = pgTable('billing_accounts', {
-  userId: uuid('user_id')
-    .primaryKey()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  /** USD, markup included; null when uncapped (or not chosen yet). */
-  allowance: doublePrecision('allowance'),
-  uncapped: boolean('uncapped').notNull().default(false),
-  /** Usage counts against the allowance from here (set or reset). */
-  allowanceSince: timestamp('allowance_since', { withTimezone: true }).notNull().defaultNow(),
-  consentAt: timestamp('consent_at', { withTimezone: true }),
-  consentVersion: text('consent_version'),
-  stripeCustomerId: text('stripe_customer_id'),
-  paymentMethodId: text('payment_method_id'),
-  cardBrand: text('card_brand'),
-  cardLast4: text('card_last4'),
-  status: text('status', { enum: ['ok', 'past_due'] })
-    .notNull()
-    .default('ok'),
-  lastChargeAt: timestamp('last_charge_at', { withTimezone: true }),
-  /** The month ("2026-11") the person was last told their allowance ran out. */
-  noticeMonth: text('notice_month'),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-});
-
 /**
- * An organization that pays for its members' managed usage in its workspaces: what an owner
- * agreed to, the limits, the card and the company details on its monthly invoice.
- */
-export const orgBilling = pgTable('org_billing', {
-  orgId: uuid('org_id')
-    .primaryKey()
-    .references(() => orgs.id, { onDelete: 'cascade' }),
-  /** The owner who turned it on and agreed to pay. */
-  setupBy: uuid('setup_by').references(() => users.id, { onDelete: 'set null' }),
-  consentAt: timestamp('consent_at', { withTimezone: true }),
-  consentVersion: text('consent_version'),
-  /** USD per calendar month for the whole organization, markup included. */
-  monthlyCap: doublePrecision('monthly_cap'),
-  /** USD per month each member may use, unless set for them; null: only the cap. */
-  memberLimit: doublePrecision('member_limit'),
-  stripeCustomerId: text('stripe_customer_id'),
-  paymentMethodId: text('payment_method_id'),
-  cardBrand: text('card_brand'),
-  cardLast4: text('card_last4'),
-  status: text('status', { enum: ['ok', 'past_due'] })
-    .notNull()
-    .default('ok'),
-  companyName: text('company_name'),
-  companyAddress: text('company_address'),
-  taxId: text('tax_id'),
-  billingEmail: text('billing_email'),
-  lastChargeAt: timestamp('last_charge_at', { withTimezone: true }),
-  /** The month the owners were last told the organization's cap ran out. */
-  noticeMonth: text('notice_month'),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-});
-
-/** A member's own monthly limit in an organization that pays (the default applies without it). */
-export const orgMemberLimits = pgTable(
-  'org_member_limits',
-  {
-    orgId: uuid('org_id')
-      .notNull()
-      .references(() => orgs.id, { onDelete: 'cascade' }),
-    userId: uuid('user_id')
-      .notNull()
-      .references(() => users.id, { onDelete: 'cascade' }),
-    /** USD per month; null: no limit of their own (the organization's cap still applies). */
-    monthlyLimit: doublePrecision('monthly_limit'),
-    /** The month they were last told their limit there ran out. */
-    noticeMonth: text('notice_month'),
-  },
-  (t) => [primaryKey({ columns: [t.orgId, t.userId] })],
-);
-
-/** Invoices for managed usage: a person's daily charge, or an organization's monthly one. */
-export const invoices = pgTable(
-  'invoices',
-  {
-    id: id(),
-    /** Whose personal invoice it is; kept (without the person) when the account is deleted. */
-    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
-    /** The organization it bills, for team billing. */
-    orgId: uuid('org_id').references(() => orgs.id, { onDelete: 'set null' }),
-    /** For an organization's monthly invoice: the month it covers ("2026-11"). */
-    period: text('period'),
-    amountCents: integer('amount_cents').notNull(),
-    /** The exact usage it covers, USD. */
-    usage: doublePrecision('usage').notNull(),
-    status: text('status', { enum: ['pending', 'paid', 'failed'] })
-      .notNull()
-      .default('pending'),
-    paymentIntentId: text('payment_intent_id'),
-    receiptUrl: text('receipt_url'),
-    failureReason: text('failure_reason'),
-    attempts: integer('attempts').notNull().default(0),
-    createdAt: createdAt(),
-    paidAt: timestamp('paid_at', { withTimezone: true }),
-  },
-  (t) => [index('invoices_user').on(t.userId, t.createdAt)],
-);
-
-/** The billing ledger: every managed model call, what the provider charged and what we bill. */
-export const managedUsage = pgTable(
-  'managed_usage',
-  {
-    id: id(),
-    /** Who started the run: delegated agents and routing included. */
-    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
-    /** The organization that pays, when it pays for its members; null: the person pays. */
-    orgId: uuid('org_id').references(() => orgs.id, { onDelete: 'set null' }),
-    workspaceId: uuid('workspace_id').references(() => workspaces.id, { onDelete: 'set null' }),
-    runId: text('run_id').notNull(),
-    /** What the run was ("Fix the lobby race"), for the usage page. */
-    runLabel: text('run_label'),
-    model: text('model').notNull(),
-    generationId: text('generation_id'),
-    promptTokens: integer('prompt_tokens').notNull().default(0),
-    completionTokens: integer('completion_tokens').notNull().default(0),
-    /** USD the provider charged. */
-    providerCost: doublePrecision('provider_cost').notNull(),
-    /** USD billed: provider cost × 1.05. */
-    billed: doublePrecision('billed').notNull(),
-    invoiceId: uuid('invoice_id').references(() => invoices.id, { onDelete: 'set null' }),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    index('managed_usage_user_time').on(t.userId, t.createdAt),
-    index('managed_usage_org_time').on(t.orgId, t.createdAt),
-    uniqueIndex('managed_usage_generation').on(t.generationId),
-  ],
-);
-
-/**
- * Who changed what, for an org's owners: roles, members, invites, settings, billing. Sign-ins
+ * Who changed what, for an org's owners: roles, members, invites and settings. Sign-ins
  * carry no org. Rows never hold secrets or message text.
  */
 export const auditLog = pgTable(

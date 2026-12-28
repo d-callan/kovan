@@ -16,7 +16,6 @@ Kovan yerel öncelikli çalışır. Deponuz kendi çalışma kopyalarınızda ka
 - anlık görüntü (snapshot) bilgileri: commit, ref ve zaman; dosya içerikleri asla,
 - oturum şeritlerinin transcript parçaları; bunlar bir ajanın okuduğu ya da yazdığı kodu içerir,
 - paylaşılan bir oturumun değişiklikleri: ekip arkadaşları ve telefon uygulaması gözden geçirebilsin diye her üyenin temel dala göre diff'i, yeni dosyalar dahil. Canlı diff iş ilerledikçe yenisiyle değişir; oturum bitince yalnızca son diff tutulur,
-- Kovan üzerinden ödeme için: kullanım kayıtları ve faturalar.
 
 Diff'ler ve transcript'ler aynı şekilde temizlenir ve şifrelenir (aşağıda).
 
@@ -44,7 +43,7 @@ Giriş oturumları rastgele token'lardır. Sunucu her birinin yalnızca özetini
 
 ## Modeller ve istemleriniz
 
-Bir ajan çalıştığında isteminiz ve okuduğu kod seçtiğiniz model sağlayıcısına gönderilir: kendi anahtarınızla, Kovan üzerinden ödemeyle ya da bağladığınız CLI ile. Çakışma tespiti ve görev özetleri, isteminizden çıkarılmış kısa bir özeti küçük bir modele de gönderebilir.
+Bir ajan çalıştığında isteminiz ve okuduğu kod seçtiğiniz model sağlayıcısına gönderilir: kendi anahtarınızla ya da bağladığınız CLI ile. Çakışma tespiti ve görev özetleri, isteminizden çıkarılmış kısa bir özeti küçük bir modele de gönderebilir.
 
 ## İzinler
 
