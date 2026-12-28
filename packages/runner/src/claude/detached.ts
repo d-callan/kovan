@@ -1,4 +1,5 @@
 import type { AgentEvent, PermissionMode } from '@kovan/harness';
+import { HARNESSES } from '@kovan/shared';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
@@ -13,12 +14,7 @@ import type { ToolBridge } from './toolBridge.js';
 type TurnEnd = Extract<AgentEvent, { type: 'turn_end' }>;
 
 /** Kovan's permission modes in Claude Code's terms; nobody watches, so never "bypass". */
-const MODE: Record<PermissionMode, string> = {
-  plan: 'plan',
-  request: 'default',
-  allow: 'acceptEdits',
-  full: 'acceptEdits',
-};
+const MODE: Record<PermissionMode, string> = HARNESSES['claude-code'].permissions.unattended;
 
 const PROMPT =
   "You are an AI teammate working unattended on a delegated Kovan task for your team. Use the kovan MCP tools your task names. Commands are limited to checks (tests, linters, type checks, builds) and reading; anything else is refused, so don't try to push, commit, install or reach the network.";

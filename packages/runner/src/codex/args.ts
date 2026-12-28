@@ -1,4 +1,5 @@
 import type { PermissionMode } from '@kovan/harness';
+import { HARNESSES } from '@kovan/shared';
 import { execFile } from 'node:child_process';
 
 /** How Kovan's MCP server is started; the same server Claude Code gets in its config file. */
@@ -12,12 +13,8 @@ export interface McpServerSpec {
  * Kovan's permission modes as Codex sandboxes. `codex exec` can't pause for approval mid-run, so
  * Request runs read-only like Plan; step-by-step approval is in Codex's own TUI (the terminal).
  */
-export const CODEX_SANDBOX: Record<PermissionMode, string> = {
-  plan: 'read-only',
-  request: 'read-only',
-  allow: 'workspace-write',
-  full: 'danger-full-access',
-};
+export const CODEX_SANDBOX: Record<PermissionMode, string> =
+  HARNESSES.codex.permissions.interactive;
 
 /** TOML for one `-c key=value` override; JSON strings, arrays and inline tables are close enough. */
 export function toml(value: unknown): string {

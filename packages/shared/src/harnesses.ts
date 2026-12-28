@@ -31,6 +31,17 @@ export const HARNESSES = {
     accountProvider: 'Claude',
     terminalSignin: 'claude, then /login',
     signinFlow: 'type /login if it does not ask',
+    permissions: {
+      interactive: {
+        plan: 'plan',
+        request: 'manual',
+        allow: 'acceptEdits',
+        full: 'bypassPermissions',
+      },
+      unattended: { plan: 'plan', request: 'default', allow: 'acceptEdits', full: 'acceptEdits' },
+      mediation:
+        'Interactive permission prompts are mediated by Kovan; unattended runs use the machine policy bridge and never bypass.',
+    },
     defaultModelChoice: 'Auto pick by how hard the task is',
     models: CLAUDE_MODELS,
     resume: false,
@@ -41,6 +52,16 @@ export const HARNESSES = {
     accountProvider: 'OpenAI',
     terminalSignin: 'codex login',
     signinFlow: 'it opens your browser',
+    permissions: {
+      interactive: {
+        plan: 'read-only',
+        request: 'read-only',
+        allow: 'workspace-write',
+        full: 'danger-full-access',
+      },
+      mediation:
+        'codex exec cannot pause for approval mid-run, so request is read-only like plan; step-by-step approval belongs to the terminal UI.',
+    },
     defaultModelChoice: 'Codex decide',
     models: CODEX_MODELS,
     resume: false,
@@ -51,6 +72,11 @@ export const HARNESSES = {
     accountProvider: 'Antigravity',
     terminalSignin: 'agy login',
     signinFlow: 'it opens your browser',
+    permissions: {
+      interactive: { plan: 'plan', request: 'accept-edits', allow: 'accept-edits', full: 'auto' },
+      mediation:
+        'ACP raises cards for shell and network actions; no executing mode mediates file writes, and auto is the verified maximum rather than a bypass.',
+    },
     defaultModelChoice: 'Antigravity use its current model',
     models: ACP_MODELS,
     resume: true,
@@ -61,6 +87,16 @@ export const HARNESSES = {
     accountProvider: 'Devin',
     terminalSignin: 'devin auth login',
     signinFlow: 'it opens your browser',
+    permissions: {
+      interactive: {
+        plan: 'plan',
+        request: 'accept-edits',
+        allow: 'accept-edits',
+        full: 'accept-edits',
+      },
+      mediation:
+        'ACP raises cards for shell and network actions; Devin has no verified autonomous mode, so full remains accept-edits rather than a bypass.',
+    },
     defaultModelChoice: 'Devin use its current model',
     models: ACP_MODELS,
     resume: true,

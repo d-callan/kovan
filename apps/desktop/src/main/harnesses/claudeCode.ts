@@ -1,16 +1,13 @@
 import type { AgentEvent, PermissionMode } from '@kovan/harness';
+import { HARNESSES } from '@kovan/shared';
 import type { ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { ClaudeStreamParser } from '@kovan/runner';
 import { ClaudeLiveInput, runJsonLines, stopGroup, type ExternalRunner } from '@kovan/runner';
 
 /** Kovan's permission modes in Claude Code's terms. */
-export const CLAUDE_PERMISSION_MODE: Record<PermissionMode, string> = {
-  plan: 'plan',
-  request: 'manual',
-  allow: 'acceptEdits',
-  full: 'bypassPermissions',
-};
+export const CLAUDE_PERMISSION_MODE: Record<PermissionMode, string> =
+  HARNESSES['claude-code'].permissions.interactive;
 
 /** Added to Claude Code's own system prompt for Kovan-launched sessions. */
 export const KOVAN_APPEND_PROMPT =

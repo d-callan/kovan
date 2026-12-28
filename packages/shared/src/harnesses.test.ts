@@ -23,6 +23,7 @@ describe('harness descriptors', () => {
       expect(CLI_MODELS[harness]).toBe(HARNESSES[harness].models);
       expect(SIGNIN_FLOW[harness]).toBe(HARNESSES[harness].signinFlow);
       expect(DEFAULT_MODEL_CHOICE[harness]).toBe(HARNESSES[harness].defaultModelChoice);
+      expect(HARNESSES[harness].permissions.mediation.length).toBeGreaterThan(20);
     }
   });
 

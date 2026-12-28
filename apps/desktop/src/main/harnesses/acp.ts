@@ -1,4 +1,5 @@
 import type { AgentEvent, PermissionMode } from '@kovan/harness';
+import { HARNESSES } from '@kovan/shared';
 import { git } from '@kovan/git-engine';
 import type { ExternalRunner } from '@kovan/runner';
 import { AcpConnection, AcpUpdateTranslator, stopGroup, type McpServerSpec } from '@kovan/runner';
@@ -43,23 +44,9 @@ export const DEVIN_SPEC: AcpHarnessSpec = {
   launchModelFlag: true,
 };
 
-/** Kovan's permission modes as ACP mode ids, identical for both harnesses after the spikes. */
-const MODE_MAP: Record<PermissionMode, string> = {
-  plan: 'plan',
-  // No executing mode mediates file writes in either harness (matrix-probed); accept-edits is
-  // the honest executing default — shell/network actions still raise cards.
-  request: 'accept-edits',
-  allow: 'accept-edits',
-  // 'auto' is agy's most autonomous mode; devin's nearest is accept-edits — NEVER bypass.
-  full: 'auto',
-};
-
-const DEVIN_MODE_MAP: Record<PermissionMode, string> = {
-  plan: 'plan',
-  request: 'accept-edits',
-  allow: 'accept-edits',
-  full: 'accept-edits',
-};
+/** Kovan's permission modes as ACP mode ids, from the canonical harness capability matrix. */
+const MODE_MAP: Record<PermissionMode, string> = HARNESSES.antigravity.permissions.interactive;
+const DEVIN_MODE_MAP: Record<PermissionMode, string> = HARNESSES.devin.permissions.interactive;
 
 export interface AcpRunnerOptions {
   binary: string;
