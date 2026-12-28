@@ -188,6 +188,27 @@ describe('workspace API keys', () => {
         })
       ).status,
     ).toBe(200);
+    expect(
+      (
+        await api(reader, 'PATCH', `/api/sessions/${draft.id}/task-owner`, {
+          ownerId: alice.id,
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await api(controller, 'PATCH', `/api/sessions/${draft.id}/task-state`, {
+          state: 'ready',
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await api(controller, 'PATCH', `/api/sessions/${draft.id}/task-owner`, {
+          ownerId: alice.id,
+        })
+      ).status,
+    ).toBe(200);
 
     for (const [method, url, body] of [
       ['POST', `/api/workspaces/${workspaceId}/invites`, { githubLogin: 'eve', role: 'owner' }],

@@ -30,6 +30,7 @@ import type {
   SessionChangesInputSchema,
   StartSessionSchema,
   UpdateTaskDraftSchema,
+  UpdateTaskOwnerSchema,
 } from '@kovan/shared';
 import { authorize, getRole } from '../authz.js';
 import type { Encryptor } from '../crypto.js';
@@ -78,6 +79,7 @@ type StartInput = z.infer<typeof StartSessionSchema>;
 type JoinInput = z.infer<typeof JoinSessionSchema>;
 type EndInput = z.infer<typeof EndSessionSchema>;
 type UpdateTaskDraftInput = z.infer<typeof UpdateTaskDraftSchema>;
+type UpdateTaskOwnerInput = z.infer<typeof UpdateTaskOwnerSchema>;
 
 interface LaneLive {
   state: LaneState;
@@ -255,9 +257,7 @@ export class SessionService {
       .where(eq(users.id, ownerId));
     const role = owner?.kind === 'human' ? await this.projectRole(projectId, ownerId) : null;
     if (!role || !can(role, 'session.join'))
-      throw badRequest(
-        'The suggested owner must be a person who can pick up work in this project.',
-      );
+      throw badRequest('The owner must be a person who can pick up work in this project.');
   }
 
   private async projectPrincipal(userId: string) {
@@ -1198,6 +1198,57 @@ export class SessionService {
 
     const actor = await this.nameOf(userId);
     await this.activity(row, userId, 'task_draft_edited', `${actor} edited the task proposal`);
+    return this.announce(sessionId);
+  }
+
+  /**
+   * Reassigns accountability for accepted work. Ownership is deliberately not execution
+   * authority: it does not join a lane, choose a machine, or widen the owner's access.
+   */
+  async setTaskOwner(
+    sessionId: string,
+    userId: string,
+    input: UpdateTaskOwnerInput,
+  ): Promise<Session> {
+    const row = await this.row(sessionId);
+    await this.authorizeSession(row, userId, 'work.assign');
+    if (row.kind !== 'task') throw badRequest('Planning presence has no task owner');
+    if (!row.projectId) throw badRequest('Only project tasks can have an owner.');
+    if (row.taskState === 'draft')
+      throw conflict('Edit the draft proposal to change its suggested owner.');
+    if (row.taskState === 'archived') throw conflict('An archived task cannot be reassigned.');
+    if (row.ownerId === input.ownerId) return this.view(sessionId);
+    await this.requireTaskOwnerEligible(row.projectId, input.ownerId);
+
+    const ownerUnchanged = row.ownerId
+      ? eq(sessions.ownerId, row.ownerId)
+      : isNull(sessions.ownerId);
+    const [updated] = await this.db
+      .update(sessions)
+      .set({ ownerId: input.ownerId, updatedAt: new Date() })
+      .where(
+        and(
+          eq(sessions.id, sessionId),
+          inArray(sessions.taskState, ['ready', 'active', 'review', 'done']),
+          ownerUnchanged,
+        ),
+      )
+      .returning({ id: sessions.id });
+    if (!updated)
+      throw conflict('The task changed while you were reassigning it; reload and try again.');
+
+    const actor = await this.nameOf(userId);
+    const ownerName = input.ownerId ? await this.nameOf(input.ownerId) : null;
+    const previousName = row.ownerId ? await this.nameOf(row.ownerId) : null;
+    await this.activity(
+      row,
+      userId,
+      'task_owner_changed',
+      ownerName
+        ? `${actor} assigned the task to ${ownerName}`
+        : `${actor} left the task unassigned`,
+      `${previousName ?? 'unassigned'} → ${ownerName ?? 'unassigned'}`,
+    );
     return this.announce(sessionId);
   }
 

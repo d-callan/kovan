@@ -473,6 +473,86 @@ describe('sessions', () => {
     expect(machineless.participants).toEqual([]);
   });
 
+  it('reassigns owners after acceptance without changing execution', async () => {
+    const s = await newSession('Owned task');
+
+    // Viewers can watch the work but cannot decide who is accountable for it.
+    expect(
+      (
+        await api(carol, 'PATCH', `/api/sessions/${s.id}/task-owner`, {
+          ownerId: bob.id,
+        })
+      ).status,
+    ).toBe(403);
+    // The owner must be able to pick up work here; a viewer cannot be made accountable.
+    const invalid = await api(alice, 'PATCH', `/api/sessions/${s.id}/task-owner`, {
+      ownerId: carol.id,
+    });
+    expect(invalid.status).toBe(400);
+    expect(invalid.body.error.message).toContain('can pick up work');
+
+    const assigned = await api(alice, 'PATCH', `/api/sessions/${s.id}/task-owner`, {
+      ownerId: bob.id,
+    });
+    expect(assigned.status).toBe(200);
+    expect(assigned.body.session.owner).toMatchObject({ id: bob.id, name: 'bob' });
+    // Accountability changed only: nobody joined a lane and no machine authority was created.
+    expect(assigned.body.session.participants).toEqual([]);
+    expect(assigned.body.session.machineRun).toBeNull();
+    expect(
+      (await api(alice, 'GET', `/api/sessions/${s.id}/activity`)).body.activity.some(
+        (entry: { kind: string; text: string; detail: string | null }) =>
+          entry.kind === 'task_owner_changed' &&
+          entry.text === 'alice assigned the task to bob' &&
+          entry.detail === 'unassigned → bob',
+      ),
+    ).toBe(true);
+
+    const unassigned = await api(bob, 'PATCH', `/api/sessions/${s.id}/task-owner`, {
+      ownerId: null,
+    });
+    expect(unassigned.status).toBe(200);
+    expect(unassigned.body.session.owner).toBeNull();
+    expect(
+      (await api(alice, 'GET', `/api/sessions/${s.id}/activity`)).body.activity.some(
+        (entry: { kind: string; text: string; detail: string | null }) =>
+          entry.kind === 'task_owner_changed' &&
+          entry.text === 'bob left the task unassigned' &&
+          entry.detail === 'bob → unassigned',
+      ),
+    ).toBe(true);
+
+    // Draft ownership remains part of the reviewable proposal; terminal work cannot be reassigned.
+    const draft = (
+      await api(alice, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+        title: 'Owner boundary draft',
+        branch: null,
+        taskState: 'draft',
+      })
+    ).body.session as { id: string };
+    expect(
+      (
+        await api(alice, 'PATCH', `/api/sessions/${draft.id}/task-owner`, {
+          ownerId: bob.id,
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      (
+        await api(alice, 'PATCH', `/api/sessions/${draft.id}/task-state`, {
+          state: 'archived',
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await api(alice, 'PATCH', `/api/sessions/${draft.id}/task-owner`, {
+          ownerId: bob.id,
+        })
+      ).status,
+    ).toBe(409);
+  });
+
   it('lets people edit draft proposals and reorder their dependencies safely', async () => {
     const makeDraft = async (title: string) => {
       const made = await api(alice, 'POST', `/api/workspaces/${workspaceId}/sessions`, {

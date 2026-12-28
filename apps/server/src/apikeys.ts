@@ -22,6 +22,7 @@ const WRITES: Record<string, ApiKeyScope[]> = {
   'POST /api/projects/:id/task-drafts': ['dispatch'],
   'POST /api/sessions/:id/end': ['control', 'machine'],
   'PATCH /api/sessions/:id/task-draft': ['control'],
+  'PATCH /api/sessions/:id/task-owner': ['control'],
   'PATCH /api/sessions/:id/task-state': ['control'],
   'POST /api/sessions/:id/steer': ['control'],
   'POST /api/plan-steps/:id/assign': ['control'],

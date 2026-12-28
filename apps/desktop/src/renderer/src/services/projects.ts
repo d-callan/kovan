@@ -12,6 +12,7 @@ import type {
   Session,
   TaskLifecycleState,
   UpdateTaskDraft,
+  UpdateTaskOwner,
 } from '@kovan/shared';
 import type { HttpMethod } from '../../../shared/api';
 import { api } from './api';
@@ -155,6 +156,16 @@ export async function updateTaskDraft(
   input: UpdateTaskDraft,
 ): Promise<void> {
   await request('PATCH', `/api/sessions/${sessionId}/task-draft`, input);
+  await reloadProjectHome(projectId);
+}
+
+/** Reassigns the accountable person for accepted work; ownership grants no execution authority. */
+export async function updateTaskOwner(
+  projectId: string,
+  sessionId: string,
+  input: UpdateTaskOwner,
+): Promise<void> {
+  await request('PATCH', `/api/sessions/${sessionId}/task-owner`, input);
   await reloadProjectHome(projectId);
 }
 

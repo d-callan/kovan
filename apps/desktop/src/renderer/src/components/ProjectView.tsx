@@ -25,6 +25,7 @@ import {
   orgMemberCandidates,
   setTaskLifecycle,
   updateTaskDraft,
+  updateTaskOwner,
 } from '../services/projects';
 import { useEffect, useState } from 'react';
 import { reportError } from '../store';
@@ -241,6 +242,89 @@ function DelegateTaskDialog({
             disabled={busy || !instructions.trim() || machines === null || !usable}
           >
             {busy ? 'Delegating…' : 'Delegate and start'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/** Reassigns accountability for accepted work without changing who or what is executing it. */
+function TaskOwnerDialog({
+  projectId,
+  session,
+  ownerCandidates,
+  onClose,
+}: {
+  projectId: string;
+  session: Session;
+  ownerCandidates: { id: string; name: string }[];
+  onClose(): void;
+}) {
+  const initialOwnerId = session.owner?.id ?? null;
+  const [ownerId, setOwnerId] = useState<string | null>(initialOwnerId);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const unchanged = ownerId === initialOwnerId;
+  const submit = () => {
+    if (busy || unchanged) return;
+    setBusy(true);
+    setError(null);
+    updateTaskOwner(projectId, session.id, { ownerId })
+      .then(onClose)
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div className="overlay modal-overlay" onMouseDown={onClose}>
+      <form
+        className="modal dialog"
+        onMouseDown={(e) => e.stopPropagation()}
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <DialogKeys onClose={onClose} />
+        <div className="modal-head">
+          <h2 className="modal-title">{t('Assign owner')}</h2>
+          <p className="modal-desc">
+            {t(
+              'Choose who is accountable for this task. Ownership does not start execution or grant machine access.',
+            )}
+          </p>
+          <button type="button" className="icon-btn modal-close" title="Close" onClick={onClose}>
+            <X size={15} />
+          </button>
+        </div>
+        <div className="dialog-body">
+          <label className="field-label">
+            {t('Owner')}
+            <select
+              className="input"
+              autoFocus
+              value={ownerId ?? ''}
+              onChange={(e) => setOwnerId(e.target.value || null)}
+            >
+              <option value="">{t('No owner')}</option>
+              {ownerCandidates.map((candidate) => (
+                <option key={candidate.id} value={candidate.id}>
+                  {candidate.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="small muted">
+            {t('The owner must be able to pick up work in this project today.')}
+          </p>
+          {error && <p className="setting-desc danger-text">{error}</p>}
+        </div>
+        <div className="dialog-foot">
+          <button type="button" className="btn" onClick={onClose}>
+            {t('Cancel')}
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy || unchanged}>
+            {busy ? t('Saving…') : t('Save owner')}
           </button>
         </div>
       </form>
@@ -485,6 +569,7 @@ export function ProjectView() {
   const memberEntry = useStore((s) => (workspaceId ? s.members[workspaceId] : undefined));
   const [delegating, setDelegating] = useState<Session | null>(null);
   const [editing, setEditing] = useState<Session | null>(null);
+  const [assigning, setAssigning] = useState<Session | null>(null);
   const [orgOwners, setOrgOwners] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => {
     if (workspaceId && !memberEntry) void reloadMembers(workspaceId);
@@ -640,6 +725,11 @@ export function ProjectView() {
                     <Pencil size={12} /> {t('Edit')}
                   </button>
                 )}
+                {s.kind === 'task' && s.taskState !== 'draft' && s.taskState !== 'archived' && (
+                  <button className="btn btn-sm" onClick={() => setAssigning(s)}>
+                    <Users size={12} /> {s.owner ? t('Reassign') : t('Assign')}
+                  </button>
+                )}
                 {s.kind === 'task' &&
                   (s.taskState === 'draft' ? (
                     <DraftReviewActions projectId={home.projectId} session={s} />
@@ -728,6 +818,14 @@ export function ProjectView() {
           tasks={home.sessions}
           ownerCandidates={ownerList}
           onClose={() => setEditing(null)}
+        />
+      )}
+      {assigning && (
+        <TaskOwnerDialog
+          projectId={home.projectId}
+          session={assigning}
+          ownerCandidates={ownerList}
+          onClose={() => setAssigning(null)}
         />
       )}
     </div>

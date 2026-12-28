@@ -9,6 +9,7 @@ import {
   UpdateSubagentSchema,
   UpdateTaskDraftSchema,
   UpdateTaskLifecycleSchema,
+  UpdateTaskOwnerSchema,
 } from '@kovan/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -98,6 +99,13 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
     const { id } = SessionParams.parse(req.params);
     const body = UpdateTaskDraftSchema.parse(req.body);
     return { session: await sessions.updateTaskDraft(id, user.id, body) };
+  });
+
+  app.patch('/api/sessions/:id/task-owner', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = SessionParams.parse(req.params);
+    const body = UpdateTaskOwnerSchema.parse(req.body);
+    return { session: await sessions.setTaskOwner(id, user.id, body) };
   });
 
   app.patch('/api/sessions/:id/task-state', async (req) => {

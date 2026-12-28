@@ -240,6 +240,12 @@ export const UpdateTaskLifecycleSchema = z.object({
 });
 export type UpdateTaskLifecycle = z.infer<typeof UpdateTaskLifecycleSchema>;
 
+/** Reassigns accountability for accepted work; ownership itself never grants execution authority. */
+export const UpdateTaskOwnerSchema = z.object({
+  ownerId: z.string().uuid().nullable(),
+});
+export type UpdateTaskOwner = z.infer<typeof UpdateTaskOwnerSchema>;
+
 /** A person-reviewed draft proposal: its scope text and the tasks that must finish first. */
 export const UpdateTaskDraftSchema = z
   .object({

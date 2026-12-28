@@ -1446,4 +1446,13 @@ export const TR: Readonly<Record<string, string>> = {
   'No suggested owner': 'Önerilen sorumlu yok',
   'Suggested owner: {name}': 'Önerilen sorumlu: {name}',
   'Owner: {name}': 'Sorumlu: {name}',
+  'Assign owner': 'Sorumlu ata',
+  'Choose who is accountable for this task. Ownership does not start execution or grant machine access.':
+    'Bu görevden kimin sorumlu olacağını seçin. Sorumluluk yürütmeyi başlatmaz veya makine erişimi vermez.',
+  'No owner': 'Sorumlu yok',
+  'The owner must be able to pick up work in this project today.':
+    'Sorumlu bugün bu projede iş üstlenebilmelidir.',
+  'Save owner': 'Sorumluyu kaydet',
+  Reassign: 'Yeniden ata',
+  Assign: 'Ata',
 };

@@ -6,7 +6,7 @@ const on = vi.hoisted(() => vi.fn());
 
 vi.mock('./api', () => ({ api: { invoke, on } }));
 
-const { initProjects, updateTaskDraft } = await import('./projects');
+const { initProjects, updateTaskDraft, updateTaskOwner } = await import('./projects');
 const { getState, setState } = await import('../store');
 
 type RealtimeHandler = (message: ServerMessage) => void;
@@ -98,6 +98,39 @@ describe('draft proposal editing', () => {
         dependsOn: ['00000000-0000-4000-8000-000000000001'],
         ownerId: null,
       },
+    );
+    expect(invoke).toHaveBeenCalledWith('brain:request', 'GET', '/api/projects/p1/home');
+  });
+});
+
+describe('task owner reassignment', () => {
+  it('posts the owner to the task endpoint and reloads the project home', async () => {
+    invoke.mockReset();
+    invoke.mockImplementation(async (_channel: string, method: string, path: string) => {
+      if (method === 'PATCH') return { session: task('ready-task', 'ready') };
+      if (method === 'GET' && path === '/api/projects/p1/home')
+        return {
+          project: null,
+          participants: [],
+          sessions: [],
+          activity: [],
+          messages: [],
+          plan: null,
+          graduation: null,
+        };
+      if (method === 'GET' && path === '/api/projects/p1/agent-requests') return { requests: [] };
+      throw new Error(`unexpected request ${method} ${path}`);
+    });
+
+    await updateTaskOwner('p1', 'ready-task', {
+      ownerId: '00000000-0000-4000-8000-000000000002',
+    });
+
+    expect(invoke).toHaveBeenCalledWith(
+      'brain:request',
+      'PATCH',
+      '/api/sessions/ready-task/task-owner',
+      { ownerId: '00000000-0000-4000-8000-000000000002' },
     );
     expect(invoke).toHaveBeenCalledWith('brain:request', 'GET', '/api/projects/p1/home');
   });
