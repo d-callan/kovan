@@ -2,10 +2,11 @@
 
 What goes into App Store Connect for the iOS app. Paste the fields as they are; the limits are
 Apple's. Screenshots: "iPhone with Dynamic Island (medium display)", the size Apple requires,
-in `store/screenshots-medium/` (1206 × 2622); the large display (1320 × 2868, optional) in
-`store/screenshots/`. The old screenshot path used
-`e2e/store/review-demo.yaml`, but that flow is obsolete after swarm removal and must be rewritten around direct agent/machine-run work before submission. The first version is for iPhone only
-(`ios.supportsTablet: false`): no iPad screenshots are needed.
+belong in `store/screenshots-medium/` (1206 × 2622); the large display (1320 × 2868, optional)
+belongs in `store/screenshots/`. The old swarm-era screenshots, video and capture flows were
+removed rather than shipped as product documentation. Before submission, record a fresh direct
+agent/machine-run path and retake every screenshot with current task UI. The first version is for
+iPhone only (`ios.supportsTablet: false`): no iPad screenshots are needed.
 
 ## App information
 
@@ -22,8 +23,8 @@ in `store/screenshots-medium/` (1206 × 2622); the large display (1320 × 2868, 
 - **Privacy policy URL:** `https://kovan.alperkayan.dev/privacy/`
 - **Support URL:** `https://kovan.alperkayan.dev/contact/`
 - **Marketing URL:** `https://kovan.alperkayan.dev/`
-- **Price:** free. No in-app purchases (models paid through Kovan are billed on the web to the
-  person, or to their organization when it pays for its members; never sold in the app).
+- **Price:** free. No in-app purchases. Kovan does not sell model usage; people use their own
+  model provider keys or harness subscriptions outside the app.
 
 ## Version text
 
@@ -39,7 +40,7 @@ in `store/screenshots-medium/` (1206 × 2622); the large display (1320 × 2868, 
 > when you're away from your desk.
 >
 > SEE WHAT'S RUNNING
-> Every live session in your workspaces, with each person's and each agent's lane streaming as
+> Every active task in your workspaces, with each person's and each agent's lane streaming as
 > it happens: what the agent read, ran and changed, and why.
 >
 > ANSWER WHAT NEEDS YOU
@@ -47,16 +48,16 @@ in `store/screenshots-medium/` (1206 × 2622); the large display (1320 × 2868, 
 > stopped for input collect in one "Needs you" list. Answer from a notification or the app.
 >
 > STEER AND START WORK
-> Message your agent while it works, ask an AI teammate for something, open a new session on a
-> new branch, or delegate work to an AI teammate. The work starts on your
-> desktop or another machine registered to you.
+> Message your agent while it works, ask an AI teammate for something, create a task on a new
+> branch, or delegate work to an AI teammate. The work starts on your desktop or another machine
+> registered to you.
 >
 > REVIEW CHANGES
-> Read a session's live diff file by file, leave comments on a line and answer your team's.
+> Read a task's live diff file by file, leave comments on a line and answer your team's.
 >
-> KNOW WHAT IT COSTS
-> Spend per session, per model and per workspace, and the monthly spending limits your
-> workspace's owner sets.
+> SEE PROVIDER-REPORTED USAGE
+> Model use per task, per model and per workspace, plus the monthly agent limits your workspace's
+> owner sets. These are informational provider-reported usage/cost figures, not Kovan billing.
 >
 > Kovan on iPhone doesn't run agents or edit code itself: it watches, answers and steers. You
 > need a Kovan account and the Kovan desktop app (macOS, Windows, Linux), or another machine registered to your account, for the work to run on.
@@ -88,8 +89,8 @@ third-party advertising or analytics SDKs. Tracking: **No**.
 - **User name:** the `REVIEW_ACCOUNT_EMAIL` on the server.
 - **Password:** the `REVIEW_ACCOUNT_PASSWORD` on the server (`secrets/app-review.txt` on the
   release Mac has both).
-- **Attachment:** `store/review-demo.mp4` (1 min 43 s): the path below on an iPhone simulator,
-  from starting work to its diff.
+- **Attachment:** record a new `store/review-demo.mp4` before submission: the path below on an
+  iPhone simulator, from starting work to its diff. The old swarm-era video was removed.
 - **Notes:**
 
 > Kovan is the phone companion of a desktop coding tool: agents run on computers, the phone
@@ -104,7 +105,7 @@ third-party advertising or analytics SDKs. Tracking: **No**.
 > connected to a demo machine registered to that same review account, so work started from the phone really
 > runs:
 >
-> 1. Open "Kovan Demo", tap "New session", type a title (for example "Sales tax") and a first
+> 1. Open "Kovan Demo", tap "New task", type a title (for example "Sales tax") and a first
 >    prompt such as "Add taxCents(cart, ratePercent) that rounds to the nearest cent, with a
 >    test". Tap "Start".
 > 2. The demo machine claims the work and starts its configured agent. The app shows the machine
@@ -113,7 +114,7 @@ third-party advertising or analytics SDKs. Tracking: **No**.
 >    "Tasks" shows the plan, and "Changes" shows the resulting diff once it is done (a few
 >    minutes). Approvals and questions can be answered from the phone.
 >
-> Earlier sessions are under "History" in the workspace.
+> Earlier tasks are under "History" in the workspace.
 >
 > The demo machine's agents can only work in a sample repository and spend at most a few
 > dollars a month. Account deletion: Account → "Delete account…" (deleting the review account
@@ -121,16 +122,18 @@ third-party advertising or analytics SDKs. Tracking: **No**.
 
 ## Screenshot captions
 
-The screenshots go out with a one-line caption each, set above the screen in the frame (Apple
-shows them small: the caption says what to look at). In `screenshots-medium/` order:
+No submission-ready screenshots exist right now: the old set showed the removed swarm UI and was
+deleted. Retake six screenshots with the current direct-agent/machine-run UI before submission.
+Suggested order and captions:
 
-| Screenshot         | Caption                                     |
-| ------------------ | ------------------------------------------- |
-| 01-home.png        | Everything that needs you, in one list      |
-| 02-lanes.png       | Watch every agent work, live                |
-| 03-tasks.png       | See where each task stands                  |
-| 04-swarm-setup.png | Start work with a clear first prompt        |
-| 05-swarm-done.png  | Watch the run finish and inspect the result |
-| 06-changes.png     | Review the changes, comment on a line       |
+| Screenshot      | Caption                                     |
+| --------------- | ------------------------------------------- |
+| 01-home.png     | Everything that needs you, in one list      |
+| 02-lanes.png    | Watch every agent work, live                |
+| 03-tasks.png    | See where each task stands                  |
+| 04-start.png    | Start work with a clear first prompt        |
+| 05-finished.png | Watch the run finish and inspect the result |
+| 06-changes.png  | Review the changes, comment on a line       |
 
-The `04-swarm-*` and `05-swarm-*` filenames are legacy. Retake the screenshots with current direct-agent/machine-run UI before submission; do not ship images of the removed swarm UI. Retake 01 with a few waiting cards (an empty home sells nothing), and 03/05 after the cents change (amounts now read "$0.07", not "$0.0029").
+Retake 01 with a few waiting cards (an empty home sells nothing), and use current task/machine-run
+copy throughout. Do not ship images or video of the removed swarm UI.

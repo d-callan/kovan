@@ -10,8 +10,8 @@ are Google's. The texts follow the App Store listing (`app-store.md`) so both st
 - **Category:** Tools. **Tags:** Developer tools, Productivity.
 - **Contact:** website `https://kovan.alperkayan.dev/`, email `kovan@alperkayan.dev`.
 - **Privacy policy:** `https://kovan.alperkayan.dev/privacy/`
-- **Price:** free, no in-app purchases (models paid through Kovan are billed on the web, never in
-  the app).
+- **Price:** free, no in-app purchases. Kovan does not sell model usage; people use their own
+  provider keys or harness subscriptions outside the app.
 
 **Full description** (4000): the App Store description, as it is, with "iPhone" read as
 "Android" ("Kovan on Android doesn't run agents or edit code itself…").
@@ -21,8 +21,8 @@ are Google's. The texts follow the App Store listing (`app-store.md`) so both st
 - **App icon:** `play-icon.png` (512 × 512).
 - **Feature graphic** (1024 × 500): the hexagon mark on ink navy with "Your team's coding agents,
   in your pocket"; still to make.
-- **Phone screenshots:** the same six as the App Store, from the Android emulator
-  (`Kovan_Test`), with the captions listed in `app-store.md`.
+- **Phone screenshots:** retake the same six as the App Store, from the Android emulator
+  (`Kovan_Test`), with the captions listed in `app-store.md`; the old swarm-era set was removed.
 
 ## Data safety
 
