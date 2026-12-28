@@ -1120,7 +1120,7 @@ First-class `machine_runs` records, atomic claiming, connector execution, lease 
 1. Run the credentialed harness smoke matrix and record capability differences.
 2. Decide exact approval/permission behavior per harness.
 3. Delete or isolate remaining server billing/payment internals once informational usage requirements are clear.
-4. Remove stale billing translation/copy and replace or remove obsolete swarm-based mobile demo/test/store assets.
+4. Remove stale billing translation/copy and replace or remove obsolete swarm-based mobile demo/test/store assets. INCREMENT: active mobile e2e board flow no longer accepts the removed `Swarm paused` state; the two swarm-specific obsolete YAML flows and old screenshots/video still require replacement or deletion.
 5. Harness descriptor metadata foundation DONE: canonical harness ids, display names, account providers, terminal sign-in commands, external-harness ordering, and verified resume capability now live in `@kovan/shared` (`HARNESSES` plus derived `HARNESS_NAMES`/`ACCOUNT_PROVIDER`/`TERMINAL_SIGNIN`/`HARNESS_RESUME`); desktop, machine capability advertisement, and mobile display consume that table instead of duplicate copies. Remaining descriptor work before adding another harness: exact approval/permission behavior, dynamic catalog probing, launch flags, MCP injection, approval behavior, and resume-method details still live nearer the desktop runners.
 
 Current priority: after Slice 4 migration discipline, finish this Slice 3 cleanup before starting Slice 5 discovery workstreams.
