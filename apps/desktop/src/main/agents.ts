@@ -35,6 +35,7 @@ import {
 import { safeStorage } from 'electron';
 import type { AskTrust, TrustQuestion } from './mcp.js';
 import { maskSecrets } from '@kovan/mcp-client';
+import { HARNESSES } from '@kovan/shared';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, watch } from 'node:fs';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -205,8 +206,7 @@ interface Live {
 function payerOf(live: Live): string {
   const s = live.stored;
   const harness = s.harness ?? 'kovan';
-  if (harness === 'claude-code') return 'your Claude subscription';
-  if (harness === 'codex') return 'your Codex (OpenAI) plan';
+  if (harness !== 'kovan') return HARNESSES[harness].payer;
   const custom = parseCustomModelId(s.model);
   if (custom) return `your ${custom.provider} key`;
   return 'your OpenRouter key';

@@ -1,4 +1,4 @@
-import { PRODUCT_NAME, pickLocale } from '@kovan/shared';
+import { HARNESSES, PRODUCT_NAME, pickLocale } from '@kovan/shared';
 import { setMainLocale } from './i18n.js';
 import { app, BrowserWindow, Menu, nativeTheme, shell, type IpcMainInvokeEvent } from 'electron';
 import { statSync } from 'node:fs';
@@ -914,8 +914,7 @@ void app.whenReady().then(async () => {
       if (as?.login)
         return {
           file: cli.path,
-          args:
-            agent === 'codex' ? ['login'] : agent === 'antigravity' ? ['login'] : ['auth', 'login'],
+          args: [...HARNESSES[agent].auth.loginArgs],
           env: { PATH: await userPath(), ...accountEnv },
         };
       const args =

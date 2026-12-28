@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { HARNESSES } from '@kovan/shared';
 import type { ExternalHarness } from '../../shared/agent.js';
 
 export interface HarnessModelChoice {
@@ -111,18 +112,14 @@ export async function listHarnessModels(
   binary: string,
   env: Record<string, string>,
 ): Promise<HarnessModelChoice[]> {
-  if (harness === 'claude-code' || harness === 'codex') return [];
+  const probe = HARNESSES[harness].catalogProbe;
+  if (!probe) return [];
   const key = `${harness}\0${binary}\0${JSON.stringify(env)}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < MAX_AGE) return hit.models;
-  const stdout = await run(
-    binary,
-    harness === 'devin'
-      ? ['models', 'list', '--format', 'json']
-      : ['--output-format', 'json', 'models'],
-    env,
-  );
-  const models = harness === 'devin' ? parseDevinModels(stdout) : parseAntigravityModels(stdout);
+  const stdout = await run(binary, [...probe.args], env);
+  const models =
+    probe.parser === 'devin' ? parseDevinModels(stdout) : parseAntigravityModels(stdout);
   cache.set(key, { at: Date.now(), models });
   return models;
 }

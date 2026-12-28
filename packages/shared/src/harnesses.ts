@@ -16,6 +16,45 @@ export const CODEX_MODELS: { id: string; label: string }[] = [
 /** Dynamic account-specific catalogs replace this seed once the CLI answers. */
 export const ACP_MODELS: { id: string; label: string }[] = [{ id: 'default', label: 'Default' }];
 
+export interface HarnessAuthStatus {
+  signedIn: boolean;
+  who: string | null;
+}
+
+function claudeAuthStatus(stdout: string, _stderr: string): HarnessAuthStatus {
+  try {
+    const status = JSON.parse(stdout) as { loggedIn?: boolean; email?: string };
+    return { signedIn: status.loggedIn === true, who: status.email ?? null };
+  } catch {
+    return { signedIn: false, who: null };
+  }
+}
+
+function codexAuthStatus(stdout: string, stderr: string): HarnessAuthStatus {
+  const out = `${stdout}${stderr}`;
+  const signedIn = /logged in/i.test(out) && !/not logged in/i.test(out);
+  return {
+    signedIn,
+    who: signedIn ? (/using (.+)/i.exec(out)?.[1]?.trim() ?? null) : null,
+  };
+}
+
+// Spike-verified: "Signed in as <email> (Google OAuth)"; errors otherwise.
+function antigravityAuthStatus(stdout: string, stderr: string): HarnessAuthStatus {
+  const out = `${stdout}${stderr}`;
+  const who = /signed in as (\S+)/i.exec(out)?.[1]?.trim() ?? null;
+  return { signedIn: who !== null, who };
+}
+
+// Spike-verified: exits 0 both ways, so parse the text — "Not logged in" is the tell.
+function devinAuthStatus(stdout: string, stderr: string): HarnessAuthStatus {
+  const out = `${stdout}${stderr}`;
+  return {
+    signedIn: !/not logged in/i.test(out) && /logged in|signed in|authenticated/i.test(out),
+    who: null,
+  };
+}
+
 /**
  * Canonical harness descriptor metadata. Capability booleans are verification statements, not
  * guesses: false means unsupported or not yet proven for Kovan's use.
@@ -28,7 +67,10 @@ export const HARNESSES = {
   'claude-code': {
     name: 'Claude Code',
     external: true,
+    command: 'claude',
     accountProvider: 'Claude',
+    routeKey: 'Claude Code · your subscription',
+    payer: 'your Claude subscription',
     terminalSignin: 'claude, then /login',
     signinFlow: 'type /login if it does not ask',
     permissions: {
@@ -45,11 +87,21 @@ export const HARNESSES = {
     defaultModelChoice: 'Auto pick by how hard the task is',
     models: CLAUDE_MODELS,
     resume: false,
+    auth: {
+      loginArgs: ['auth', 'login'],
+      statusArgs: ['auth', 'status'],
+      parseStatus: claudeAuthStatus,
+    },
+    accountEnv: (directory: string) => ({ CLAUDE_CONFIG_DIR: directory }),
+    catalogProbe: null,
   },
   codex: {
     name: 'Codex',
     external: true,
+    command: 'codex',
     accountProvider: 'OpenAI',
+    routeKey: 'Codex · your subscription',
+    payer: 'your Codex (OpenAI) plan',
     terminalSignin: 'codex login',
     signinFlow: 'it opens your browser',
     permissions: {
@@ -65,11 +117,21 @@ export const HARNESSES = {
     defaultModelChoice: 'Codex decide',
     models: CODEX_MODELS,
     resume: false,
+    auth: {
+      loginArgs: ['login'],
+      statusArgs: ['login', 'status'],
+      parseStatus: codexAuthStatus,
+    },
+    accountEnv: (directory: string) => ({ CODEX_HOME: directory }),
+    catalogProbe: null,
   },
   antigravity: {
     name: 'Antigravity',
     external: true,
+    command: 'agy',
     accountProvider: 'Antigravity',
+    routeKey: 'Antigravity · your Google account',
+    payer: 'your Google account',
     terminalSignin: 'agy login',
     signinFlow: 'it opens your browser',
     permissions: {
@@ -86,11 +148,27 @@ export const HARNESSES = {
       closeOnExit: true,
       launchModelFlag: false,
     },
+    auth: {
+      loginArgs: ['login'],
+      statusArgs: ['login', '--status'],
+      parseStatus: antigravityAuthStatus,
+    },
+    accountEnv: (directory: string, accountId: string) => ({
+      HOME: directory,
+      KOVAN_AGENT_ACCOUNT: accountId,
+    }),
+    catalogProbe: {
+      args: ['--output-format', 'json', 'models'],
+      parser: 'antigravity',
+    },
   },
   devin: {
     name: 'Devin',
     external: true,
+    command: 'devin',
     accountProvider: 'Devin',
+    routeKey: 'Devin · your Cognition plan',
+    payer: 'your Cognition plan',
     terminalSignin: 'devin auth login',
     signinFlow: 'it opens your browser',
     permissions: {
@@ -111,6 +189,21 @@ export const HARNESSES = {
       resumeMethod: 'load',
       closeOnExit: false,
       launchModelFlag: true,
+    },
+    auth: {
+      loginArgs: ['auth', 'login'],
+      statusArgs: ['auth', 'status'],
+      parseStatus: devinAuthStatus,
+    },
+    accountEnv: (directory: string, accountId: string) => ({
+      HOME: directory,
+      XDG_CONFIG_HOME: `${directory}/.config`,
+      XDG_DATA_HOME: `${directory}/.local/share`,
+      KOVAN_AGENT_ACCOUNT: accountId,
+    }),
+    catalogProbe: {
+      args: ['models', 'list', '--format', 'json'],
+      parser: 'devin',
     },
   },
 } as const;

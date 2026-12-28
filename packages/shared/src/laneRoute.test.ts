@@ -10,6 +10,12 @@ describe('laneRoute', () => {
       key: 'Claude Code · your subscription',
     });
     expect(laneRoute({ harness: 'codex', model: 'default' }).kind).toBe('subscription');
+    expect(laneRoute({ harness: 'antigravity', model: 'default' }).key).toBe(
+      'Antigravity · your Google account',
+    );
+    expect(laneRoute({ harness: 'devin', model: 'default' }).key).toBe(
+      'Devin · your Cognition plan',
+    );
   });
 
   it('says a Kovan agent lane is paid per use, and by which route', () => {

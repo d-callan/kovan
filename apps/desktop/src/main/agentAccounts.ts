@@ -3,6 +3,7 @@ import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { readJson, writeJson } from '@kovan/runner';
+import { HARNESSES } from '@kovan/shared';
 import type { AgentAccount, ExternalHarness } from '../shared/agent.js';
 
 /**
@@ -75,24 +76,9 @@ export class AgentAccounts {
     if (!account) return {};
     // The CLI's own folder: nothing to point it at. The variable only says which account runs.
     if (account.home) return { KOVAN_AGENT_ACCOUNT: account.id };
-    const dir = this.dirOf(id);
-    switch (harness) {
-      case 'claude-code':
-        return { CLAUDE_CONFIG_DIR: dir };
-      case 'codex':
-        return { CODEX_HOME: dir };
-      // Verified in the runtime spikes: agy isolates on HOME alone; devin resolves its config
-      // and credentials under the XDG dirs, which themselves default under HOME — set both.
-      case 'antigravity':
-        return { HOME: dir, KOVAN_AGENT_ACCOUNT: account.id };
-      case 'devin':
-        return {
-          HOME: dir,
-          XDG_CONFIG_HOME: `${dir}/.config`,
-          XDG_DATA_HOME: `${dir}/.local/share`,
-          KOVAN_AGENT_ACCOUNT: account.id,
-        };
-    }
+    // Verified in the runtime spikes: agy isolates on HOME alone; devin resolves its config
+    // and credentials under the XDG dirs, which themselves default under HOME — set both.
+    return HARNESSES[harness].accountEnv(this.dirOf(id), account.id);
   }
 }
 
@@ -105,46 +91,13 @@ export function signedIn(
   harness: ExternalHarness,
   env: Record<string, string>,
 ): Promise<{ signedIn: boolean; who: string | null }> {
-  const args =
-    harness === 'codex'
-      ? ['login', 'status']
-      : harness === 'antigravity'
-        ? ['login', '--status']
-        : ['auth', 'status'];
+  const auth = HARNESSES[harness].auth;
   return new Promise((resolve) =>
     execFile(
       binary,
-      args,
+      [...auth.statusArgs],
       { env: { ...process.env, ...env }, timeout: 15_000 },
-      (_error, stdout, stderr) => {
-        const out = `${stdout}${stderr}`;
-        if (harness === 'codex') {
-          const yes = /logged in/i.test(out) && !/not logged in/i.test(out);
-          resolve({
-            signedIn: yes,
-            who: yes ? (/using (.+)/i.exec(out)?.[1]?.trim() ?? null) : null,
-          });
-          return;
-        }
-        // Spike-verified: "Signed in as <email> (Google OAuth)"; errors otherwise.
-        if (harness === 'antigravity') {
-          const who = /signed in as (\S+)/i.exec(out)?.[1]?.trim() ?? null;
-          resolve({ signedIn: who !== null, who });
-          return;
-        }
-        // Spike-verified: exits 0 BOTH ways, so parse the text — "Not logged in" is the tell.
-        if (harness === 'devin') {
-          const yes = !/not logged in/i.test(out) && /logged in|signed in|authenticated/i.test(out);
-          resolve({ signedIn: yes, who: null });
-          return;
-        }
-        try {
-          const status = JSON.parse(stdout) as { loggedIn?: boolean; email?: string };
-          resolve({ signedIn: status.loggedIn === true, who: status.email ?? null });
-        } catch {
-          resolve({ signedIn: false, who: null });
-        }
-      },
+      (_error, stdout, stderr) => resolve(auth.parseStatus(stdout, stderr)),
     ),
   );
 }

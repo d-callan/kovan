@@ -1,3 +1,5 @@
+import { EXTERNAL_HARNESSES, HARNESSES, type ExternalHarness } from './harnesses.js';
+
 /**
  * What a lane runs on and who pays for it, in words for the person watching: a Claude Code or
  * Codex lane runs on their own subscription; a Kovan agent lane calls a model that is billed per
@@ -14,34 +16,21 @@ export interface LaneRoute {
 
 const SUBSCRIPTION_DETAIL = 'Runs on your own subscription: nothing is billed per use.';
 const PAID_DETAIL = 'Billed per use by the model provider, on the key of the machine that runs it.';
+const MODEL_PREFIX = new RegExp(`^(${EXTERNAL_HARNESSES.join('|')}) · `);
+
+function externalHarness(id: string | null): ExternalHarness | null {
+  return (EXTERNAL_HARNESSES as readonly string[]).includes(id ?? '')
+    ? (id as ExternalHarness)
+    : null;
+}
 
 export function laneRoute(p: { harness: string | null; model: string | null }): LaneRoute {
-  const model = (p.model ?? '').replace(/^(claude-code|codex|antigravity|devin) · /, '');
-  if (p.harness === 'claude-code')
+  const model = (p.model ?? '').replace(MODEL_PREFIX, '');
+  const external = externalHarness(p.harness);
+  if (external)
     return {
       kind: 'subscription',
-      key: 'Claude Code · your subscription',
-      values: {},
-      detail: SUBSCRIPTION_DETAIL,
-    };
-  if (p.harness === 'codex')
-    return {
-      kind: 'subscription',
-      key: 'Codex · your subscription',
-      values: {},
-      detail: SUBSCRIPTION_DETAIL,
-    };
-  if (p.harness === 'antigravity')
-    return {
-      kind: 'subscription',
-      key: 'Antigravity · your Google account',
-      values: {},
-      detail: SUBSCRIPTION_DETAIL,
-    };
-  if (p.harness === 'devin')
-    return {
-      kind: 'subscription',
-      key: 'Devin · your Cognition plan',
+      key: HARNESSES[external].routeKey,
       values: {},
       detail: SUBSCRIPTION_DETAIL,
     };

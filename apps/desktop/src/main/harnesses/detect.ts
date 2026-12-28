@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { HARNESSES } from '@kovan/shared';
 
 export type HarnessId = 'kovan' | 'claude-code' | 'codex' | 'antigravity' | 'devin';
 
@@ -39,13 +40,31 @@ const KNOWN: {
   /** Absolute fallback paths checked when the command is not on PATH. */
   fallbacks?: string[];
 }[] = [
-  { id: 'claude-code', name: 'Claude Code', command: 'claude', supported: true, note: '' },
-  { id: 'codex', name: 'Codex', command: 'codex', supported: true, note: '' },
-  { id: 'antigravity', name: 'Antigravity', command: 'agy', supported: true, note: '' },
+  {
+    id: 'claude-code',
+    name: HARNESSES['claude-code'].name,
+    command: HARNESSES['claude-code'].command,
+    supported: true,
+    note: '',
+  },
+  {
+    id: 'codex',
+    name: HARNESSES.codex.name,
+    command: HARNESSES.codex.command,
+    supported: true,
+    note: '',
+  },
+  {
+    id: 'antigravity',
+    name: HARNESSES.antigravity.name,
+    command: HARNESSES.antigravity.command,
+    supported: true,
+    note: '',
+  },
   {
     id: 'devin',
-    name: 'Devin',
-    command: 'devin',
+    name: HARNESSES.devin.name,
+    command: HARNESSES.devin.command,
     supported: true,
     note: '',
     fallbacks: DEVIN_BUNDLE_PATHS,
