@@ -267,7 +267,7 @@ describe('project collaborator invitations', () => {
     expect(
       (
         await api(outsider.token, 'POST', `/api/projects/${projectId}/task-drafts`, {
-          tasks: [{ title: 'Hidden work' }],
+          tasks: [{ title: 'Hidden work', after: [] }],
         })
       ).status,
     ).toBe(404);
@@ -283,12 +283,20 @@ describe('project collaborator invitations', () => {
       ).status,
     ).toBe(400);
 
+    expect(
+      (
+        await api(collaborator.token, 'POST', `/api/projects/${projectId}/task-drafts`, {
+          tasks: [{ title: 'Ordering left implicit' }],
+        })
+      ).status,
+    ).toBe(400);
+
     const invalidOwner = await api(
       collaborator.token,
       'POST',
       `/api/projects/${projectId}/task-drafts`,
       {
-        tasks: [{ title: 'Hidden ownership', ownerId: outsider.id }],
+        tasks: [{ title: 'Hidden ownership', after: [], ownerId: outsider.id }],
       },
     );
     expect(invalidOwner.status).toBe(400);
@@ -303,6 +311,7 @@ describe('project collaborator invitations', () => {
           {
             title: 'Map the data model',
             detail: 'Name the tables and their ownership boundaries.',
+            after: [],
             ownerId: collaborator.id,
           },
           {
@@ -402,7 +411,10 @@ describe('project collaborator invitations', () => {
       'POST',
       `/api/projects/${projectId}/task-drafts`,
       {
-        tasks: [{ title: 'Override foundation' }, { title: 'Override follower', after: [0] }],
+        tasks: [
+          { title: 'Override foundation', after: [] },
+          { title: 'Override follower', after: [0] },
+        ],
       },
     );
     expect(created.status).toBe(201);

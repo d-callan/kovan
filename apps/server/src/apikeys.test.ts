@@ -154,7 +154,7 @@ describe('workspace API keys', () => {
     expect(
       (
         await api(reader, 'POST', `/api/projects/${defaultProject.id}/task-drafts`, {
-          tasks: [{ title: 'No access' }],
+          tasks: [{ title: 'No access', after: [] }],
         })
       ).status,
     ).toBe(403);
@@ -163,7 +163,7 @@ describe('workspace API keys', () => {
       'POST',
       `/api/projects/${defaultProject.id}/task-drafts`,
       {
-        tasks: [{ title: 'Controlled draft' }],
+        tasks: [{ title: 'Controlled draft', after: [] }],
       },
     );
     expect(drafted.status).toBe(201);
@@ -193,7 +193,7 @@ describe('workspace API keys', () => {
       'POST',
       `/api/projects/${defaultProject.id}/task-drafts`,
       {
-        tasks: [{ title: 'Controlled draft, absorbed' }],
+        tasks: [{ title: 'Controlled draft, absorbed', after: [] }],
       },
     );
     expect(absorbed.status).toBe(201);

@@ -437,6 +437,11 @@ export class TeamTools {
     const raw = Array.isArray(args['tasks']) ? (args['tasks'] as Record<string, unknown>[]) : [];
     if (raw.length === 0) return { text: 'Give at least one task.', isError: true };
     if (raw.length > 20) return { text: 'Propose at most 20 tasks in one batch.', isError: true };
+    if (raw.some((task) => !Array.isArray(task['after'])))
+      return {
+        text: 'Every task needs an explicit after array. Use [] only when it can start independently; list the positions of every task it must wait for otherwise.',
+        isError: true,
+      };
     const { project } = await this.brain.request<{
       project: { orgId: string; isDefault: boolean };
     }>('GET', `/api/projects/${session.projectId}`);
@@ -789,7 +794,7 @@ export class TeamTools {
       ),
       tool(
         'propose_task_breakdown',
-        "Propose breaking this task's project into implementation tasks, with a detailed brief, ordering and suggested owner for each. Drafts are created for people to review and never execute by themselves. Use when the person asks for project work decomposition. Don't use it for steps inside this execution task; use propose_split for those.",
+        "Propose breaking this task's project into implementation tasks, with a detailed brief, explicit dependency ordering and suggested owner for each. Drafts are created for people to review and never execute by themselves. Use when the person asks for project work decomposition. Don't use it for steps inside this execution task; use propose_split for those.",
         obj(
           {
             tasks: {
@@ -805,7 +810,7 @@ export class TeamTools {
                     type: 'array',
                     items: { type: 'number' },
                     description:
-                      'Zero-based positions of tasks in this batch that must finish or be archived before it starts',
+                      'Required ordering decision: zero-based positions of tasks in this batch that must finish or be archived before it starts; use [] only when it can start independently',
                   },
                   owner: {
                     type: 'string',
@@ -813,7 +818,7 @@ export class TeamTools {
                       'Optional exact name or GitHub username of the project participant, organization member, or eligible workspace member suggested as accountable owner',
                   },
                 },
-                ['title'],
+                ['title', 'after'],
               ),
             },
           },

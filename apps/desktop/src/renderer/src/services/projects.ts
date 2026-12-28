@@ -145,7 +145,7 @@ export async function postProjectMessage(projectId: string, body: string): Promi
 /** Creates draft task proposals in one batch; none of them starts executing. */
 export async function createProjectTaskDrafts(projectId: string, titles: string[]): Promise<void> {
   await request('POST', `/api/projects/${projectId}/task-drafts`, {
-    tasks: titles.map((title) => ({ title })),
+    tasks: titles.map((title) => ({ title, after: [] })),
   });
   await reloadProjectHome(projectId);
 }

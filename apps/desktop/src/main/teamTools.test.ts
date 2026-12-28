@@ -203,6 +203,7 @@ describe('TeamTools', () => {
           {
             title: 'Map the data model',
             detail: 'Name the tables and ownership.',
+            after: [],
             owner: 'orgmate',
           },
           {
@@ -234,6 +235,14 @@ describe('TeamTools', () => {
       ],
     });
 
+    const missingOrdering = await team.call(
+      'propose_task_breakdown',
+      { tasks: [{ title: 'Ordering left implicit' }] },
+      caller,
+    );
+    expect(missingOrdering.isError).toBe(true);
+    expect(missingOrdering.text).toContain('explicit after array');
+
     const cyclic = await team.call(
       'propose_task_breakdown',
       {
@@ -249,7 +258,7 @@ describe('TeamTools', () => {
     // Legacy workspace membership does not make someone ownable in a non-default project.
     const legacyOnly = await team.call(
       'propose_task_breakdown',
-      { tasks: [{ title: 'Owned by legacy member', owner: 'alice' }] },
+      { tasks: [{ title: 'Owned by legacy member', after: [], owner: 'alice' }] },
       caller,
     );
     expect(legacyOnly.isError).toBe(true);
@@ -257,7 +266,7 @@ describe('TeamTools', () => {
 
     const unknownOwner = await team.call(
       'propose_task_breakdown',
-      { tasks: [{ title: 'Owned incorrectly', owner: 'nobody' }] },
+      { tasks: [{ title: 'Owned incorrectly', after: [], owner: 'nobody' }] },
       caller,
     );
     expect(unknownOwner.isError).toBe(true);

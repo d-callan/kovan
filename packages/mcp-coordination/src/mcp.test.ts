@@ -45,6 +45,14 @@ describe('MCP protocol', () => {
     ]);
     // Every tool says when not to use it.
     for (const t of list.result.tools) expect(t.description).toMatch(/Don't|Only when|only for/);
+    const breakdown = list.result.tools.find((t) => t.name === 'propose_task_breakdown') as
+      | {
+          inputSchema: {
+            properties: { tasks: { items: { required: string[] } } };
+          };
+        }
+      | undefined;
+    expect(breakdown?.inputSchema.properties.tasks.items.required).toEqual(['title', 'after']);
 
     const call = await handleMessage(info(), {
       jsonrpc: '2.0',

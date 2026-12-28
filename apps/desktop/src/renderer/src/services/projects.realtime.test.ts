@@ -6,7 +6,7 @@ const on = vi.hoisted(() => vi.fn());
 
 vi.mock('./api', () => ({ api: { invoke, on } }));
 
-const { initProjects, mergeTaskDrafts, updateTaskDraft, updateTaskOwner } =
+const { createProjectTaskDrafts, initProjects, mergeTaskDrafts, updateTaskDraft, updateTaskOwner } =
   await import('./projects');
 const { getState, setState } = await import('../store');
 
@@ -60,6 +60,33 @@ describe('project home realtime task updates', () => {
 
     realtime({ type: 'session', session: task('elsewhere', 'ready', 'p2') });
     expect(getState().projectHome?.sessions.map((s) => s.id)).toEqual(['dependent']);
+  });
+});
+
+describe('manual draft creation', () => {
+  it('marks one-line manual drafts explicitly independent when posting them', async () => {
+    invoke.mockReset();
+    invoke.mockImplementation(async (_channel: string, method: string, path: string) => {
+      if (method === 'POST') return { sessions: [] };
+      if (method === 'GET' && path === '/api/projects/p1/home')
+        return {
+          project: null,
+          participants: [],
+          sessions: [],
+          activity: [],
+          messages: [],
+          plan: null,
+          graduation: null,
+        };
+      if (method === 'GET' && path === '/api/projects/p1/agent-requests') return { requests: [] };
+      throw new Error(`unexpected request ${method} ${path}`);
+    });
+
+    await createProjectTaskDrafts('p1', ['Independent manual draft']);
+
+    expect(invoke).toHaveBeenCalledWith('brain:request', 'POST', '/api/projects/p1/task-drafts', {
+      tasks: [{ title: 'Independent manual draft', after: [] }],
+    });
   });
 });
 
