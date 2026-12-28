@@ -10,7 +10,7 @@ export const ROLE_WORDS: Record<Role, string> = {
   viewer: 'a viewer: you can watch tasks and what the agents do',
   commenter: 'a commenter: you can watch and leave comments',
   editor: 'an editor: you can run agents and change the code',
-  owner: 'an owner: you can also manage people and billing',
+  owner: 'an owner: you can also manage people and settings',
 };
 
 /** Every action the server authorizes, mapped to the lowest role allowed to do it. */

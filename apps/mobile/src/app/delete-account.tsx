@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Keyboard, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { KeyboardScreen } from '../components/KeyboardScreen';
 import { Button, T } from '../components/ui';
-import { usd } from '../lib/board';
 import { t, useLocale } from '../lib/i18n';
 import { useSession } from '../lib/session';
 import { colors, fonts, MAX_FONT_SCALE, radius } from '../lib/theme';
@@ -91,7 +90,6 @@ export default function DeleteAccount() {
                 <T style={s.line}>
                   {t('What you wrote in shared workspaces (your comments and your agent lanes).')}
                 </T>
-                <T style={s.line}>{t('Your saved card and billing details.')}</T>
               </View>
               {(plan.kept.length > 0 || plan.orgsKept.length > 0) && (
                 <View style={s.card}>
@@ -120,44 +118,34 @@ export default function DeleteAccount() {
               )}
               <T muted style={s.note}>
                 {t("Repositories on GitHub and code on people's computers aren't touched.")}
-                {plan.unbilled > 0
-                  ? ` ${t(
-                      "Kovan billing usage not charged yet ({amount}) is charged to your card as the account is deleted (under $0.50, it's waived).",
-                      { amount: usd(plan.unbilled) },
-                    )}`
-                  : ''}
               </T>
-              {plan.blocker ? (
-                <T style={s.danger}>{plan.blocker}</T>
-              ) : (
-                <>
-                  <T style={s.line}>
-                    {t('Type {word} to confirm.').split('{word}')[0]}
-                    <T style={s.strong}>{WORD}</T>
-                    {t('Type {word} to confirm.').split('{word}')[1]}
-                  </T>
-                  <TextInput
-                    value={typed}
-                    onChangeText={setTyped}
-                    onFocus={reveal}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    maxFontSizeMultiplier={MAX_FONT_SCALE}
-                    placeholder={WORD}
-                    placeholderTextColor={colors.fg4}
-                    style={s.input}
-                    accessibilityLabel={t('Type {word} to confirm.', { word: WORD })}
-                    testID="delete-confirm"
-                  />
-                  <Button
-                    title={t('Delete my account')}
-                    kind="danger"
-                    busy={busy}
-                    disabled={typed.trim().toLowerCase() !== WORD}
-                    onPress={() => void remove()}
-                  />
-                </>
-              )}
+              <>
+                <T style={s.line}>
+                  {t('Type {word} to confirm.').split('{word}')[0]}
+                  <T style={s.strong}>{WORD}</T>
+                  {t('Type {word} to confirm.').split('{word}')[1]}
+                </T>
+                <TextInput
+                  value={typed}
+                  onChangeText={setTyped}
+                  onFocus={reveal}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  maxFontSizeMultiplier={MAX_FONT_SCALE}
+                  placeholder={WORD}
+                  placeholderTextColor={colors.fg4}
+                  style={s.input}
+                  accessibilityLabel={t('Type {word} to confirm.', { word: WORD })}
+                  testID="delete-confirm"
+                />
+                <Button
+                  title={t('Delete my account')}
+                  kind="danger"
+                  busy={busy}
+                  disabled={typed.trim().toLowerCase() !== WORD}
+                  onPress={() => void remove()}
+                />
+              </>
             </>
           )}
         </ScrollView>

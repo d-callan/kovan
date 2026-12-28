@@ -1,4 +1,4 @@
-import type { AgentSpendStats, BillingState, UsageSummary, Workspace } from '@kovan/shared';
+import type { AgentSpendStats, UsageSummary, Workspace } from '@kovan/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -10,7 +10,7 @@ import {
   View,
 } from 'react-native';
 import { KeyboardScreen } from '../components/KeyboardScreen';
-import { Bar, Button, Chip, T } from '../components/ui';
+import { Bar, Button, T } from '../components/ui';
 import { lastDays, usd } from '../lib/board';
 import { t, useLocale } from '../lib/i18n';
 import { useLive } from '../lib/live';
@@ -21,15 +21,14 @@ import { colors, fonts, radius, MAX_FONT_SCALE } from '../lib/theme';
 const DAYS = 30;
 
 /**
- * What agents cost: everything your apps reported over the last 30 days, Kovan's managed
- * usage against your allowance, and each workspace's monthly agent limit (its owner sets it).
+ * What agents cost: everything your apps reported over the last 30 days, and each workspace's
+ * monthly agent limit (its owner sets it).
  */
 export default function Spend() {
   useLocale();
   const { api } = useSession();
   const { board } = useLive();
   const [usage, setUsage] = useState<UsageSummary | null>(null);
-  const [billing, setBilling] = useState<BillingState | null>(null);
   const [limits, setLimits] = useState<Record<string, AgentSpendStats>>({});
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -44,9 +43,8 @@ export default function Spend() {
 
   const load = useCallback(async () => {
     try {
-      const [u, b, ...stats] = await Promise.all([
+      const [u, ...stats] = await Promise.all([
         api<UsageSummary>('GET', `/api/usage?days=${DAYS}`),
-        api<{ billing: BillingState }>('GET', '/api/billing').catch(() => null),
         ...board.workspaces.map((w) =>
           api<{ stats: AgentSpendStats }>('GET', `/api/workspaces/${w.id}/agent-spend`)
             .then((r) => [w.id, r.stats] as const)
@@ -54,7 +52,6 @@ export default function Spend() {
         ),
       ]);
       setUsage(u);
-      setBilling(b?.billing ?? null);
       setLimits(Object.fromEntries(stats.filter((x) => x !== null)));
       setError(null);
     } catch (e) {
@@ -94,7 +91,6 @@ export default function Spend() {
         >
           {error && <T style={{ color: colors.danger }}>{error}</T>}
           {usage && <Usage usage={usage} />}
-          {billing?.available && <Managed billing={billing} />}
           {board.workspaces.length > 0 && (
             <View style={s.card}>
               <T style={s.title}>{t('Agent limits this month')}</T>
@@ -178,58 +174,6 @@ function Usage({ usage }: { usage: UsageSummary }) {
           ))}
         </>
       )}
-    </View>
-  );
-}
-
-function Managed({ billing }: { billing: BillingState }) {
-  const share = billing.allowance ? billing.spent / billing.allowance : 0;
-  return (
-    <View style={s.card}>
-      <View style={s.head}>
-        <T style={[s.title, { flex: 1 }]}>{t('Kovan billing')}</T>
-        {billing.status === 'past_due' ? (
-          <Chip color={colors.danger}>{t('payment failed')}</Chip>
-        ) : billing.ready ? (
-          <Chip color={colors.okSoft}>{t('on')}</Chip>
-        ) : (
-          <Chip>{t('off')}</Chip>
-        )}
-      </View>
-      {billing.reason && !billing.ready && (
-        <T muted style={s.note}>
-          {billing.reason}
-        </T>
-      )}
-      {billing.consentAt && (
-        <>
-          <View style={s.head}>
-            <T style={{ flex: 1 }}>
-              {usd(billing.spent)}
-              <T muted>
-                {billing.uncapped
-                  ? ` ${t('spent, no limit')}`
-                  : ` ${t('of {amount}', { amount: usd(billing.allowance ?? 0) })}`}
-              </T>
-            </T>
-          </View>
-          {!billing.uncapped && <Bar share={share} budget />}
-          <Line label={t('Not charged yet')} cost={billing.unbilled} />
-          {billing.card && (
-            <View style={s.line}>
-              <T muted style={{ flex: 1 }}>
-                {t('Card')}
-              </T>
-              <T mono style={s.small}>
-                {billing.card.brand} ···· {billing.card.last4}
-              </T>
-            </View>
-          )}
-        </>
-      )}
-      <T muted style={s.note}>
-        {t('The allowance and the card are changed on the desktop: Settings, Billing & usage.')}
-      </T>
     </View>
   );
 }

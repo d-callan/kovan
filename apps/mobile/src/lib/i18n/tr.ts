@@ -92,14 +92,11 @@ export const tr: Readonly<Record<string, string>> = {
     'Yalnızca sizin bulunduğunuz çalışma alanları; görevleri, dökümleri ve YZ ekip arkadaşlarıyla birlikte:',
   'What you wrote in shared workspaces (your comments and your agent lanes).':
     'Paylaşılan çalışma alanlarında yazdıklarınız (yorumlarınız ve ajan şeritleriniz).',
-  'Your saved card and billing details.': 'Kayıtlı kartınız ve fatura bilgileriniz.',
   'Stays for the others': 'Diğerleri için kalanlar',
   ': {name} becomes its owner.': ': sahibi {name} olur.',
   'Organization {name}: {owner} becomes its owner.': '{name} kuruluşu: sahibi {owner} olur.',
   "Repositories on GitHub and code on people's computers aren't touched.":
     "GitHub'daki depolara ve kişilerin bilgisayarlarındaki koda dokunulmaz.",
-  "Kovan billing usage not charged yet ({amount}) is charged to your card as the account is deleted (under $0.50, it's waived).":
-    'Kovan üzerinden ödemede henüz tahsil edilmemiş kullanım ({amount}) hesap silinirken kartınızdan çekilir ($0.50 altındaysa alınmaz).',
   'Type {word} to confirm.': 'Onaylamak için {word} yazın.',
   'Delete my account': 'Hesabımı sil',
   // Workspaces
@@ -492,16 +489,9 @@ export const tr: Readonly<Record<string, string>> = {
   'BY MODEL': 'MODELE GÖRE',
   'BY WORKSPACE': 'ÇALIŞMA ALANINA GÖRE',
   'Outside workspaces': 'Çalışma alanları dışında',
-  'Kovan billing': 'Kovan üzerinden ödeme',
-  'payment failed': 'ödeme başarısız',
   on: 'açık',
   off: 'kapalı',
-  'spent, no limit': 'harcandı, limit yok',
   'of {amount}': '/ {amount}',
-  'Not charged yet': 'Henüz tahsil edilmedi',
-  Card: 'Kart',
-  'The allowance and the card are changed on the desktop: Settings, Billing & usage.':
-    'Kullanım hakkı ve kart masaüstü uygulamasından değiştirilir: Ayarlar, Ödeme ve kullanım.',
   'No monthly limit now.': 'Artık aylık limit yok.',
   'Monthly limit: {amount}.': 'Aylık limit: {amount}.',
   'Monthly agent limit for {workspace}, in dollars':
@@ -550,8 +540,8 @@ export const tr: Readonly<Record<string, string>> = {
   'a commenter: you can watch and leave comments': 'yorumcu; izleyebilir ve yorum bırakabilirsiniz',
   'an editor: you can run agents and change the code':
     'düzenleyici; ajan çalıştırabilir ve kodu değiştirebilirsiniz',
-  'an owner: you can also manage people and billing':
-    'sahip; ayrıca kişileri ve ödemeyi yönetebilirsiniz',
+  'an owner: you can also manage people and settings':
+    'sahip; ayrıca kişileri ve ayarları yönetebilirsiniz',
   // From @kovan/shared: notification kinds (Account)
   'Your agent waits for a yes before acting.': 'Ajanınız bir şey yapmadan önce onay bekliyor.',
   'Task approvals': 'Görev onayları',

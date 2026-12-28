@@ -104,17 +104,6 @@ mountSession(root, 'Account', ({ user, orgs }, view) => {
         h('a', { class: 'btn btn-secondary', href: '/download/#phone' }, 'Phone app'),
       ),
     ),
-    h(
-      'section',
-      { class: 'panel' },
-      h('div', { class: 'panel-head' }, h('h2', {}, 'Billing and usage')),
-      h(
-        'p',
-        { class: 'panel-text' },
-        'Your monthly limit, saved card, invoices and the last 30 days of models paid through Kovan.',
-      ),
-      h('a', { class: 'btn btn-primary', href: '/account/billing/' }, 'Open billing'),
-    ),
     deletion(view.reload),
     h('div', { class: 'actions' }, out),
     h(
@@ -149,7 +138,6 @@ function nameEditor(user: User): HTMLElement {
 }
 
 const WORD = 'delete';
-const usd = (n: number) => `$${n < 1 ? n.toFixed(4) : n.toFixed(2)}`;
 
 /**
  * Deleting the account (also the page app stores link to for it): what goes and what stays is
@@ -200,7 +188,6 @@ function confirmView(plan: AccountDeletionPlan, reload: () => void): HTMLElement
         )
       : null,
     h('li', {}, 'What you wrote in shared workspaces: your comments and your agent lanes.'),
-    h('li', {}, 'Your saved card and billing details.'),
   );
   const handed = [
     ...plan.kept.map((w) => (w.owner ? `${w.name}: ${w.owner.name} becomes its owner` : w.name)),
@@ -219,15 +206,8 @@ function confirmView(plan: AccountDeletionPlan, reload: () => void): HTMLElement
       'p',
       { class: 'note' },
       'Repositories on GitHub and code on people’s computers aren’t touched.',
-      plan.unbilled > 0
-        ? ` Kovan billing usage not charged yet (${usd(plan.unbilled)}) is charged to your card as the account is deleted (under $0.50, it’s waived).`
-        : '',
     ),
   );
-  if (plan.blocker) {
-    parts.push(h('p', { class: 'message bad' }, plan.blocker));
-    return parts;
-  }
   const input = h('input', {
     class: 'input',
     id: 'delete-word',
