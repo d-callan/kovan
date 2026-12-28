@@ -244,6 +244,40 @@ export const MachineSchema = z.object({
 });
 export type Machine = z.infer<typeof MachineSchema>;
 
+export interface MachineRunRequirements {
+  harness?: string | null;
+  model?: string | null;
+  resume?: boolean;
+  executable?: boolean;
+}
+
+export function machineCapabilityProblem(
+  machine: Machine,
+  requirements: MachineRunRequirements,
+): string | null {
+  const harness = requirements.harness ?? null;
+  const model = requirements.model ?? null;
+  const resume = requirements.resume === true;
+  const executable = requirements.executable === true;
+  if (!harness && !resume && !executable) return null;
+  if (harness) {
+    const agent = machine.agents.find((a) => a.name === harness);
+    if (!agent) return `${machine.name} does not advertise ${harness}.`;
+    if (!agent.ready) return `${machine.name} does not have a ready ${harness} account.`;
+    if (!agent.works) return `${machine.name} does not have ${harness} configured for work.`;
+    if (model && !agent.models.includes(model))
+      return `${machine.name} does not have ${harness} configured with model ${model}.`;
+    if (resume && !agent.resume) return `${machine.name} cannot resume ${harness} planning lanes.`;
+    return null;
+  }
+  const runnable = machine.agents.filter((a) => a.ready && a.works);
+  if (executable && runnable.length === 0)
+    return `${machine.name} has no ready harness configured for work.`;
+  if (resume && !runnable.some((a) => a.resume))
+    return `${machine.name} has no configured resumable planning harness.`;
+  return null;
+}
+
 /** Where work runs: a machine's id, or "auto" for the least busy one holding the repository. */
 export const MachineChoiceSchema = z.union([z.string().uuid(), z.literal('auto')]);
 

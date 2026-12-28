@@ -753,7 +753,7 @@ describe('project collaborator invitations', () => {
       name: 'alice-laptop',
       platform: 'linux-x64',
       slots: 2,
-      agents: [{ name: 'antigravity', version: '1.0.0', ready: true }],
+      agents: [{ name: 'antigravity', version: '1.0.0', ready: true, works: true, resume: true }],
       repos: [{ remote: 'github.com/acme/lab', path: '/home/alice/lab' }],
     });
     expect(machine.status).toBe(200);
@@ -1009,7 +1009,7 @@ describe('project collaborator invitations', () => {
       name: 'alice-req-laptop',
       platform: 'linux-x64',
       slots: 2,
-      agents: [{ name: 'antigravity', version: '1.0.0', ready: true }],
+      agents: [{ name: 'antigravity', version: '1.0.0', ready: true, works: true, resume: true }],
       repos: [{ remote: 'github.com/acme/lab', path: '/home/alice/lab' }],
     });
     expect(machine.status).toBe(200);

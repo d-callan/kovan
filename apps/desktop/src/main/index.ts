@@ -279,6 +279,12 @@ const flow = new LaneFlow({
   bindings,
   contexts: () => [...contexts.values()],
   settings: () => settings.get(),
+  harnessReady: async (harness) => {
+    if (harness === 'kovan') return true;
+    const [agents, accounts] = await Promise.all([externalAgents(), agentAccounts.list()]);
+    const detected = agents.find((agent) => agent.id === harness);
+    return Boolean(detected?.supported && accounts.some((account) => account.harness === harness));
+  },
   checkout: async (session) =>
     (
       await checkouts.ensure({

@@ -1,4 +1,11 @@
-import type { Handoff, Outcome, ServerMessage, Task } from '@kovan/shared';
+import {
+  HARNESS_RESUME,
+  type Handoff,
+  type Harness,
+  type Outcome,
+  type ServerMessage,
+  type Task,
+} from '@kovan/shared';
 import { randomUUID } from 'node:crypto';
 import type { SessionLink } from '../shared/agent.js';
 import type { TakeoverResult } from '../shared/api.js';
@@ -15,6 +22,8 @@ export interface LaneFlowDeps {
   settings: () => Promise<Settings>;
   /** The session's checkout on this machine, made when needed. */
   checkout: (session: Task) => Promise<string>;
+  /** Whether a harness has a usable local account/binary; missing means no extra information. */
+  harnessReady?: (harness: Harness) => Promise<boolean>;
 }
 
 function ago(iso: string | null): string {
@@ -172,18 +181,31 @@ export class LaneFlow {
   ) {
     const s = await this.deps.settings();
     const me = this.me()!;
-    const agent = execution
+    let agent = execution
       ? s.agentOrder.find(
           (step) =>
             step.harness === execution.harness &&
             (!execution.model || step.model === execution.model),
         )
-      : s.agentOrder[0];
+      : session.kind === 'planning'
+        ? undefined
+        : s.agentOrder[0];
+    if (!execution && session.kind === 'planning') {
+      for (const step of s.agentOrder) {
+        if (step.harness === 'kovan' || !HARNESS_RESUME[step.harness]) continue;
+        if ((await this.deps.harnessReady?.(step.harness)) ?? true) {
+          agent = step;
+          break;
+        }
+      }
+    }
     if (!agent)
       throw new Error(
         execution
           ? `${execution.harness} isn't configured on this machine for the assigned work.`
-          : 'Configure a runnable agent before joining a task.',
+          : session.kind === 'planning'
+            ? 'Configure a resumable harness before joining planning work.'
+            : 'Configure a runnable agent before joining a task.',
       );
     if (!session.participants.some((p) => p.userId === me.id && p.mode === 'join'))
       await this.deps.brain.request('POST', `/api/tasks/${session.id}/join`, {

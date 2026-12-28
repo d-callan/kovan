@@ -1,10 +1,12 @@
 import {
   can,
   canAdministerOrg,
+  machineCapabilityProblem,
   normalizeRepoUrl,
   type Machine,
   type MachineRun,
   type MachineHeartbeatSchema,
+  type MachineRunRequirements,
   type RegisterMachineSchema,
   type DelegateMachine,
 } from '@kovan/shared';
@@ -74,7 +76,6 @@ export function toMachineRun(row: MachineRunRow): MachineRun {
 }
 
 const repoKey = (remote: string) => normalizeRepoUrl(remote) ?? remote.trim();
-
 export interface MachineRunReport {
   run: MachineRun;
   /** Whether this call was the transition; duplicate reports don't retrigger side effects. */
@@ -221,13 +222,20 @@ export class Machines {
    * full — a stalled or dead run keeps its slot until the owner retries, reassigns or
    * cancels it, so capacity is never silently oversubscribed.
    */
-  async choose(workspaceId: string, userId: string, choice: string): Promise<string> {
+  async choose(
+    workspaceId: string,
+    userId: string,
+    choice: string,
+    requirements: MachineRunRequirements = {},
+  ): Promise<string> {
     const list = await this.list(workspaceId, userId);
     if (choice !== 'auto') {
       const m = list.find((x) => x.id === choice);
       if (!m) throw notFound('Machine not found');
       if (m.running >= m.slots)
         throw machineUnavailable(`${m.name} is busy (${m.running} of ${m.slots} slots in use).`);
+      const incapable = machineCapabilityProblem(m, requirements);
+      if (incapable) throw machineUnavailable(incapable);
       return m.id;
     }
     const [ws] = await this.db
@@ -236,14 +244,17 @@ export class Machines {
       .where(eq(workspaces.id, workspaceId));
     const repo = ws?.repoUrl ?? null;
     const holding = list.filter((m) => !repo || m.repos.some((r) => r.remote === repo));
-    const free = holding.filter((m) => m.online && m.running < m.slots);
-    const queueable = holding.filter((m) => m.running < m.slots);
+    const capable = holding.filter((m) => !machineCapabilityProblem(m, requirements));
+    const free = capable.filter((m) => m.online && m.running < m.slots);
+    const queueable = capable.filter((m) => m.running < m.slots);
     const pool = free.length > 0 ? free : queueable;
     if (pool.length === 0)
       throw machineUnavailable(
         holding.length === 0
           ? `No registered machine holds ${repo ?? 'this repository'}.`
-          : 'Every machine that holds the repository is busy.',
+          : capable.length === 0
+            ? `No machine that holds ${repo ?? 'this repository'} can run the requested work.`
+            : 'Every capable machine that holds the repository is busy.',
       );
     pool.sort(
       (a, b) =>
@@ -412,7 +423,11 @@ export class Machines {
       taskId,
       input.overrideDependencies,
     );
-    const machineId = await this.choose(session.workspaceId, userId, input.machine);
+    const machineId = await this.choose(session.workspaceId, userId, input.machine, {
+      harness: input.machineHarness,
+      model: input.machineModel,
+      executable: true,
+    });
     const now = new Date();
     return this.db.transaction(async (tx) => {
       const [existing] = await tx
@@ -521,13 +536,20 @@ export class Machines {
       throw conflict('The machine run is still active; wait for it or cancel it first.');
     if (row.status === 'succeeded') throw conflict('This machine run already finished.');
     const [session] = await this.db
-      .select({ workspaceId: sessions.workspaceId })
+      .select({ workspaceId: sessions.workspaceId, kind: sessions.kind })
       .from(sessions)
       .where(eq(sessions.id, taskId));
     if (!session) throw notFound('Task not found');
     const visible = await this.list(session.workspaceId, userId);
     const target = visible.find((m) => m.id === machineId);
     if (!target) throw notFound('Machine not found among your machines here.');
+    const incapable = machineCapabilityProblem(target, {
+      harness: row.harness,
+      model: row.model,
+      resume: session.kind === 'planning',
+      executable: row.instructions !== null,
+    });
+    if (incapable) throw machineUnavailable(incapable);
     // The same machine is a retry in place: the run already holds its slot there.
     if (target.id !== row.machineId && target.running >= target.slots)
       throw conflict(`${target.name} is busy (${target.running} of ${target.slots} slots in use).`);

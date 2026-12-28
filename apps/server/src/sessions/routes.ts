@@ -34,9 +34,10 @@ export function registerTaskRoutes(app: FastifyInstance, ctx: AppContext): void 
     userId: string,
     choice: string,
     projectScoped: boolean,
+    requirements: { harness?: string | null; model?: string | null; executable?: boolean } = {},
   ) => {
     if (!projectScoped) await authorize(ctx.db, workspaceId, userId, 'task.start');
-    return ctx.machines.choose(workspaceId, userId, choice);
+    return ctx.machines.choose(workspaceId, userId, choice, requirements);
   };
 
   app.get('/api/workspaces/:id/tasks', async (req) => {
@@ -58,7 +59,11 @@ export function registerTaskRoutes(app: FastifyInstance, ctx: AppContext): void 
         user.id,
         input,
         input.machine
-          ? await chooseMachine(workspaceId, user.id, input.machine, Boolean(input.projectId))
+          ? await chooseMachine(workspaceId, user.id, input.machine, Boolean(input.projectId), {
+              harness: input.machineHarness,
+              model: input.machineModel,
+              executable: Boolean(input.instructions),
+            })
           : null,
       ),
     }));

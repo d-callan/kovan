@@ -173,57 +173,67 @@ export const TaskSchema = z.object({
 });
 export type Task = z.infer<typeof TaskSchema>;
 
-export const StartTaskSchema = z.object({
-  /** The project this work belongs to; omit only for legacy workspace-scoped sessions. */
-  projectId: z.string().uuid().nullable().default(null),
-  title: z.string().trim().min(1).max(120),
-  /** The durable brief for the work; machine delegation uses it as the first instructions by default. */
-  detail: z.string().trim().max(8000).default(''),
-  branch: z.string().trim().min(1).max(200).nullable(),
-  /**
-   * New work is active by default because today's creation flow starts execution immediately.
-   * Planning/decomposition surfaces may deliberately create draft or ready tasks instead.
-   */
-  taskState: z.enum(['draft', 'ready', 'active']).default('active'),
-  /**
-   * The issue to work on. Without a `url`, a GitHub workspace's issue page is used, e.g.
-   * https://github.com/owner/repo/issues/12.
-   */
-  issue: z
-    .object({
-      number: z.number().int().positive(),
-      url: z
-        .string()
-        .url()
-        .max(500)
-        .refine((u) => u.startsWith('https://'), 'Must be an https address')
-        .optional(),
-    })
-    .nullable()
-    .default(null),
-  /** The first work instructions for an assigned machine connector. */
-  instructions: z.string().trim().min(1).max(8000).nullable().default(null),
-  /** The machine-side harness/model the first instructions should run with, when configured there. */
-  machineHarness: z.string().trim().min(1).max(40).nullable().default(null),
-  machineModel: z.string().trim().min(1).max(200).nullable().default(null),
-  /** Run it on a registered machine: its id, or "auto" to let Kovan choose. */
-  machine: z
-    .union([z.string().uuid(), z.literal('auto')])
-    .nullable()
-    .default(null),
-});
+export const StartTaskSchema = z
+  .object({
+    /** The project this work belongs to; omit only for legacy workspace-scoped sessions. */
+    projectId: z.string().uuid().nullable().default(null),
+    title: z.string().trim().min(1).max(120),
+    /** The durable brief for the work; machine delegation uses it as the first instructions by default. */
+    detail: z.string().trim().max(8000).default(''),
+    branch: z.string().trim().min(1).max(200).nullable(),
+    /**
+     * New work is active by default because today's creation flow starts execution immediately.
+     * Planning/decomposition surfaces may deliberately create draft or ready tasks instead.
+     */
+    taskState: z.enum(['draft', 'ready', 'active']).default('active'),
+    /**
+     * The issue to work on. Without a `url`, a GitHub workspace's issue page is used, e.g.
+     * https://github.com/owner/repo/issues/12.
+     */
+    issue: z
+      .object({
+        number: z.number().int().positive(),
+        url: z
+          .string()
+          .url()
+          .max(500)
+          .refine((u) => u.startsWith('https://'), 'Must be an https address')
+          .optional(),
+      })
+      .nullable()
+      .default(null),
+    /** The first work instructions for an assigned machine connector. */
+    instructions: z.string().trim().min(1).max(8000).nullable().default(null),
+    /** The machine-side harness/model the first instructions should run with, when configured there. */
+    machineHarness: z.string().trim().min(1).max(40).nullable().default(null),
+    machineModel: z.string().trim().min(1).max(200).nullable().default(null),
+    /** Run it on a registered machine: its id, or "auto" to let Kovan choose. */
+    machine: z
+      .union([z.string().uuid(), z.literal('auto')])
+      .nullable()
+      .default(null),
+  })
+  .refine((input) => !input.machineModel || input.machineHarness, {
+    message: 'machineModel requires machineHarness',
+    path: ['machineModel'],
+  });
 
-export const DelegateMachineSchema = z.object({
-  /** A person's explicit decision to start even though unfinished dependencies still block it. */
-  overrideDependencies: z.boolean().default(false),
-  /** The first instructions the machine connector executes for this task. */
-  instructions: z.string().trim().min(1).max(8000),
-  /** The machine-side harness/model the instructions should run with; null uses the machine's normal choice. */
-  machineHarness: z.string().trim().min(1).max(40).nullable().default(null),
-  machineModel: z.string().trim().min(1).max(200).nullable().default(null),
-  /** Run it on one of the caller's registered machines, or let Kovan choose the least busy one. */
-  machine: z.union([z.string().uuid(), z.literal('auto')]),
-});
+export const DelegateMachineSchema = z
+  .object({
+    /** A person's explicit decision to start even though unfinished dependencies still block it. */
+    overrideDependencies: z.boolean().default(false),
+    /** The first instructions the machine connector executes for this task. */
+    instructions: z.string().trim().min(1).max(8000),
+    /** The machine-side harness/model the instructions should run with; null uses the machine's normal choice. */
+    machineHarness: z.string().trim().min(1).max(40).nullable().default(null),
+    machineModel: z.string().trim().min(1).max(200).nullable().default(null),
+    /** Run it on one of the caller's registered machines, or let Kovan choose the least busy one. */
+    machine: z.union([z.string().uuid(), z.literal('auto')]),
+  })
+  .refine((input) => !input.machineModel || input.machineHarness, {
+    message: 'machineModel requires machineHarness',
+    path: ['machineModel'],
+  });
 export type DelegateMachine = z.infer<typeof DelegateMachineSchema>;
 
 export const JoinTaskSchema = z.object({

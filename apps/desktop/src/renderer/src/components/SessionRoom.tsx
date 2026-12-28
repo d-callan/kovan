@@ -1,5 +1,6 @@
 import {
   can,
+  machineCapabilityProblem,
   mayActOnLane,
   type LaneEvent,
   type Machine,
@@ -828,7 +829,9 @@ function SessionTab({ session }: { session: Task }) {
                   {moveTargets === null ? (
                     <span className="muted small">Loading your machines…</span>
                   ) : moveTargets.length === 0 ? (
-                    <span className="muted small">No other machine of yours is here.</span>
+                    <span className="muted small">
+                      No capable machine of yours can take this work.
+                    </span>
                   ) : (
                     <>
                       <select
@@ -867,7 +870,18 @@ function SessionTab({ session }: { session: Task }) {
                     setMoveTargets(null);
                     void loadMachines(`/api/workspaces/${session.workspaceId}`)
                       .then((list) => {
-                        const others = list.filter((m) => m.id !== session.machine?.id);
+                        const requirements = {
+                          harness: session.machineRun?.harness ?? null,
+                          model: session.machineRun?.model ?? null,
+                          resume: session.kind === 'planning',
+                          executable: session.machineRun?.instructions != null,
+                        };
+                        const others = list.filter(
+                          (m) =>
+                            m.id !== session.machine?.id &&
+                            m.running < m.slots &&
+                            !machineCapabilityProblem(m, requirements),
+                        );
                         setMoveTargets(others);
                         setMoveTarget(others[0]?.id ?? '');
                       })

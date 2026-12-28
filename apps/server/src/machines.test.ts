@@ -6,6 +6,7 @@ import { auth, connect, oauthLogin, startHarness, type Harness } from './test/ha
 
 let h: Harness;
 let alice: string; // owner
+let aliceId: string;
 let bob: string; // another owner
 let eve: string; // not a member
 let workspaceId: string;
@@ -58,15 +59,20 @@ const PI = {
   platform: 'linux-arm64',
   slots: 1,
   agents: [
-    { name: 'kovan', version: '0.9.0', ready: true },
-    { name: 'claude', version: '2.1.0', ready: true },
+    { name: 'kovan', version: '0.9.0', ready: true, works: true, models: ['auto'] },
+    { name: 'claude-code', version: '2.1.0', ready: true, works: true, models: ['sonnet'] },
   ],
   repos: [{ remote: 'git@github.com:acme/shop.git', path: '/home/pi/shop' }],
 };
 
 beforeAll(async () => {
   h = await startHarness();
-  alice = (await oauthLogin(h, 'github', 'alice', { providerUserId: '1', login: 'alice' })).token;
+  const aliceLogin = await oauthLogin(h, 'github', 'alice', {
+    providerUserId: '1',
+    login: 'alice',
+  });
+  alice = aliceLogin.token;
+  aliceId = aliceLogin.user.id;
   bob = (await oauthLogin(h, 'github', 'bob', { providerUserId: '2', login: 'bob' })).token;
   eve = (await oauthLogin(h, 'github', 'eve', { providerUserId: '9', login: 'eve' })).token;
   orgId = (await api(alice, 'GET', '/api/me')).body.orgs[0].id;
@@ -110,6 +116,7 @@ describe('machines', () => {
     const again = await register(piKey, { ...PI, slots: 1, agents: [PI.agents[0]] });
     expect(again.body.machine.id).toBe(id);
     expect(again.body.machine.agents).toHaveLength(1);
+    await api(piKey, 'POST', `/api/machines/${id}/heartbeat`, { agents: PI.agents });
     // The name is the machine's: another key can't take it.
     expect((await register(macKey, PI)).status).toBe(409);
     // A dispatch key isn't a machine.
@@ -183,6 +190,7 @@ describe('machines', () => {
         name: 'mac',
         platform: 'darwin-arm64',
         slots: 2,
+        agents: [{ name: 'kovan', version: '0.9.0', ready: true, works: true, models: ['auto'] }],
         repos: [{ remote: 'https://github.com/acme/shop', path: '/Users/me/shop' }],
       })
     ).body.machine;
@@ -222,6 +230,66 @@ describe('machines', () => {
     // Nobody outside the workspace learns anything about its machines.
     const outside = await start('Peek', 'auto', eve);
     expect(outside.status).toBe(404);
+  });
+
+  it('uses advertised execution capabilities when choosing machines', async () => {
+    await endAll();
+    const pi = (await machinesNow()).find((m) => m.name === 'pi')!;
+    const mac = (await machinesNow()).find((m) => m.name === 'mac')!;
+    await api(piKey, 'POST', `/api/machines/${pi.id}/heartbeat`, {});
+    await api(macKey, 'POST', `/api/machines/${mac.id}/heartbeat`, { agents: [] });
+    const withoutRunner = await api(alice, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
+      title: 'No runnable harness',
+      branch: 'kovan/no-runnable-harness',
+      machine: mac.id,
+      instructions: 'Try a machine with no configured harness.',
+    });
+    expect(withoutRunner.status).toBe(409);
+    expect(withoutRunner.body.error.message).toContain('no ready harness configured');
+
+    await api(macKey, 'POST', `/api/machines/${mac.id}/heartbeat`, {
+      agents: [
+        { name: 'claude-code', version: '2.1.0', ready: true, works: true, models: ['opus'] },
+        { name: 'antigravity', version: '1.0.0', ready: true, works: true, resume: true },
+      ],
+    });
+
+    const explicit = await api(alice, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
+      title: 'Wrong model explicit',
+      branch: 'kovan/wrong-model-explicit',
+      machine: mac.id,
+      instructions: 'Try the wrong model.',
+      machineHarness: 'claude-code',
+      machineModel: 'sonnet',
+    });
+    expect(explicit.status).toBe(409);
+    expect(explicit.body.error.message).toContain('model sonnet');
+
+    const made = await api(founder, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
+      title: 'Capability choice',
+      branch: 'kovan/capability-choice',
+      machine: 'auto',
+      instructions: 'Use the capable machine.',
+      machineHarness: 'claude-code',
+      machineModel: 'sonnet',
+    });
+    expect(made.status).toBe(200);
+    expect(made.body.task.machine).toEqual({ id: pi.id, name: 'pi' });
+
+    expect(await h.ctx.machines.choose(workspaceId, aliceId, 'auto', { resume: true })).toBe(
+      mac.id,
+    );
+
+    const incapableAuto = await api(founder, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
+      title: 'Unavailable capability',
+      branch: 'kovan/unavailable-capability',
+      machine: 'auto',
+      instructions: 'Try a model no machine has configured.',
+      machineHarness: 'claude-code',
+      machineModel: 'missing-model',
+    });
+    expect(incapableAuto.status).toBe(409);
+    expect(incapableAuto.body.error.message).toContain('can run the requested work');
   });
 
   it('delegates a machineless ready task as its explicit activation', async () => {
@@ -669,12 +737,47 @@ describe('machines', () => {
     expect(started!.data.machineId).toBe(s.machine.id);
   });
 
+  it('refuses to reassign work to a machine without its required capabilities', async () => {
+    await endAll();
+    const pi = (await machinesNow()).find((m) => m.name === 'pi')!;
+    const mac = (await machinesNow()).find((m) => m.name === 'mac')!;
+    await api(piKey, 'POST', `/api/machines/${pi.id}/heartbeat`, { agents: PI.agents });
+    await api(macKey, 'POST', `/api/machines/${mac.id}/heartbeat`, { agents: [] });
+
+    const made = await api(founder, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
+      title: 'Capability move',
+      branch: 'kovan/capability-move',
+      machine: pi.id,
+      instructions: 'Move only to a capable machine.',
+      machineHarness: 'claude-code',
+      machineModel: 'sonnet',
+    });
+    expect(made.status).toBe(200);
+    const taskId = made.body.task.id as string;
+
+    const refused = await api(alice, 'POST', `/api/tasks/${taskId}/machine-reassign`, {
+      machine: mac.id,
+    });
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.message).toContain('does not advertise claude-code');
+    const unchanged = await api(founder, 'GET', `/api/tasks/${taskId}`);
+    expect(unchanged.body.task.machine).toEqual({ id: pi.id, name: 'pi' });
+
+    const retry = await api(alice, 'POST', `/api/tasks/${taskId}/machine-reassign`, {
+      machine: pi.id,
+    });
+    expect(retry.status).toBe(200);
+    expect(retry.body.task.machineRun).toMatchObject({ machineId: pi.id, attempt: 2 });
+  });
+
   it("reassigns stalled work to another of the owner's machines", async () => {
     await endAll();
     const pi = (await machinesNow()).find((m) => m.name === 'pi')!;
     const mac = (await machinesNow()).find((m) => m.name === 'mac')!;
     await api(piKey, 'POST', `/api/machines/${pi.id}/heartbeat`, {});
-    await api(macKey, 'POST', `/api/machines/${mac.id}/heartbeat`, {});
+    await api(macKey, 'POST', `/api/machines/${mac.id}/heartbeat`, {
+      agents: [{ name: 'kovan', version: '0.9.0', ready: true, works: true, models: ['auto'] }],
+    });
 
     const made = await start('Move me', pi.id);
     expect(made.status).toBe(200);

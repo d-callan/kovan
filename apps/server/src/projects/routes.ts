@@ -83,7 +83,9 @@ async function dispatchOne(
         set: { mode: 'join', hostId: sponsor.id, leftAt: null },
       });
     const access = await ctx.projects.require(projectId, sponsor.id);
-    const machineId = await ctx.machines.choose(access.project.workspaceId, sponsor.id, 'auto');
+    const machineId = await ctx.machines.choose(access.project.workspaceId, sponsor.id, 'auto', {
+      resume: true,
+    });
     const context = await ctx.projects.planningContext(projectId);
     const persona = agent.instructions ? `\n\n## Your role\n\n${agent.instructions}` : '';
     const instructions = [

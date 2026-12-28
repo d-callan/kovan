@@ -2,6 +2,9 @@ import { t } from '../i18n';
 import {
   TASK_LIFECYCLE_STATES,
   canMoveTaskLifecycle,
+  machineCapabilityProblem,
+  HARNESS_NAMES,
+  type Harness,
   type Machine,
   type Task,
   type TaskLifecycleState,
@@ -146,6 +149,8 @@ function DelegateTaskDialog({
   const blockerKey = blockers.map((dependency) => dependency.id).join('|');
   useEffect(() => setOverrideDependencies(false), [session.id, blockerKey]);
   const [machine, setMachine] = useState('auto');
+  const [machineHarness, setMachineHarness] = useState<string | null>(null);
+  const [machineModel, setMachineModel] = useState<string | null>(null);
   const [instructions, setInstructions] = useState(session.detail);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -162,8 +167,30 @@ function DelegateTaskDialog({
       live = false;
     };
   }, [session.workspaceId]);
+  const requirements = { harness: machineHarness, model: machineModel, executable: true };
+  const capable = (m: Machine) => !machineCapabilityProblem(m, requirements);
   const chosen = machines?.find((m) => m.id === machine) ?? null;
-  const usable = machines?.some((m) => m.running < m.slots) ?? false;
+  const harnesses = [
+    ...new Set(
+      (machines ?? []).flatMap((m) =>
+        m.agents.filter((agent) => agent.ready && agent.works).map((agent) => agent.name),
+      ),
+    ),
+  ];
+  const models = machineHarness
+    ? [
+        ...new Set(
+          (machines ?? []).flatMap(
+            (m) =>
+              m.agents.find((agent) => agent.name === machineHarness && agent.ready && agent.works)
+                ?.models ?? [],
+          ),
+        ),
+      ]
+    : [];
+  const usable = machines?.some((m) => m.running < m.slots && capable(m)) ?? false;
+  const chosenProblem = chosen ? machineCapabilityProblem(chosen, requirements) : null;
+  const chosenBusy = chosen ? chosen.running >= chosen.slots : false;
   const submit = () => {
     const text = instructions.trim();
     if (!text || busy) return;
@@ -171,6 +198,8 @@ function DelegateTaskDialog({
     void delegateMachineRun(session.id, {
       machine,
       instructions: text,
+      machineHarness,
+      machineModel,
       overrideDependencies,
     }).then((ok) => {
       setBusy(false);
@@ -206,12 +235,48 @@ function DelegateTaskDialog({
             <select className="select" value={machine} onChange={(e) => setMachine(e.target.value)}>
               <option value="auto">Choose for me</option>
               {(machines ?? []).map((m) => (
-                <option key={m.id} value={m.id} disabled={m.running >= m.slots}>
+                <option key={m.id} value={m.id} disabled={m.running >= m.slots || !capable(m)}>
                   {m.name} · {m.running}/{m.slots} slots{m.online ? '' : ' · offline, queues'}
+                  {!capable(m) ? ' · cannot run this choice' : ''}
                 </option>
               ))}
             </select>
           </label>
+          <label className="field-label">
+            Harness
+            <select
+              className="select"
+              value={machineHarness ?? ''}
+              onChange={(e) => {
+                setMachineHarness(e.target.value || null);
+                setMachineModel(null);
+              }}
+            >
+              <option value="">Machine's configured default</option>
+              {harnesses.map((harness) => (
+                <option key={harness} value={harness}>
+                  {HARNESS_NAMES[harness as Harness] ?? harness}
+                </option>
+              ))}
+            </select>
+          </label>
+          {machineHarness && (
+            <label className="field-label">
+              Model
+              <select
+                className="select"
+                value={machineModel ?? ''}
+                onChange={(e) => setMachineModel(e.target.value || null)}
+              >
+                <option value="">Configured model for this harness</option>
+                {models.map((model) => (
+                  <option key={model} value={model}>
+                    {model}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {machines === null ? (
             <p className="small muted">Loading your machines…</p>
           ) : machines.length === 0 ? (
@@ -223,7 +288,14 @@ function DelegateTaskDialog({
             <p className="small muted">
               {chosen
                 ? `${chosen.name} uses its configured agents; offline work waits for its connector.`
-                : 'Kovan picks the least busy of your machines that holds this repository.'}
+                : machineHarness
+                  ? 'Kovan picks the least busy capable machine that holds this repository.'
+                  : 'Kovan picks the least busy of your machines that holds this repository.'}
+            </p>
+          )}
+          {chosenProblem && (
+            <p className="small" style={{ color: 'var(--warn)' }}>
+              {chosenProblem}
             </p>
           )}
           {blockers.length > 0 && (
@@ -268,6 +340,8 @@ function DelegateTaskDialog({
               !instructions.trim() ||
               machines === null ||
               !usable ||
+              Boolean(chosenProblem) ||
+              chosenBusy ||
               (blockers.length > 0 && !overrideDependencies)
             }
           >
