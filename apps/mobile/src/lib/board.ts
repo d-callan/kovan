@@ -1,5 +1,6 @@
 import {
   can,
+  HARNESS_NAMES,
   mayActOnLane,
   type Action,
   type Handoff,
@@ -261,16 +262,8 @@ export function alertsOf(board: Board, userId: string | null, workspaceId?: stri
   return out;
 }
 
-const HARNESS_NAMES: Record<string, string> = {
-  antigravity: 'Antigravity',
-  devin: 'Devin',
-  kovan: 'Kovan',
-  'claude-code': 'Claude Code',
-  codex: 'Codex',
-};
-
 export const harnessName = (harness: string | null) =>
-  harness ? (HARNESS_NAMES[harness] ?? harness) : null;
+  harness ? (HARNESS_NAMES[harness as keyof typeof HARNESS_NAMES] ?? harness) : null;
 
 /** The agents at work in a session ("Kovan · Claude Code"), each named once. */
 export function harnessLine(session: Task): string {

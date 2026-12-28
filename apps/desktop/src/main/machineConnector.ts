@@ -1,10 +1,10 @@
 import { getRemoteUrl } from '@kovan/git-engine';
+import { HARNESS_RESUME } from '@kovan/shared';
 import type { Machine, MachineAgent, MachineRun, Task, Workspace } from '@kovan/shared';
 import { hostname } from 'node:os';
 import type { AgentAccount, AgentOption, ExternalHarness } from '../shared/agent.js';
 import { EXTERNAL_HARNESSES } from '../shared/agent.js';
 import type { ExternalAgent } from './harnesses/detect.js';
-import { HARNESS_RESUME } from './harnesses/acp.js';
 
 export interface MachineConnectorDeps {
   signedIn(): boolean;

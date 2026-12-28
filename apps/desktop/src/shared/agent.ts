@@ -1,3 +1,4 @@
+import { HARNESS_NAMES, type ExternalHarness, type Harness } from '@kovan/shared';
 import type {
   AgentEvent,
   ApprovalRequest,
@@ -68,38 +69,14 @@ export type ReadyFix = 'provider' | 'accounts' | 'install' | 'order' | 'wait';
 /** Whether a conversation's agent can take a turn now, said before anything is sent. */
 export type Readiness = { ready: true } | { ready: false; why: string; fix: ReadyFix };
 
-/** Who runs the conversation: Kovan's own agent, or one of the user's agent CLIs. */
-export type Harness = 'kovan' | 'claude-code' | 'codex' | 'antigravity' | 'devin';
-
-/** The agent CLIs Kovan can run, in chat and in the terminal. */
-export type ExternalHarness = Exclude<Harness, 'kovan'>;
-
-/** Every external harness Kovan can run, in the order they are offered in Settings. */
-export const EXTERNAL_HARNESSES = ['claude-code', 'codex', 'antigravity', 'devin'] as const;
-
-/** What the backing account is called for each external CLI. */
-export const ACCOUNT_PROVIDER: Record<ExternalHarness, string> = {
-  'claude-code': 'Claude',
-  codex: 'OpenAI',
-  antigravity: 'Antigravity',
-  devin: 'Devin',
-};
-
-export const HARNESS_NAMES: Record<Harness, string> = {
-  kovan: 'Kovan',
-  antigravity: 'Antigravity',
-  'claude-code': 'Claude Code',
-  codex: 'Codex',
-  devin: 'Devin',
-};
-
-/** How the person signs in to this computer's own CLI account from a terminal. */
-export const TERMINAL_SIGNIN: Record<ExternalHarness, string> = {
-  'claude-code': 'claude, then /login',
-  codex: 'codex login',
-  antigravity: 'agy login',
-  devin: 'devin auth login',
-};
+export {
+  ACCOUNT_PROVIDER,
+  EXTERNAL_HARNESSES,
+  HARNESS_NAMES,
+  TERMINAL_SIGNIN,
+  type ExternalHarness,
+  type Harness,
+} from '@kovan/shared';
 
 /** One step of the person's order: an agent and the model it starts with. */
 export interface AgentOption {
