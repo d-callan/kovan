@@ -214,6 +214,8 @@ export const StartSessionSchema = z.object({
 });
 
 export const DelegateMachineSchema = z.object({
+  /** A person's explicit decision to start even though unfinished dependencies still block it. */
+  overrideDependencies: z.boolean().default(false),
   /** The first instructions the machine connector executes for this task. */
   instructions: z.string().trim().min(1).max(8000),
   /** The machine-side harness/model the instructions should run with; null uses the machine's normal choice. */
@@ -228,6 +230,8 @@ export const JoinSessionSchema = z.object({
   mode: z.enum(['join', 'watch']),
   harness: z.string().max(40).nullable().default(null),
   model: z.string().max(200).nullable().default(null),
+  /** A person's explicit decision to pick the task up before its dependencies finish. */
+  overrideDependencies: z.boolean().default(false),
 });
 
 export const EndSessionSchema = z.object({

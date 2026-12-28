@@ -180,6 +180,30 @@ function useStick(dep: unknown) {
   return { ref, onScroll };
 }
 
+function DependencyOverrideChoice({
+  blockers,
+  checked,
+  onChange,
+}: {
+  blockers: Session[];
+  checked: boolean;
+  onChange(checked: boolean): void;
+}) {
+  return blockers.length === 0 ? null : (
+    <div className="dependency-override">
+      <span className="muted small">
+        {t('Waiting on {tasks}', {
+          tasks: blockers.map((dependency) => dependency.title).join(', '),
+        })}
+      </span>
+      <label className="dependency-override-check">
+        <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+        <span>{t('Start anyway before dependencies finish')}</span>
+      </label>
+    </div>
+  );
+}
+
 const RAIL_WIDTH = 270;
 
 /**
@@ -608,6 +632,9 @@ function SessionTab({ session }: { session: Session }) {
     joinChoices.find((o) => joinKey(o) === joinKeyChoice) ?? joinChoices[0] ?? null;
   const unfinished = useUnfinishedDependencies(session);
   const pickupBlocked = waitingToStart(session, unfinished);
+  const [overrideDependencies, setOverrideDependencies] = useState(false);
+  const blockerKey = unfinished.map((dependency) => dependency.id).join('|');
+  useEffect(() => setOverrideDependencies(false), [session.id, blockerKey]);
   const fixLabel =
     blocker?.fix === 'branch'
       ? `Switch to ${blocker.branch}`
@@ -687,13 +714,11 @@ function SessionTab({ session }: { session: Session }) {
           {me?.mode !== 'join' &&
             (joinChoice ? (
               <>
-                {pickupBlocked && (
-                  <span className="muted small">
-                    {t('Waiting on {tasks}', {
-                      tasks: unfinished.map((dependency) => dependency.title).join(', '),
-                    })}
-                  </span>
-                )}
+                <DependencyOverrideChoice
+                  blockers={pickupBlocked ? unfinished : []}
+                  checked={overrideDependencies}
+                  onChange={setOverrideDependencies}
+                />
                 <JoinAgentPicker
                   choices={joinChoices}
                   value={joinKey(joinChoice)}
@@ -701,8 +726,8 @@ function SessionTab({ session }: { session: Session }) {
                 />
                 <button
                   className="btn btn-primary btn-sm"
-                  disabled={room?.joining || pickupBlocked}
-                  onClick={() => void joinSession(session, joinChoice)}
+                  disabled={room?.joining || (pickupBlocked && !overrideDependencies)}
+                  onClick={() => void joinSession(session, joinChoice, '', overrideDependencies)}
                 >
                   <LogIn size={13} />{' '}
                   {room?.joining
@@ -1414,21 +1439,22 @@ function LaneJoinControl({ session, joining }: { session: Session; joining: bool
   const choice = choices.find((o) => joinKey(o) === key) ?? choices[0] ?? null;
   const unfinished = useUnfinishedDependencies(session);
   const pickupBlocked = waitingToStart(session, unfinished);
+  const [overrideDependencies, setOverrideDependencies] = useState(false);
+  const blockerKey = unfinished.map((dependency) => dependency.id).join('|');
+  useEffect(() => setOverrideDependencies(false), [session.id, blockerKey]);
   if (!choice) return <ConfigureAgentsButton />;
   return (
     <>
-      {pickupBlocked && (
-        <p className="muted small">
-          {t('Waiting on {tasks}', {
-            tasks: unfinished.map((dependency) => dependency.title).join(', '),
-          })}
-        </p>
-      )}
+      <DependencyOverrideChoice
+        blockers={pickupBlocked ? unfinished : []}
+        checked={overrideDependencies}
+        onChange={setOverrideDependencies}
+      />
       <JoinAgentPicker choices={choices} value={joinKey(choice)} onChange={setKey} />
       <button
         className="btn btn-primary"
-        disabled={joining || pickupBlocked}
-        onClick={() => void joinSession(session, choice)}
+        disabled={joining || (pickupBlocked && !overrideDependencies)}
+        onClick={() => void joinSession(session, choice, '', overrideDependencies)}
       >
         <LogIn size={14} />{' '}
         {joining

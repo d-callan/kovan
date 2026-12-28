@@ -119,7 +119,8 @@ export function registerMachineRoutes(app: FastifyInstance, ctx: AppContext): vo
     const input = DelegateMachineSchema.parse(req.body);
     const row = await sessions.visible(id, user.id);
     await sessions.authorizeSession(row, user.id, 'session.start');
-    await machines.delegate(id, user.id, input);
+    const delegated = await machines.delegate(id, user.id, input);
+    await sessions.recordTaskDependencyOverride(row, user.id, delegated.overriddenDependencies);
     return { session: await sessions.announce(id) };
   });
 

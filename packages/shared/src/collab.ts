@@ -268,6 +268,7 @@ export type ActivityKind =
   | 'task_lifecycle_changed'
   | 'task_draft_edited'
   | 'task_owner_changed'
+  | 'task_dependency_overridden'
   | 'approval_answered';
 
 /** One line of the session's activity feed ("Bob started a turn on his OpenAI subscription"). */

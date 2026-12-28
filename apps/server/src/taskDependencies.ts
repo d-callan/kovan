@@ -21,11 +21,19 @@ export async function unfinishedTaskDependencies(
     .map(({ id, title }) => ({ id, title }));
 }
 
-export async function requireTaskDependenciesFinished(db: Db, taskId: string): Promise<void> {
+/**
+ * Returns the dependencies still blocking activation. Unless the person explicitly overrides
+ * them, unfinished blockers are the machine-readable conflict the activation endpoints return.
+ */
+export async function requireTaskDependenciesFinished(
+  db: Db,
+  taskId: string,
+  override = false,
+): Promise<{ id: string; title: string }[]> {
   const unfinished = await unfinishedTaskDependencies(db, taskId);
-  if (unfinished.length === 0) return;
+  if (unfinished.length === 0 || override) return unfinished;
   const titles = unfinished.map((task) => `“${task.title}”`).join(', ');
   throw dependenciesUnfinished(
-    `This task cannot start until every dependency finishes or is archived: ${titles}.`,
+    `This task cannot start until every dependency finishes or is archived: ${titles}. Starting anyway must be an explicit dependency override.`,
   );
 }

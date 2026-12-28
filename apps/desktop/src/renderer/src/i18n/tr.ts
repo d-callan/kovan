@@ -1455,4 +1455,5 @@ export const TR: Readonly<Record<string, string>> = {
   'Save owner': 'Sorumluyu kaydet',
   Reassign: 'Yeniden ata',
   Assign: 'Ata',
+  'Start anyway before dependencies finish': 'Bağımlılıklar bitmeden yine de başlat',
 };

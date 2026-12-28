@@ -79,6 +79,7 @@ export interface MachineDelegationInput {
   instructions: string;
   machineHarness?: string | null;
   machineModel?: string | null;
+  overrideDependencies?: boolean;
 }
 
 /** Activates a machineless draft/ready task by sending its first instructions to a machine. */
@@ -92,6 +93,7 @@ export async function delegateMachineRun(
       instructions: input.instructions,
       machineHarness: input.machineHarness ?? null,
       machineModel: input.machineModel ?? null,
+      overrideDependencies: input.overrideDependencies ?? false,
     });
     toast('Sent the task to its machine.');
     return true;
@@ -466,6 +468,7 @@ export async function joinSession(
   session: Session,
   agent: AgentOption,
   firstInstruction = '',
+  overrideDependencies = false,
 ): Promise<boolean> {
   const local = localBlocker(session);
   if (local) {
@@ -498,6 +501,7 @@ export async function joinSession(
         mode: 'join',
         harness: agent.harness,
         model: agent.model,
+        overrideDependencies,
       },
     );
     patchRoom({ session: joined });

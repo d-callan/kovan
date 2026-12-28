@@ -132,13 +132,18 @@ function DraftReviewActions({ projectId, session }: { projectId: string; session
 function DelegateTaskDialog({
   projectId,
   session,
+  blockers,
   onClose,
 }: {
   projectId: string;
   session: Session;
+  blockers: Session[];
   onClose(): void;
 }) {
   const [machines, setMachines] = useState<Machine[] | null>(null);
+  const [overrideDependencies, setOverrideDependencies] = useState(false);
+  const blockerKey = blockers.map((dependency) => dependency.id).join('|');
+  useEffect(() => setOverrideDependencies(false), [session.id, blockerKey]);
   const [machine, setMachine] = useState('auto');
   const [instructions, setInstructions] = useState(session.detail);
   const [busy, setBusy] = useState(false);
@@ -165,6 +170,7 @@ function DelegateTaskDialog({
     void delegateMachineRun(session.id, {
       machine,
       instructions: text,
+      overrideDependencies,
     }).then((ok) => {
       setBusy(false);
       if (ok) {
@@ -219,6 +225,23 @@ function DelegateTaskDialog({
                 : 'Kovan picks the least busy of your machines that holds this repository.'}
             </p>
           )}
+          {blockers.length > 0 && (
+            <div className="choice-list">
+              <div className="choice-list-note">
+                {t('Waiting on {tasks}', {
+                  tasks: blockers.map((dependency) => dependency.title).join(', '),
+                })}
+              </div>
+              <label className="choice-list-row">
+                <input
+                  type="checkbox"
+                  checked={overrideDependencies}
+                  onChange={(e) => setOverrideDependencies(e.target.checked)}
+                />
+                <span>{t('Start anyway before dependencies finish')}</span>
+              </label>
+            </div>
+          )}
           <label className="field-label">
             First instructions
             <textarea
@@ -239,7 +262,13 @@ function DelegateTaskDialog({
           <button
             type="submit"
             className="btn btn-primary"
-            disabled={busy || !instructions.trim() || machines === null || !usable}
+            disabled={
+              busy ||
+              !instructions.trim() ||
+              machines === null ||
+              !usable ||
+              (blockers.length > 0 && !overrideDependencies)
+            }
           >
             {busy ? 'Delegating…' : 'Delegate and start'}
           </button>
@@ -739,11 +768,7 @@ export function ProjectView() {
                 {s.kind === 'task' &&
                   (s.taskState === 'draft' || s.taskState === 'ready') &&
                   !s.machine && (
-                    <button
-                      className="btn btn-sm"
-                      disabled={follows.length > 0}
-                      onClick={() => setDelegating(s)}
-                    >
+                    <button className="btn btn-sm" onClick={() => setDelegating(s)}>
                       {t('Delegate')}
                     </button>
                   )}
@@ -808,6 +833,7 @@ export function ProjectView() {
         <DelegateTaskDialog
           projectId={home.projectId}
           session={delegating}
+          blockers={unfinishedDependencies(delegating, home.sessions)}
           onClose={() => setDelegating(null)}
         />
       )}

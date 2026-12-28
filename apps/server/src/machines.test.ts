@@ -341,6 +341,58 @@ describe('machines', () => {
     });
   });
 
+  it('lets a person explicitly override dependency ordering for machine delegation', async () => {
+    await endAll();
+    const blocker = (
+      await api(alice, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+        title: 'Machine override foundation',
+        branch: 'kovan/machine-override-foundation',
+        taskState: 'draft',
+      })
+    ).body.session as { id: string };
+    const dependent = (
+      await api(alice, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+        title: 'Machine override follower',
+        branch: 'kovan/machine-override-follower',
+        taskState: 'ready',
+      })
+    ).body.session as { id: string };
+    await h.ctx.db
+      .insert(taskDependencies)
+      .values({ taskId: dependent.id, dependsOnTaskId: blocker.id });
+    const pi = (await machinesNow()).find((m) => m.name === 'pi')!;
+
+    const blocked = await api(alice, 'POST', `/api/sessions/${dependent.id}/machine-delegate`, {
+      machine: pi.id,
+      instructions: 'Start the follower early.',
+    });
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.error.code).toBe('dependencies_unfinished');
+
+    const delegated = await api(alice, 'POST', `/api/sessions/${dependent.id}/machine-delegate`, {
+      machine: pi.id,
+      instructions: 'Start the follower early, deliberately.',
+      overrideDependencies: true,
+    });
+    expect(delegated.status).toBe(200);
+    expect(delegated.body.session).toMatchObject({
+      taskState: 'active',
+      machine: { id: pi.id },
+    });
+    expect(delegated.body.session.machineRun).toMatchObject({
+      instructions: 'Start the follower early, deliberately.',
+      status: 'queued',
+    });
+    expect(
+      (await api(alice, 'GET', `/api/sessions/${dependent.id}/activity`)).body.activity.some(
+        (entry: { kind: string; text: string; detail: string | null }) =>
+          entry.kind === 'task_dependency_overridden' &&
+          entry.text === 'alice started the task before its dependencies finished' &&
+          entry.detail === '“Machine override foundation”',
+      ),
+    ).toBe(true);
+  });
+
   it('claims, leases, retries and completes first-class machine runs', async () => {
     await endAll();
     const made = await api(founder, 'POST', `/api/workspaces/${workspaceId}/sessions`, {

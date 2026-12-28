@@ -3640,6 +3640,21 @@ textarea.input {
   font: 12px/1.5 var(--font-mono);
 }
 
+.dependency-override {
+  display: flex;
+  flex-basis: 100%;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.dependency-override-check {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--fg2, var(--fg));
+  font-size: 12px;
+}
+
 .choice-list {
   display: flex;
   flex-direction: column;

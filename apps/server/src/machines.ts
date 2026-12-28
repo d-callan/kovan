@@ -82,6 +82,12 @@ export interface MachineRunReport {
   agentUserId: string | null;
 }
 
+export interface MachineDelegation {
+  run: MachineRun;
+  /** Unfinished dependencies the person explicitly chose to start before. */
+  overriddenDependencies: { id: string; title: string }[];
+}
+
 /**
  * Machines that run agents through an outbound connector. Each is owned by the person who
  * created its connector credential, reports what it has (agents, checkouts, slots) and when
@@ -380,7 +386,11 @@ export class Machines {
    * Gives a machineless draft/ready task its first delegated execution. Delegation is the
    * activation decision: the task leaves its preparatory state before the connector claims it.
    */
-  async delegate(sessionId: string, userId: string, input: DelegateMachine): Promise<MachineRun> {
+  async delegate(
+    sessionId: string,
+    userId: string,
+    input: DelegateMachine,
+  ): Promise<MachineDelegation> {
     const [session] = await this.db
       .select({
         id: sessions.id,
@@ -397,7 +407,11 @@ export class Machines {
       throw conflict('Only a draft or ready task can be delegated for its first machine run.');
     if (session.machineId)
       throw conflict('This task already has machine work; retry, reassign, or cancel that run.');
-    await requireTaskDependenciesFinished(this.db, sessionId);
+    const overriddenDependencies = await requireTaskDependenciesFinished(
+      this.db,
+      sessionId,
+      input.overrideDependencies,
+    );
     const machineId = await this.choose(session.workspaceId, userId, input.machine);
     const now = new Date();
     return this.db.transaction(async (tx) => {
@@ -429,7 +443,7 @@ export class Machines {
           updatedAt: now,
         })
         .where(eq(sessions.id, sessionId));
-      return toMachineRun(run!);
+      return { run: toMachineRun(run!), overriddenDependencies };
     });
   }
 

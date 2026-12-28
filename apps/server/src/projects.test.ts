@@ -396,6 +396,49 @@ describe('project collaborator invitations', () => {
     ).toBe(200);
   });
 
+  it('lets a person explicitly override dependency ordering when picking up a task', async () => {
+    const created = await api(
+      collaborator.token,
+      'POST',
+      `/api/projects/${projectId}/task-drafts`,
+      {
+        tasks: [{ title: 'Override foundation' }, { title: 'Override follower', after: [0] }],
+      },
+    );
+    expect(created.status).toBe(201);
+    const dependent = created.body.sessions[1];
+
+    const blocked = await api(collaborator.token, 'POST', `/api/sessions/${dependent.id}/join`, {
+      mode: 'join',
+      harness: 'kovan',
+      model: 'm',
+      overrideDependencies: false,
+    });
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.error.code).toBe('dependencies_unfinished');
+
+    const joined = await api(collaborator.token, 'POST', `/api/sessions/${dependent.id}/join`, {
+      mode: 'join',
+      harness: 'kovan',
+      model: 'm',
+      overrideDependencies: true,
+    });
+    expect(joined.status).toBe(200);
+    expect(joined.body.session.participants).toEqual(
+      expect.arrayContaining([expect.objectContaining({ userId: collaborator.id, mode: 'join' })]),
+    );
+    expect(
+      (
+        await api(collaborator.token, 'GET', `/api/sessions/${dependent.id}/activity`)
+      ).body.activity.some(
+        (entry: { kind: string; text: string; detail: string | null }) =>
+          entry.kind === 'task_dependency_overridden' &&
+          entry.text === 'Collaborator started the task before its dependencies finished' &&
+          entry.detail === '“Override foundation”',
+      ),
+    ).toBe(true);
+  });
+
   it('serves the project home to project people only: detail, participants, sessions, activity', async () => {
     const first = await api(collaborator.token, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
       projectId,

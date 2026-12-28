@@ -113,6 +113,12 @@ describe('startSession ready-task creation', () => {
     const ok = await joinSession(task, { harness: 'devin', model: 'default' });
 
     expect(ok).toBe(true);
+    expect(invoke).toHaveBeenCalledWith('brain:request', 'POST', '/api/sessions/s1/join', {
+      mode: 'join',
+      harness: 'devin',
+      model: 'default',
+      overrideDependencies: false,
+    });
     expect(sendPrompt).toHaveBeenCalledWith(
       'Cover the first-run path and acceptance criteria.',
       [],
@@ -135,7 +141,24 @@ describe('startSession ready-task creation', () => {
         instructions: 'Implement the ready task.',
         machineHarness: null,
         machineModel: null,
+        overrideDependencies: false,
       },
+    );
+  });
+
+  it('posts an explicit dependency override when the person chooses one', async () => {
+    const ok = await delegateMachineRun('s1', {
+      machine: 'm1',
+      instructions: 'Start before the dependency finishes.',
+      overrideDependencies: true,
+    });
+
+    expect(ok).toBe(true);
+    expect(invoke).toHaveBeenCalledWith(
+      'brain:request',
+      'POST',
+      '/api/sessions/s1/machine-delegate',
+      expect.objectContaining({ overrideDependencies: true }),
     );
   });
 });

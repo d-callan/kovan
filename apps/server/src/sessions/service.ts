@@ -260,6 +260,23 @@ export class SessionService {
       throw badRequest('The owner must be a person who can pick up work in this project.');
   }
 
+  /** Makes an explicit dependency override visible in the task's durable activity. */
+  async recordTaskDependencyOverride(
+    row: SessionRow,
+    userId: string,
+    blockers: { id: string; title: string }[],
+  ): Promise<void> {
+    if (blockers.length === 0) return;
+    const actor = await this.nameOf(userId);
+    await this.activity(
+      row,
+      userId,
+      'task_dependency_overridden',
+      `${actor} started the task before its dependencies finished`,
+      blockers.map((task) => `“${task.title}”`).join(', '),
+    );
+  }
+
   private async projectPrincipal(userId: string) {
     return actingPrincipal(this.db, userId);
   }
@@ -966,9 +983,14 @@ export class SessionService {
       );
     }
     if (row.status !== 'active') throw conflict('This task is no longer running');
+    let overriddenDependencies: { id: string; title: string }[] = [];
     if (input.mode === 'join') {
       if (row.taskState === 'draft' || row.taskState === 'ready')
-        await requireTaskDependenciesFinished(this.db, sessionId);
+        overriddenDependencies = await requireTaskDependenciesFinished(
+          this.db,
+          sessionId,
+          input.overrideDependencies,
+        );
       const [taken] = await this.db
         .select({ n: sql<number>`count(*)::int` })
         .from(sessionParticipants)
@@ -1003,6 +1025,7 @@ export class SessionService {
         },
       });
     if (input.mode === 'join' && input.model) this.lane(sessionId, userId).model = input.model;
+    await this.recordTaskDependencyOverride(row, userId, overriddenDependencies);
     // Opening the session again (or another window of it) isn't news; coming in, or switching
     // between watching and working, is.
     if (!before || before.leftAt || before.mode !== input.mode)
