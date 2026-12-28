@@ -37,7 +37,7 @@ export interface StartOptions {
 /** Wires config into a running context: database, migrations, mail, providers and the hub. */
 export async function createContext(config: Config, options: StartOptions = {}) {
   const { db, sql } = createDb(config.DATABASE_URL);
-  await runMigrations(db);
+  await runMigrations(db, sql);
   if (!config.ENCRYPTION_KEYS && config.NODE_ENV === 'development')
     console.warn(
       'ENCRYPTION_KEYS is not set: using a throwaway key. Stored transcripts and tokens become unreadable after a restart. See .env.example.',

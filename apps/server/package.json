@@ -11,7 +11,8 @@
     "build:monitor": "esbuild src/monitor/main.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist/monitor.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "db:generate": "drizzle-kit generate"
+    "db:generate": "drizzle-kit generate",
+    "db:check": "drizzle-kit check && node scripts/check-migrations.mjs"
   },
   "dependencies": {
     "@fastify/rate-limit": "^11.2.1",
