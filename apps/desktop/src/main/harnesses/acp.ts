@@ -28,25 +28,16 @@ export interface AcpHarnessSpec {
   launchModelFlag: boolean;
 }
 
-export const AGY_SPEC: AcpHarnessSpec = {
-  label: 'antigravity',
-  mcpInjection: 'session',
-  resumeMethod: 'resume',
-  closeOnExit: true,
-  launchModelFlag: false,
-};
-
-export const DEVIN_SPEC: AcpHarnessSpec = {
-  label: 'devin',
-  mcpInjection: 'devin-config',
-  resumeMethod: 'load',
-  closeOnExit: false,
-  launchModelFlag: true,
-};
-
 /** Kovan's permission modes as ACP mode ids, from the canonical harness capability matrix. */
 const MODE_MAP: Record<PermissionMode, string> = HARNESSES.antigravity.permissions.interactive;
 const DEVIN_MODE_MAP: Record<PermissionMode, string> = HARNESSES.devin.permissions.interactive;
+
+function acpSpec(label: 'antigravity' | 'devin'): AcpHarnessSpec {
+  return { label, ...HARNESSES[label].acp };
+}
+
+export const AGY_SPEC: AcpHarnessSpec = acpSpec('antigravity');
+export const DEVIN_SPEC: AcpHarnessSpec = acpSpec('devin');
 
 export interface AcpRunnerOptions {
   binary: string;

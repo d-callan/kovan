@@ -80,6 +80,12 @@ export const HARNESSES = {
     defaultModelChoice: 'Antigravity use its current model',
     models: ACP_MODELS,
     resume: true,
+    acp: {
+      mcpInjection: 'session',
+      resumeMethod: 'resume',
+      closeOnExit: true,
+      launchModelFlag: false,
+    },
   },
   devin: {
     name: 'Devin',
@@ -100,6 +106,12 @@ export const HARNESSES = {
     defaultModelChoice: 'Devin use its current model',
     models: ACP_MODELS,
     resume: true,
+    acp: {
+      mcpInjection: 'devin-config',
+      resumeMethod: 'load',
+      closeOnExit: false,
+      launchModelFlag: true,
+    },
   },
 } as const;
 

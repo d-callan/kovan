@@ -24,6 +24,9 @@ describe('harness descriptors', () => {
       expect(SIGNIN_FLOW[harness]).toBe(HARNESSES[harness].signinFlow);
       expect(DEFAULT_MODEL_CHOICE[harness]).toBe(HARNESSES[harness].defaultModelChoice);
       expect(HARNESSES[harness].permissions.mediation.length).toBeGreaterThan(20);
+      if (harness === 'antigravity' || harness === 'devin') {
+        expect(HARNESSES[harness].acp.resumeMethod).toMatch(/^(resume|load)$/);
+      }
     }
   });
 
