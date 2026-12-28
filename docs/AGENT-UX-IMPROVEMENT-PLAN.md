@@ -837,10 +837,10 @@ Implemented baseline:
 
 Remaining connector work:
 
-- Finish abandoned-claim recovery: lease sweeps should distinguish stale claims from active work and expose recoverable state. Explicit reassignment to another machine now exists alongside same-machine retry; what remains is any automatic sweep policy, which must reconcile connector-local lane state before re-queueing to avoid duplicate execution.
+- Abandoned-claim recovery now has a safe automatic sweep: stale claimed/running leases close as `lease_expired`, free their slots, and are announced without automatic requeueing, because the old lane may still be a zombie. Explicit same-machine retry and reassignment remain the recovery action after the owner reconciles that lane. Remaining: connector-local lane reconciliation before any automatic requeueing is even considered.
 - Decide offline assignment policy: queue work for a sleeping/offline machine or refuse it with a visible error; do not silently pretend execution started.
 - Add richer capability-aware machine selection and UX: pick harness/model/account-capable machines based on advertised capabilities rather than relying on first-fit/session defaults.
-- Make cancellation/reconnect races precise: duplicate connectors, process crashes after claim, machine sleep, checkout conflicts, and lane process identity need integration tests.
+- Make cancellation/reconnect races precise: lane process identity and cancellation acknowledgement now have regression coverage; duplicate connectors, process crashes after claim, machine sleep, and checkout conflicts still need integration tests.
 - Preserve the rule that account/provider credentials resolve locally on the host and never upload raw harness credentials.
 - Materialize multi-repository checkout/context maps when the repository model lands.
 - Distinguish local-only git credentials from explicitly provisioned relay/shared git credentials.
@@ -963,7 +963,7 @@ This review reflects the branch after the project-session authorization and mach
 2. **Workspace-wide realtime delivery is a bridge, not the final organization feed.** Project-linked session events now fan out per authorized recipient and reconnect journals use the same fresh checks. However, unlinked legacy workspace artifacts still require legacy workspace membership; full organization members who lack a legacy workspace seat do not receive those unrelated artifacts. This is deliberate isolation during the transition, but workspace/organization-level activity semantics still need a final project-centric design.
 3. **Machine completion is execution completion, not verified task success.** `turn_end` can mark a machine run ended; it does not prove tests passed, intent was satisfied, or the correct repository scope was respected.
 4. **Machine execution is task-centric but not yet multi-repo-aware.** `machine_runs` are one-per-task execution assignments with attempts folded into the same row. Multi-repo execution will require repo-qualified payloads and perhaps separating assignment attempts/history more explicitly.
-5. **Recovery is explicit but still narrow.** Owners can retry on the same machine, cancel work, and now reassign stalled/failed/queued work to another of their machines. Offline machines accept queued work instead of refusing it, and `auto` falls back to the least-loaded offline machine when nothing online is free. There is no automatic abandoned-claim sweep or rich capability-aware scheduling yet; capacity stays bounded by slots, so dead runs hold their slot until the owner acts.
+5. **Recovery is safer but still narrow.** Owners can retry on the same machine, cancel work, and reassign stalled/failed/queued work to another of their machines. Offline machines accept queued work instead of refusing it, and `auto` falls back to the least-loaded offline machine when nothing online is free. An automatic sweep now closes stale claimed/running leases as `lease_expired` and frees their slots without resurrecting possibly-zombie work; rich capability-aware scheduling and connector-local lane reconciliation remain absent.
 6. **Shared/team machine execution is absent.** Personal machines are deliberately owner-only. Product copy or demo flows that imply a teammate’s machine can run another person’s work are inaccurate until shared-machine grants exist.
 7. **External harness breadth is unproven operationally.** Fake ACP tests and integration architecture are valuable, but they are not evidence of a successful credentialed Devin/Claude/Codex/Antigravity run. Approval mediation, model selection, spend reporting, stop behavior, and error visibility remain harness-specific verification items.
 8. **Managed billing is now deleted end to end.** Normal desktop billing UX, server payment/managed-usage schema, services, routes, tests, terminal managed-provider fallback, website payment surfaces, and stale translation/copy are gone. Informational provider-reported usage remains observability, not a payment product.
@@ -973,7 +973,7 @@ This review reflects the branch after the project-session authorization and mach
 - **Security/product risk (partly mitigated):** machine/dispatch API keys are owner-scoped remote-execution credentials. The implementation correctly ties them to their creator, and the desktop key-management UI now makes that power explicit (scope descriptions, creation-time warnings, key-list flags). Remaining: consider narrower connector-only credentials so a machine connector does not need a key with broad workspace authority.
 - **High-priority correctness risk:** repository and credential authorization are still workspace-era concepts. Git relay/repository metadata need repository-scoped authorization and cross-organization negative tests during the repository refactor.
 - **Medium-priority consistency risk:** organization/project access now coexists with legacy workspace membership. This is a deliberate bridge, but every new route should use centralized project-aware authorization rather than copying legacy workspace checks.
-- **Medium-priority connector risk:** process identity and lane completion are correlated rather than strongly verified. A connector-local process id helps, but crash-after-claim, duplicate connector, machine sleep, and checkout-conflict behavior still need integration tests.
+- **Medium-priority connector risk:** connector-local process identity now prevents an old zombie lane from completing a newer attempt, and cancellation acknowledgement is covered. Crash-after-claim, duplicate connector, machine sleep, and checkout-conflict behavior still need integration tests.
 - **Store-asset gap:** obsolete swarm screenshot/video/demo assets were removed. Fresh direct-agent/machine-run screenshots and a review video still must be captured before mobile store submission.
 - **Low-priority structural debt:** core harness descriptor knowledge is now centralized in `@kovan/shared`; dynamic catalog response parsers and process orchestration remain near the desktop runners. Keep extending the descriptors as harness behavior is verified.
 - **Documentation health:** `docs/FEATURES.md` and `docs/HARNESS-INTEGRATION-PLAN.md` are historical/stale in important ways and are now labelled accordingly. Treat this plan plus the code/tests as the current source of truth.
@@ -983,7 +983,7 @@ This review reflects the branch after the project-session authorization and mach
 The branch is **not yet ready** for a real hosted lab pilot. The largest blockers, in order, are:
 
 1. connector credential narrowing (execution-scope UI warnings are done);
-2. automatic machine-recovery sweep policy (manual retry/reassign/offline queueing are done);
+2. connector-local lane reconciliation plus duplicate-connector/crash/sleep/checkout integration coverage;
 3. repository-scoped credential and metadata authorization;
 4. real credentialed external-harness smoke verification.
 
@@ -1108,7 +1108,7 @@ Finish the broader authorization boundary before expanding UI:
 
 First-class `machine_runs` records, atomic claiming, connector execution, lease heartbeats, cancellation, owner retry, and truthful harness/model resolution now exist. Harden the loop before building more UI around it:
 
-1. Finish reconnect/crash recovery for abandoned claims, duplicate connectors, machine sleep, and checkout conflicts. (Explicit reassignment and offline queueing are done: offline machines accept queued work within free slots, `auto` falls back to the least-loaded offline machine, and owners can move stalled work to another machine. Remaining: automatic sweep policy and connector-side lane reconciliation. Known narrow race: a zombie lane on the old machine that finishes after its replacement has started can end the new attempt early, because lane completion does not yet carry run-attempt/process identity — fixing that is part of the process/run identity work.)
+1. Finish reconnect/crash recovery for abandoned claims, duplicate connectors, machine sleep, and checkout conflicts. (Explicit reassignment, offline queueing, automatic stale-lease expiry, cancellation acknowledgement, and process/run identity are done: offline machines accept queued work within free slots, `auto` falls back to the least-loaded offline machine, owners can move stalled work to another machine, stale leases close without automatic resurrection, and an old zombie lane cannot complete a newer attempt. Remaining: connector-side lane reconciliation plus integration coverage for duplicate connectors, crash-after-claim, machine sleep, and checkout conflicts.)
 2. Expand host capability advertisement and use it for capability-aware machine choice without uploading account secrets.
 3. Prove the loop with one built-in and one external harness.
 
