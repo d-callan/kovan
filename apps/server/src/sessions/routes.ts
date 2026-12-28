@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   EndSessionSchema,
   JoinSessionSchema,
+  MergeTaskDraftsSchema,
   SessionChangesInputSchema,
   SessionPrSchema,
   StartSessionSchema,
@@ -99,6 +100,13 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
     const { id } = SessionParams.parse(req.params);
     const body = UpdateTaskDraftSchema.parse(req.body);
     return { session: await sessions.updateTaskDraft(id, user.id, body) };
+  });
+
+  app.post('/api/sessions/:id/task-draft/merge', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = SessionParams.parse(req.params);
+    const body = MergeTaskDraftsSchema.parse(req.body);
+    return { session: await sessions.mergeTaskDrafts(id, user.id, body) };
   });
 
   app.patch('/api/sessions/:id/task-owner', async (req) => {

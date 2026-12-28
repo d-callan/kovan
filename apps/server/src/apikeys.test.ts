@@ -188,6 +188,35 @@ describe('workspace API keys', () => {
         })
       ).status,
     ).toBe(200);
+    const absorbed = await api(
+      controller,
+      'POST',
+      `/api/projects/${defaultProject.id}/task-drafts`,
+      {
+        tasks: [{ title: 'Controlled draft, absorbed' }],
+      },
+    );
+    expect(absorbed.status).toBe(201);
+    expect(
+      (
+        await api(reader, 'POST', `/api/sessions/${draft.id}/task-draft/merge`, {
+          sourceIds: [absorbed.body.sessions[0].id],
+          title: 'Read-only merge',
+          detail: '',
+          ownerId: null,
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await api(controller, 'POST', `/api/sessions/${draft.id}/task-draft/merge`, {
+          sourceIds: [absorbed.body.sessions[0].id],
+          title: 'Controlled draft, merged',
+          detail: '',
+          ownerId: null,
+        })
+      ).status,
+    ).toBe(200);
     expect(
       (
         await api(reader, 'PATCH', `/api/sessions/${draft.id}/task-owner`, {

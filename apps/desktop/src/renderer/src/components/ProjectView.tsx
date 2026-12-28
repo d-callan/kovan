@@ -23,6 +23,7 @@ import {
   saveProjectPlan,
   reloadProjectHome,
   orgMemberCandidates,
+  mergeTaskDrafts,
   setTaskLifecycle,
   updateTaskDraft,
   updateTaskOwner,
@@ -508,6 +509,214 @@ function EditTaskDraftDialog({
   );
 }
 
+/** Combines the surviving draft's detail with the scope evidence of drafts selected for merge. */
+function composedMergedDetail(target: Session, sources: Session[]): string {
+  const parts = [];
+  if (target.detail.trim()) parts.push(target.detail.trim());
+  for (const source of sources) {
+    const detail = source.detail.trim();
+    parts.push(
+      detail ? `Merged from “${source.title}”:\n${detail}` : `Merged from “${source.title}”.`,
+    );
+  }
+  return parts.join('\n\n');
+}
+
+/**
+ * Merges draft proposals into the row's draft. The survivor stays a draft: the person decides
+ * the combined title/scope/owner here, and nothing executes or leaves the review workflow.
+ */
+function MergeTaskDraftDialog({
+  projectId,
+  session,
+  tasks,
+  ownerCandidates,
+  onClose,
+}: {
+  projectId: string;
+  session: Session;
+  tasks: Session[];
+  ownerCandidates: { id: string; name: string }[];
+  onClose(): void;
+}) {
+  const drafts = tasks.filter(
+    (candidate) =>
+      candidate.id !== session.id && candidate.kind === 'task' && candidate.taskState === 'draft',
+  );
+  const [sourceIds, setSourceIds] = useState<string[]>([]);
+  const [title, setTitle] = useState(session.title);
+  const [detail, setDetail] = useState(session.detail);
+  const [detailTouched, setDetailTouched] = useState(false);
+  const [ownerId, setOwnerId] = useState<string | null>(session.owner?.id ?? null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const selected = drafts.filter((candidate) => sourceIds.includes(candidate.id));
+  const mergedIds = new Set([session.id, ...sourceIds]);
+  const dependencyIds = [
+    ...new Set(
+      [session, ...selected]
+        .flatMap((task) => task.dependsOn)
+        .filter((dependencyId) => !mergedIds.has(dependencyId)),
+    ),
+  ];
+  const dependencyNames = dependencyIds.map(
+    (dependencyId) => tasks.find((task) => task.id === dependencyId)?.title ?? t('another task'),
+  );
+  const sourceOwnerNames = [
+    ...new Set(
+      selected.map((source) => source.owner?.name).filter((name): name is string => Boolean(name)),
+    ),
+  ];
+  const toggle = (taskId: string, checked: boolean) => {
+    const nextIds = checked
+      ? [...new Set([...sourceIds, taskId])]
+      : sourceIds.filter((id) => id !== taskId);
+    setSourceIds(nextIds);
+    if (!detailTouched) {
+      const nextSources = drafts.filter((candidate) => nextIds.includes(candidate.id));
+      setDetail(composedMergedDetail(session, nextSources));
+    }
+  };
+  const submit = () => {
+    const cleanTitle = title.trim();
+    if (!cleanTitle || sourceIds.length === 0 || detail.length > 8000 || busy) return;
+    setBusy(true);
+    setError(null);
+    mergeTaskDrafts(projectId, session.id, {
+      sourceIds,
+      title: cleanTitle,
+      detail: detail.trim(),
+      ownerId,
+    })
+      .then(onClose)
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div className="overlay modal-overlay" onMouseDown={onClose}>
+      <form
+        className="modal dialog"
+        onMouseDown={(e) => e.stopPropagation()}
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <DialogKeys onClose={onClose} />
+        <div className="modal-head">
+          <h2 className="modal-title">{t('Merge draft tasks')}</h2>
+          <p className="modal-desc">
+            {t(
+              'Combine other draft proposals into this one. The merged task stays a draft and does not start executing.',
+            )}
+          </p>
+          <button type="button" className="icon-btn modal-close" title="Close" onClick={onClose}>
+            <X size={15} />
+          </button>
+        </div>
+        <div className="dialog-body">
+          <div className="choice-list">
+            <div className="choice-list-head">
+              {t('Drafts to merge into “{title}”', { title: session.title })}
+            </div>
+            {drafts.length === 0 && (
+              <div className="choice-list-note">{t('No other draft tasks in this project.')}</div>
+            )}
+            {drafts.map((candidate) => (
+              <label key={candidate.id} className="choice-list-row">
+                <input
+                  type="checkbox"
+                  checked={sourceIds.includes(candidate.id)}
+                  onChange={(e) => toggle(candidate.id, e.target.checked)}
+                />
+                <span>
+                  {candidate.title}
+                  {candidate.owner && (
+                    <span className="muted small">
+                      {' '}
+                      · {t('Suggested owner: {name}', { name: candidate.owner.name })}
+                    </span>
+                  )}
+                </span>
+              </label>
+            ))}
+            <div className="choice-list-note">
+              {t(
+                'Their external dependencies are combined. Tasks waiting on a merged draft will wait on this one.',
+              )}
+            </div>
+          </div>
+          <label className="field-label">
+            {t('Merged task title')}
+            <input
+              className="input"
+              maxLength={120}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+          </label>
+          <label className="field-label">
+            {t('Merged details')}
+            <textarea
+              className="input"
+              rows={7}
+              placeholder={t('Scope, acceptance notes and context')}
+              value={detail}
+              onChange={(e) => {
+                setDetail(e.target.value);
+                setDetailTouched(true);
+              }}
+            />
+          </label>
+          {detail.length > 8000 && (
+            <p className="setting-desc danger-text">
+              {t('Merged details may be at most 8000 characters.')}
+            </p>
+          )}
+          <label className="field-label">
+            {t('Suggested owner')}
+            <select
+              className="input"
+              value={ownerId ?? ''}
+              onChange={(e) => setOwnerId(e.target.value || null)}
+            >
+              <option value="">{t('No suggested owner')}</option>
+              {ownerCandidates.map((candidate) => (
+                <option key={candidate.id} value={candidate.id}>
+                  {candidate.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {sourceOwnerNames.length > 0 && (
+            <p className="small muted">
+              {t('Merged drafts suggested owners: {names}', { names: sourceOwnerNames.join(', ') })}
+            </p>
+          )}
+          {dependencyNames.length > 0 && (
+            <p className="small muted">
+              {t('Combined dependencies: {tasks}', { tasks: dependencyNames.join(', ') })}
+            </p>
+          )}
+          {error && <p className="setting-desc danger-text">{error}</p>}
+        </div>
+        <div className="dialog-foot">
+          <button type="button" className="btn" onClick={onClose}>
+            {t('Cancel')}
+          </button>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={busy || sourceIds.length === 0 || !title.trim() || detail.length > 8000}
+          >
+            {busy ? t('Merging…') : t('Merge drafts')}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 /** Turns plan or proposal text into draft tasks. Drafts execute nothing until a person acts. */
 function TaskDraftsDialog({
   projectId,
@@ -598,6 +807,7 @@ export function ProjectView() {
   const memberEntry = useStore((s) => (workspaceId ? s.members[workspaceId] : undefined));
   const [delegating, setDelegating] = useState<Session | null>(null);
   const [editing, setEditing] = useState<Session | null>(null);
+  const [merging, setMerging] = useState<Session | null>(null);
   const [assigning, setAssigning] = useState<Session | null>(null);
   const [orgOwners, setOrgOwners] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => {
@@ -750,9 +960,21 @@ export function ProjectView() {
                   </span>
                 </button>
                 {s.kind === 'task' && s.taskState === 'draft' && (
-                  <button className="btn btn-sm" onClick={() => setEditing(s)}>
-                    <Pencil size={12} /> {t('Edit')}
-                  </button>
+                  <>
+                    <button className="btn btn-sm" onClick={() => setEditing(s)}>
+                      <Pencil size={12} /> {t('Edit')}
+                    </button>
+                    {home.sessions.some(
+                      (candidate) =>
+                        candidate.id !== s.id &&
+                        candidate.kind === 'task' &&
+                        candidate.taskState === 'draft',
+                    ) && (
+                      <button className="btn btn-sm" onClick={() => setMerging(s)}>
+                        {t('Merge')}
+                      </button>
+                    )}
+                  </>
                 )}
                 {s.kind === 'task' && s.taskState !== 'draft' && s.taskState !== 'archived' && (
                   <button className="btn btn-sm" onClick={() => setAssigning(s)}>
@@ -844,6 +1066,15 @@ export function ProjectView() {
           tasks={home.sessions}
           ownerCandidates={ownerList}
           onClose={() => setEditing(null)}
+        />
+      )}
+      {merging && (
+        <MergeTaskDraftDialog
+          projectId={home.projectId}
+          session={merging}
+          tasks={home.sessions}
+          ownerCandidates={ownerList}
+          onClose={() => setMerging(null)}
         />
       )}
       {assigning && (

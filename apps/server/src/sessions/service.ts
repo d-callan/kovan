@@ -22,13 +22,14 @@ import {
   taskDependencyGraphHasCycle,
 } from '@kovan/shared';
 import { NO_PUSH, type PushSink } from '../push/service.js';
-import { and, asc, desc, eq, inArray, isNull, ne, sql, sum } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, ne, or, sql, sum } from 'drizzle-orm';
 import type { z } from 'zod';
 import type {
   EndSessionSchema,
   JoinSessionSchema,
   SessionChangesInputSchema,
   StartSessionSchema,
+  MergeTaskDraftsSchema,
   UpdateTaskDraftSchema,
   UpdateTaskOwnerSchema,
 } from '@kovan/shared';
@@ -78,6 +79,7 @@ export type SessionRow = typeof sessions.$inferSelect;
 type StartInput = z.infer<typeof StartSessionSchema>;
 type JoinInput = z.infer<typeof JoinSessionSchema>;
 type EndInput = z.infer<typeof EndSessionSchema>;
+type MergeTaskDraftsInput = z.infer<typeof MergeTaskDraftsSchema>;
 type UpdateTaskDraftInput = z.infer<typeof UpdateTaskDraftSchema>;
 type UpdateTaskOwnerInput = z.infer<typeof UpdateTaskOwnerSchema>;
 
@@ -1221,6 +1223,143 @@ export class SessionService {
 
     const actor = await this.nameOf(userId);
     await this.activity(row, userId, 'task_draft_edited', `${actor} edited the task proposal`);
+    return this.announce(sessionId);
+  }
+
+  /**
+   * Merges draft proposals into one surviving draft. The surviving proposal is still a draft:
+   * nothing starts, and its combined scope remains editable before acceptance. Dependencies are
+   * collapsed honestly — external prerequisites of every merged draft become prerequisites of the
+   * survivor, and work waiting on an absorbed draft now waits on the survivor instead.
+   */
+  async mergeTaskDrafts(
+    sessionId: string,
+    userId: string,
+    input: MergeTaskDraftsInput,
+  ): Promise<Session> {
+    const row = await this.row(sessionId);
+    await this.authorizeSession(row, userId, 'session.join');
+    if (row.kind !== 'task') throw badRequest('Planning presence has no draft task proposal');
+    if (row.taskState !== 'draft') throw conflict('Only draft task proposals can be merged.');
+    if (!row.projectId) throw badRequest('Only project task proposals can be merged.');
+    if (input.sourceIds.includes(sessionId))
+      throw badRequest('A draft cannot be merged into itself.');
+    const projectId = row.projectId;
+    await this.requireTaskOwnerEligible(projectId, input.ownerId);
+
+    const mergedIds = [sessionId, ...input.sourceIds];
+    const mergedSet = new Set(mergedIds);
+    const now = new Date();
+    const sources = await this.db.transaction(async (tx) => {
+      // Collapsing nodes rewrites edges across the project's graph, so serialize graph edits in
+      // the same way draft dependency editing does before validating the resulting graph.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${projectId}))`);
+      const sourceRows = await tx
+        .select()
+        .from(sessions)
+        .where(inArray(sessions.id, input.sourceIds));
+      if (
+        sourceRows.length !== input.sourceIds.length ||
+        sourceRows.some((source) => source.projectId !== projectId || source.kind !== 'task')
+      )
+        throw badRequest('Every merged proposal must be another draft task in this project.');
+      if (sourceRows.some((source) => source.taskState !== 'draft'))
+        throw conflict('Every merged proposal must still be a draft; reload and try again.');
+
+      const existingEdges = await tx
+        .select({
+          taskId: taskDependencies.taskId,
+          dependsOnTaskId: taskDependencies.dependsOnTaskId,
+        })
+        .from(taskDependencies)
+        .innerJoin(sessions, eq(sessions.id, taskDependencies.taskId))
+        .where(eq(sessions.projectId, projectId));
+
+      const survivingDependencies = new Set<string>();
+      for (const edge of existingEdges)
+        if (mergedSet.has(edge.taskId) && !mergedSet.has(edge.dependsOnTaskId))
+          survivingDependencies.add(edge.dependsOnTaskId);
+
+      const nextEdges: { taskId: string; dependsOnTaskId: string }[] = [];
+      const seen = new Set<string>();
+      const addEdge = (taskId: string, dependsOnTaskId: string) => {
+        if (taskId === dependsOnTaskId) return;
+        const key = `${taskId}:${dependsOnTaskId}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        nextEdges.push({ taskId, dependsOnTaskId });
+      };
+      for (const edge of existingEdges) {
+        const taskMerged = mergedSet.has(edge.taskId);
+        const dependencyMerged = mergedSet.has(edge.dependsOnTaskId);
+        if (!taskMerged && !dependencyMerged) addEdge(edge.taskId, edge.dependsOnTaskId);
+        // A task waiting on any absorbed proposal now waits on the combined proposal.
+        else if (!taskMerged && dependencyMerged) addEdge(edge.taskId, sessionId);
+      }
+      for (const dependsOnTaskId of survivingDependencies) addEdge(sessionId, dependsOnTaskId);
+      if (taskDependencyGraphHasCycle(nextEdges))
+        throw badRequest(
+          'Merging these drafts would create a dependency cycle; edit the ordering first.',
+        );
+
+      const [updated] = await tx
+        .update(sessions)
+        .set({
+          title: input.title,
+          detail: redactText(input.detail),
+          ownerId: input.ownerId,
+          updatedAt: now,
+        })
+        .where(and(eq(sessions.id, sessionId), eq(sessions.taskState, 'draft')))
+        .returning({ id: sessions.id });
+      if (!updated)
+        throw conflict('The task state changed while you were merging it; reload and try again.');
+      const archived = await tx
+        .update(sessions)
+        .set({
+          taskState: 'archived',
+          status: 'ended',
+          endedAt: now,
+          updatedAt: now,
+        })
+        .where(and(inArray(sessions.id, input.sourceIds), eq(sessions.taskState, 'draft')))
+        .returning({ id: sessions.id });
+      if (archived.length !== input.sourceIds.length)
+        throw conflict('A merged draft changed while you were merging it; reload and try again.');
+
+      await tx
+        .delete(taskDependencies)
+        .where(
+          or(
+            inArray(taskDependencies.taskId, mergedIds),
+            inArray(taskDependencies.dependsOnTaskId, mergedIds),
+          ),
+        );
+      const rewritten = nextEdges.filter(
+        (edge) => edge.taskId === sessionId || edge.dependsOnTaskId === sessionId,
+      );
+      if (rewritten.length > 0) await tx.insert(taskDependencies).values(rewritten);
+      return sourceRows;
+    });
+
+    const actor = await this.nameOf(userId);
+    const sourceTitles = sources.map((source) => `“${source.title}”`).join(', ');
+    for (const source of sources) {
+      await this.activity(
+        source,
+        userId,
+        'task_proposals_merged',
+        `${actor} merged this task proposal into “${input.title}”`,
+      );
+      await this.announce(source.id);
+    }
+    await this.activity(
+      row,
+      userId,
+      'task_proposals_merged',
+      `${actor} merged ${sources.length} task proposal${sources.length === 1 ? '' : 's'} into this one`,
+      sourceTitles,
+    );
     return this.announce(sessionId);
   }
 

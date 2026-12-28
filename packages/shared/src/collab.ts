@@ -267,6 +267,7 @@ export type ActivityKind =
   | 'task_rejected'
   | 'task_lifecycle_changed'
   | 'task_draft_edited'
+  | 'task_proposals_merged'
   | 'task_owner_changed'
   | 'task_dependency_overridden'
   | 'approval_answered';

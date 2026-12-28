@@ -271,6 +271,29 @@ export const UpdateTaskDraftSchema = z
   });
 export type UpdateTaskDraft = z.infer<typeof UpdateTaskDraftSchema>;
 
+/**
+ * Merges other draft proposals into the draft named by the route. Title, detail and owner are
+ * whole-proposal replacements so the person reviewing the merge decides the combined scope.
+ */
+export const MergeTaskDraftsSchema = z
+  .object({
+    sourceIds: z.array(z.string().uuid()).min(1).max(19),
+    title: z.string().trim().min(1).max(120),
+    detail: z.string().trim().max(8000),
+    ownerId: z.string().uuid().nullable(),
+  })
+  .check((ctx) => {
+    const sourceIds = ctx.value.sourceIds;
+    if (new Set(sourceIds).size !== sourceIds.length)
+      ctx.issues.push({
+        code: 'custom',
+        path: ['sourceIds'],
+        message: 'A draft cannot be merged into the same task twice.',
+        input: sourceIds,
+      });
+  });
+export type MergeTaskDrafts = z.infer<typeof MergeTaskDraftsSchema>;
+
 /** A machine's view of a live session's changes: everything since the base branch, new files too. */
 export const SessionChangesInputSchema = z.object({
   diff: z.string().max(400_000).nullable(),

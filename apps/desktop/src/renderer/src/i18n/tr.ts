@@ -1456,4 +1456,22 @@ export const TR: Readonly<Record<string, string>> = {
   Reassign: 'Yeniden ata',
   Assign: 'Ata',
   'Start anyway before dependencies finish': 'Bağımlılıklar bitmeden yine de başlat',
+  Merge: 'Birleştir',
+  'Merge draft tasks': 'Taslak görevleri birleştir',
+  'Combine other draft proposals into this one. The merged task stays a draft and does not start executing.':
+    'Diğer taslak önerilerini bununla birleştirin. Birleşen görev taslak kalır ve yürütme başlamaz.',
+  'Drafts to merge into “{title}”': '“{title}” içine birleştirilecek taslaklar',
+  'No other draft tasks in this project.': 'Bu projede başka taslak görev yok.',
+  'Their external dependencies are combined. Tasks waiting on a merged draft will wait on this one.':
+    'Dış bağımlılıkları birleştirilir. Birleştirilen taslağı bekleyen görevler bunu bekler.',
+  'Merged task title': 'Birleşik görev başlığı',
+  'Merged details': 'Birleşik ayrıntılar',
+  'Merged details may be at most 8000 characters.':
+    'Birleşik ayrıntılar en fazla 8000 karakter olabilir.',
+  'another task': 'başka bir görev',
+  'Merged drafts suggested owners: {names}':
+    'Birleştirilen taslakların önerdiği sorumlular: {names}',
+  'Combined dependencies: {tasks}': 'Birleşik bağımlılıklar: {tasks}',
+  'Merging…': 'Birleştiriliyor…',
+  'Merge drafts': 'Taslakları birleştir',
 };

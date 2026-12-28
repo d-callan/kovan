@@ -6,7 +6,8 @@ const on = vi.hoisted(() => vi.fn());
 
 vi.mock('./api', () => ({ api: { invoke, on } }));
 
-const { initProjects, updateTaskDraft, updateTaskOwner } = await import('./projects');
+const { initProjects, mergeTaskDrafts, updateTaskDraft, updateTaskOwner } =
+  await import('./projects');
 const { getState, setState } = await import('../store');
 
 type RealtimeHandler = (message: ServerMessage) => void;
@@ -96,6 +97,47 @@ describe('draft proposal editing', () => {
         title: 'Revised proposal',
         detail: 'Build the small version first.',
         dependsOn: ['00000000-0000-4000-8000-000000000001'],
+        ownerId: null,
+      },
+    );
+    expect(invoke).toHaveBeenCalledWith('brain:request', 'GET', '/api/projects/p1/home');
+  });
+});
+
+describe('draft proposal merging', () => {
+  it('posts the merge to the surviving draft endpoint and reloads the project home', async () => {
+    invoke.mockReset();
+    invoke.mockImplementation(async (_channel: string, method: string, path: string) => {
+      if (method === 'POST') return { session: task('target-draft', 'draft') };
+      if (method === 'GET' && path === '/api/projects/p1/home')
+        return {
+          project: null,
+          participants: [],
+          sessions: [],
+          activity: [],
+          messages: [],
+          plan: null,
+          graduation: null,
+        };
+      if (method === 'GET' && path === '/api/projects/p1/agent-requests') return { requests: [] };
+      throw new Error(`unexpected request ${method} ${path}`);
+    });
+
+    await mergeTaskDrafts('p1', 'target-draft', {
+      sourceIds: ['00000000-0000-4000-8000-000000000002'],
+      title: 'Combined proposal',
+      detail: 'Combined scope.',
+      ownerId: null,
+    });
+
+    expect(invoke).toHaveBeenCalledWith(
+      'brain:request',
+      'POST',
+      '/api/sessions/target-draft/task-draft/merge',
+      {
+        sourceIds: ['00000000-0000-4000-8000-000000000002'],
+        title: 'Combined proposal',
+        detail: 'Combined scope.',
         ownerId: null,
       },
     );

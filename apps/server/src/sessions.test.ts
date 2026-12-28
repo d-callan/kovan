@@ -1,6 +1,6 @@
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { sessionParticipants, transcriptChunks, users } from './db/schema.js';
+import { sessionParticipants, taskDependencies, transcriptChunks, users } from './db/schema.js';
 import { auth, connect, oauthLogin, startHarness, type Harness } from './test/harness.js';
 
 let h: Harness;
@@ -736,6 +736,154 @@ describe('sessions', () => {
           title: 'Too late',
           detail: '',
           dependsOn: [],
+          ownerId: null,
+        })
+      ).status,
+    ).toBe(409);
+  });
+
+  it('merges draft proposals without losing scope or dependency ordering', async () => {
+    const makeDraft = async (title: string) => {
+      const made = await api(alice, 'POST', `/api/workspaces/${workspaceId}/sessions`, {
+        title,
+        branch: null,
+        taskState: 'draft',
+      });
+      expect(made.status).toBe(200);
+      return made.body.session as { id: string; projectId: string };
+    };
+    const foundation = await makeDraft('Merge foundation');
+    const secondFoundation = await makeDraft('Merge second foundation');
+    const target = await makeDraft('Merge target');
+    const source = await makeDraft('Merge source');
+    const dependent = await makeDraft('Merge dependent');
+    await h.ctx.db.insert(taskDependencies).values([
+      { taskId: target.id, dependsOnTaskId: foundation.id },
+      { taskId: target.id, dependsOnTaskId: source.id },
+      { taskId: source.id, dependsOnTaskId: foundation.id },
+      { taskId: source.id, dependsOnTaskId: secondFoundation.id },
+      { taskId: dependent.id, dependsOnTaskId: source.id },
+      { taskId: dependent.id, dependsOnTaskId: target.id },
+    ]);
+
+    const merged = await api(alice, 'POST', `/api/sessions/${target.id}/task-draft/merge`, {
+      sourceIds: [source.id],
+      title: 'Combined merge proposal',
+      detail: 'Target scope.\n\nMerged source scope.\nOPENAI_API_KEY=abcdef123456',
+      ownerId: bob.id,
+    });
+    expect(merged.status).toBe(200);
+    expect(merged.body.session).toMatchObject({
+      id: target.id,
+      title: 'Combined merge proposal',
+      taskState: 'draft',
+      owner: { id: bob.id, name: 'bob' },
+    });
+    expect(new Set(merged.body.session.dependsOn)).toEqual(
+      new Set([foundation.id, secondFoundation.id]),
+    );
+    expect(merged.body.session.detail).toContain('OPENAI_API_KEY=[redacted]');
+    expect(merged.body.session.detail).not.toContain('abcdef123456');
+
+    const absorbed = await api(alice, 'GET', `/api/sessions/${source.id}`);
+    expect(absorbed.status).toBe(200);
+    expect(absorbed.body.session).toMatchObject({ taskState: 'archived', status: 'ended' });
+    const waiting = await api(alice, 'GET', `/api/sessions/${dependent.id}`);
+    expect(waiting.body.session.dependsOn).toEqual([target.id]);
+    const projectHome = await api(alice, 'GET', `/api/projects/${target.projectId}/home`);
+    expect(projectHome.status).toBe(200);
+    expect(projectHome.body.sessions.map((s: { id: string }) => s.id)).not.toContain(source.id);
+
+    const targetActivity = (await api(alice, 'GET', `/api/sessions/${target.id}/activity`)).body
+      .activity;
+    expect(
+      targetActivity.some(
+        (entry: { kind: string; text: string; detail: string | null }) =>
+          entry.kind === 'task_proposals_merged' &&
+          entry.text === 'alice merged 1 task proposal into this one' &&
+          entry.detail === '“Merge source”',
+      ),
+    ).toBe(true);
+    const sourceActivity = (await api(alice, 'GET', `/api/sessions/${source.id}/activity`)).body
+      .activity;
+    expect(
+      sourceActivity.some(
+        (entry: { kind: string; text: string }) =>
+          entry.kind === 'task_proposals_merged' &&
+          entry.text === 'alice merged this task proposal into “Combined merge proposal”',
+      ),
+    ).toBe(true);
+
+    // The merged drafts stay proposals: no lane, machine, or machine execution appears.
+    expect(merged.body.session.participants).toEqual([]);
+    expect(merged.body.session.machine).toBeNull();
+    expect(merged.body.session.machineRun).toBeNull();
+
+    // Collapsing ordering nodes must not hide a cycle the merge would create.
+    const cycleTarget = await makeDraft('Cycle merge target');
+    const cycleSource = await makeDraft('Cycle merge source');
+    const between = await makeDraft('Cycle merge between');
+    await h.ctx.db.insert(taskDependencies).values([
+      { taskId: cycleTarget.id, dependsOnTaskId: between.id },
+      { taskId: between.id, dependsOnTaskId: cycleSource.id },
+    ]);
+    const cycle = await api(alice, 'POST', `/api/sessions/${cycleTarget.id}/task-draft/merge`, {
+      sourceIds: [cycleSource.id],
+      title: 'Impossible merge',
+      detail: '',
+      ownerId: null,
+    });
+    expect(cycle.status).toBe(400);
+    expect(cycle.body.error.message).toContain('dependency cycle');
+
+    // Merging is proposal review, not a way to rewrite accepted work or for viewers to edit.
+    expect(
+      (
+        await api(carol, 'POST', `/api/sessions/${dependent.id}/task-draft/merge`, {
+          sourceIds: [cycleTarget.id],
+          title: 'Viewer merge',
+          detail: '',
+          ownerId: null,
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await api(alice, 'POST', `/api/sessions/${dependent.id}/task-draft/merge`, {
+          sourceIds: [dependent.id],
+          title: 'Self merge',
+          detail: '',
+          ownerId: null,
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await api(alice, 'POST', `/api/sessions/${dependent.id}/task-draft/merge`, {
+          sourceIds: [cycleSource.id, cycleSource.id],
+          title: 'Duplicate merge',
+          detail: '',
+          ownerId: null,
+        })
+      ).status,
+    ).toBe(400);
+    await api(alice, 'PATCH', `/api/sessions/${cycleTarget.id}/task-state`, { state: 'ready' });
+    expect(
+      (
+        await api(alice, 'POST', `/api/sessions/${dependent.id}/task-draft/merge`, {
+          sourceIds: [cycleTarget.id],
+          title: 'Accepted source merge',
+          detail: '',
+          ownerId: null,
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      (
+        await api(alice, 'POST', `/api/sessions/${cycleTarget.id}/task-draft/merge`, {
+          sourceIds: [cycleSource.id],
+          title: 'Too late',
+          detail: '',
           ownerId: null,
         })
       ).status,

@@ -1,6 +1,7 @@
 import { isFullOrgRole } from '@kovan/shared';
 import type {
   Activity,
+  MergeTaskDrafts,
   Project,
   ProjectMessage,
   ProjectParticipant,
@@ -156,6 +157,16 @@ export async function updateTaskDraft(
   input: UpdateTaskDraft,
 ): Promise<void> {
   await request('PATCH', `/api/sessions/${sessionId}/task-draft`, input);
+  await reloadProjectHome(projectId);
+}
+
+/** Merges draft proposals into one surviving draft; nothing starts executing. */
+export async function mergeTaskDrafts(
+  projectId: string,
+  sessionId: string,
+  input: MergeTaskDrafts,
+): Promise<void> {
+  await request('POST', `/api/sessions/${sessionId}/task-draft/merge`, input);
   await reloadProjectHome(projectId);
 }
 
