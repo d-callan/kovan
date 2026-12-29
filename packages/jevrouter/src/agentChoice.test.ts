@@ -11,6 +11,8 @@ import type { Classification } from './classifier.js';
 const MODELS: Record<AgentId, string> = {
   'claude-code': 'default',
   codex: 'default',
+  antigravity: 'default',
+  devin: 'default',
   kovan: 'kovan/jevrouter',
 };
 
