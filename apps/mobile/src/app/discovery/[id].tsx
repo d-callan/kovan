@@ -21,6 +21,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { DiscoveryArtifacts } from '../../components/DiscoveryArtifacts';
 import { Button, Chip, ConnectionBar, T } from '../../components/ui';
 import { t, useLocale } from '../../lib/i18n';
 import { useLive } from '../../lib/live';
@@ -338,66 +339,14 @@ export default function DiscoveryScreen() {
                   ) : null}
                 </View>
               ) : null}
-              {questions.length ? (
-                <View style={styles.card}>
-                  <T style={styles.cardTitle}>{t('Research questions')}</T>
-                  {questions.map((question) => (
-                    <View key={question.id} style={styles.artifact}>
-                      <T style={styles.artifactTitle}>
-                        {question.title}{' '}
-                        <T muted style={styles.artifactStatus}>
-                          ({question.status})
-                        </T>
-                      </T>
-                      {question.answer ? (
-                        <T muted style={styles.artifactText}>
-                          {question.answer}
-                        </T>
-                      ) : null}
-                    </View>
-                  ))}
-                </View>
-              ) : null}
-              {decisions.length ? (
-                <View style={styles.card}>
-                  <T style={styles.cardTitle}>{t('Decisions')}</T>
-                  {decisions.map((decision) => (
-                    <View key={decision.id} style={styles.artifact}>
-                      <T style={styles.artifactTitle}>
-                        {decision.title}{' '}
-                        <T muted style={styles.artifactStatus}>
-                          ({decision.status})
-                        </T>
-                      </T>
-                      {decision.outcome ? (
-                        <T muted style={styles.artifactText}>
-                          {decision.outcome}
-                        </T>
-                      ) : null}
-                    </View>
-                  ))}
-                </View>
-              ) : null}
-              {proposals.length ? (
-                <View style={styles.card}>
-                  <T style={styles.cardTitle}>{t('Experiment proposals')}</T>
-                  {proposals.map((proposal) => (
-                    <View key={proposal.id} style={styles.artifact}>
-                      <T style={styles.artifactTitle}>
-                        {proposal.title}{' '}
-                        <T muted style={styles.artifactStatus}>
-                          ({proposal.status})
-                        </T>
-                      </T>
-                      {proposal.hypothesis ? (
-                        <T muted style={styles.artifactText}>
-                          {proposal.hypothesis}
-                        </T>
-                      ) : null}
-                    </View>
-                  ))}
-                </View>
-              ) : null}
+              <DiscoveryArtifacts
+                discoveryId={id}
+                active={active === true}
+                questions={questions}
+                decisions={decisions}
+                proposals={proposals}
+                onChanged={() => void load()}
+              />
               {runs.length ? (
                 <View style={styles.card}>
                   <T style={styles.cardTitle}>{t('Experiment runs')}</T>
