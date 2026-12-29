@@ -76,12 +76,17 @@ export function registerMachineRoutes(app: FastifyInstance, ctx: AppContext): vo
     if (reported.changed && body.outcome === 'started') await sessions.executionStarted(run.taskId);
     if (reported.changed && body.outcome === 'failed' && reported.agentUserId) {
       const [session] = await db
-        .select({ projectId: sessionRows.projectId, kind: sessionRows.kind })
+        .select({
+          projectId: sessionRows.projectId,
+          discoveryId: sessionRows.discoveryId,
+          kind: sessionRows.kind,
+        })
         .from(sessionRows)
         .where(eq(sessionRows.id, run.taskId));
       if (session?.kind === 'planning')
         await sessions.planningNotice({
           projectId: session.projectId,
+          discoveryId: session.discoveryId,
           agentUserId: reported.agentUserId,
           body: `Kovan could not start this planning run: ${run.error ?? 'the machine could not start the work'}`,
         });
@@ -99,21 +104,32 @@ export function registerMachineRoutes(app: FastifyInstance, ctx: AppContext): vo
     const body = MachineRunReplySchema.parse(req.body);
     const replied = await machines.replyToRun(id, user.id, body.connectorInstanceId ?? null);
     if (!replied) return { run: null, message: null };
-    const message = await ctx.projects.postMessage(
-      replied.projectId,
-      replied.agentUserId,
-      body.text,
-      { skipAccessCheck: true },
-    );
-    const [project] = await db
-      .select({ workspaceId: projects.workspaceId })
-      .from(projects)
-      .where(eq(projects.id, replied.projectId));
-    if (project)
-      ctx.hub.sendProject(project.workspaceId, replied.projectId, {
-        type: 'project.message',
-        message,
+    let message;
+    if (replied.discoveryId) {
+      message = await ctx.discoveries.postMessage(
+        replied.discoveryId,
+        replied.agentUserId,
+        body.text,
+        {
+          skipAccessCheck: true,
+        },
+      );
+      ctx.hub.sendDiscovery(replied.discoveryId, { type: 'discovery.message', message });
+      ctx.discoveryFileSync.schedule(replied.discoveryId);
+    } else {
+      message = await ctx.projects.postMessage(replied.projectId, replied.agentUserId, body.text, {
+        skipAccessCheck: true,
       });
+      const [project] = await db
+        .select({ workspaceId: projects.workspaceId })
+        .from(projects)
+        .where(eq(projects.id, replied.projectId));
+      if (project)
+        ctx.hub.sendProject(project.workspaceId, replied.projectId, {
+          type: 'project.message',
+          message,
+        });
+    }
     await sessions.announce(replied.run.taskId);
     return reply.code(201).send({ run: replied.run, message });
   });

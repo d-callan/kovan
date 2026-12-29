@@ -505,6 +505,13 @@
       "when": 1798565446992,
       "tag": "0071_discovery_file_sync",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1798567940965,
+      "tag": "0072_discovery_agent_participation",
+      "breakpoints": true
     }
   ]
 }

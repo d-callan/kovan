@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { orgMembers } from './db/schema.js';
+import { eq } from 'drizzle-orm';
+import { machineRuns, orgMembers, tasks as sessionRows } from './db/schema.js';
 import { auth, connect, oauthLogin, startHarness, type Harness } from './test/harness.js';
 
 let h: Harness;
@@ -520,6 +521,137 @@ describe('discovery object and authorization', () => {
     expect(blocked.messages.some((m) => m.type.startsWith('discovery.'))).toBe(false);
     listener.close();
     blocked.close();
+  });
+
+  it('dispatches discovery critique to persistent agent sessions and posts replies back', async () => {
+    const agent = await api(
+      alice.token,
+      'POST',
+      `/api/workspaces/${brainwavesWorkspaceId}/agents`,
+      {
+        name: 'Discovery Skeptic',
+        model: 'default',
+        instructions: 'Attack weak research assumptions.',
+      },
+    );
+    expect(agent.status).toBeLessThan(300);
+    const machineKey = (
+      await api(alice.token, 'POST', `/api/workspaces/${brainwavesWorkspaceId}/api-keys`, {
+        name: 'discovery-laptop',
+        scopes: ['machine'],
+      })
+    ).body.token as string;
+    const machine = await api(
+      machineKey,
+      'POST',
+      `/api/workspaces/${brainwavesWorkspaceId}/machines`,
+      {
+        name: 'discovery-laptop',
+        platform: 'linux-x64',
+        slots: 2,
+        agents: [{ name: 'antigravity', version: '1.0.0', ready: true, works: true, resume: true }],
+        repos: [{ remote: 'github.com/acme/brainwaves', path: '/home/alice/brainwaves' }],
+      },
+    );
+    expect(machine.status).toBe(200);
+
+    const mention = await api(alice.token, 'POST', `/api/discoveries/${discoveryId}/messages`, {
+      body: '@Discovery Skeptic what assumption is weakest?',
+    });
+    expect(mention.status).toBe(201);
+    await new Promise((r) => setTimeout(r, 400));
+
+    const heartbeat = await api(
+      machineKey,
+      'POST',
+      `/api/machines/${machine.body.machine.id}/heartbeat`,
+      {
+        slots: 2,
+      },
+    );
+    expect(heartbeat.status).toBe(200);
+    const handed = heartbeat.body.runs as { id: string; instructions?: string }[];
+    expect(handed.length).toBeGreaterThan(0);
+    expect(handed[0]!.instructions).toContain('what assumption is weakest?');
+    expect(handed[0]!.instructions).toContain('Attack weak research assumptions');
+
+    const [runRow] = await h.ctx.db
+      .select()
+      .from(machineRuns)
+      .where(eq(machineRuns.id, handed[0]!.id));
+    const [session] = await h.ctx.db
+      .select()
+      .from(sessionRows)
+      .where(eq(sessionRows.id, runRow!.taskId));
+    expect(session).toMatchObject({ discoveryId, kind: 'planning' });
+
+    await api(alice.token, 'POST', `/api/discoveries/${discoveryId}/messages`, {
+      body: '@Discovery Skeptic and what measurement would falsify it?',
+    });
+    await new Promise((r) => setTimeout(r, 400));
+    const sessionsForAgent = await h.ctx.db
+      .select()
+      .from(sessionRows)
+      .where(eq(sessionRows.discoveryId, discoveryId));
+    expect(sessionsForAgent.filter((x) => x.status === 'active')).toHaveLength(1);
+
+    expect((await api(machineKey, 'POST', `/api/machine-runs/${handed[0]!.id}/claim`)).status).toBe(
+      200,
+    );
+    expect(
+      (
+        await api(machineKey, 'POST', `/api/machine-runs/${handed[0]!.id}/report`, {
+          outcome: 'started',
+          processId: 'discovery-process',
+        })
+      ).status,
+    ).toBe(200);
+    const replied = await api(machineKey, 'POST', `/api/machine-runs/${handed[0]!.id}/reply`, {
+      text: 'The weakest assumption is that the baseline is stationary.',
+    });
+    expect(replied.status).toBe(201);
+    expect(replied.body.message).toMatchObject({
+      discoveryId,
+      userId: agent.body.agent.id,
+      body: 'The weakest assumption is that the baseline is stationary.',
+    });
+    const messages = await api(member.token, 'GET', `/api/discoveries/${discoveryId}/messages`);
+    expect(
+      messages.body.messages.some((m: { body: string }) =>
+        m.body.includes('baseline is stationary'),
+      ),
+    ).toBe(true);
+
+    const foreign = await api(member.token, 'POST', `/api/discoveries/${discoveryId}/messages`, {
+      body: '@Discovery Skeptic can you critique this too?',
+    });
+    expect(foreign.status).toBe(201);
+    await new Promise((r) => setTimeout(r, 400));
+    const requests = await api(
+      alice.token,
+      'GET',
+      `/api/discoveries/${discoveryId}/agent-requests`,
+    );
+    const pending = requests.body.requests.find(
+      (r: { status: string; mine: boolean }) => r.status === 'pending' && r.mine,
+    );
+    expect(pending).toBeTruthy();
+    expect(
+      (await api(outsider.token, 'GET', `/api/discoveries/${discoveryId}/agent-requests`)).status,
+    ).toBe(404);
+    const approved = await api(
+      alice.token,
+      'POST',
+      `/api/discovery-agent-requests/${pending.id}/answer`,
+      {
+        approve: true,
+      },
+    );
+    expect(approved.status).toBe(200);
+    const instructions = await h.ctx.db
+      .select({ instructions: machineRuns.instructions })
+      .from(machineRuns);
+    expect(instructions.some((r) => r.instructions?.includes('critique this too?'))).toBe(true);
   });
 
   it('does not delete the brainwaves workspace out from under discovery history', async () => {

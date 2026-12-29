@@ -306,6 +306,44 @@ export class Machines {
     return pool[0]!.id;
   }
 
+  /**
+   * Where organization-scoped work runs when no repository checkout is required. Unlike
+   * workspace execution, discovery critique only needs a capable personal machine in the org.
+   */
+  async chooseOrg(
+    orgId: string,
+    userId: string,
+    choice: string,
+    requirements: MachineRunRequirements = {},
+  ): Promise<string> {
+    const list = await this.listOrg(orgId, userId);
+    if (choice !== 'auto') {
+      const m = list.find((x) => x.id === choice);
+      if (!m) throw notFound('Machine not found');
+      if (m.running >= m.slots)
+        throw machineUnavailable(`${m.name} is busy (${m.running} of ${m.slots} slots in use).`);
+      const incapable = machineCapabilityProblem(m, requirements);
+      if (incapable) throw machineUnavailable(incapable);
+      return m.id;
+    }
+    const capable = list.filter((m) => !machineCapabilityProblem(m, requirements));
+    const free = capable.filter((m) => m.online && m.running < m.slots);
+    const queueable = capable.filter((m) => m.running < m.slots);
+    const pool = free.length > 0 ? free : queueable;
+    if (pool.length === 0)
+      throw machineUnavailable(
+        capable.length === 0
+          ? 'No registered machine can run the requested work.'
+          : 'Every capable machine is busy.',
+      );
+    pool.sort(
+      (a, b) =>
+        a.running / a.slots - b.running / b.slots ||
+        Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt),
+    );
+    return pool[0]!.id;
+  }
+
   /** Open run assignments for a machine: queued work, live work, and cancellation requests. */
   async runs(machineId: string, instanceId: string | null = null): Promise<MachineRun[]> {
     const rows = await this.db
@@ -441,7 +479,12 @@ export class Machines {
     runId: string,
     userId: string,
     instanceId: string | null = null,
-  ): Promise<{ run: MachineRun; projectId: string; agentUserId: string } | null> {
+  ): Promise<{
+    run: MachineRun;
+    projectId: string;
+    discoveryId: string | null;
+    agentUserId: string;
+  } | null> {
     const [row] = await this.db.select().from(machineRuns).where(eq(machineRuns.id, runId));
     if (!row) throw notFound('Machine run not found');
     const machine = await this.own(row.machineId, userId);
@@ -453,7 +496,7 @@ export class Machines {
     if (!row.agentUserId) return null;
     if (!OPEN_RUN_STATUSES.includes(row.status as (typeof OPEN_RUN_STATUSES)[number])) return null;
     const [session] = await this.db
-      .select({ projectId: sessions.projectId })
+      .select({ projectId: sessions.projectId, discoveryId: sessions.discoveryId })
       .from(sessions)
       .where(eq(sessions.id, row.taskId));
     if (!session?.projectId) return null;
@@ -473,6 +516,7 @@ export class Machines {
     return {
       run: toMachineRun(updated),
       projectId: session.projectId,
+      discoveryId: session.discoveryId,
       agentUserId: row.agentUserId,
     };
   }

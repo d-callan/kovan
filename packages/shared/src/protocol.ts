@@ -586,7 +586,13 @@ export type ServerMessage =
       type: 'discovery.changed';
       discoveryId: string;
       artifact:
-        'discovery' | 'participants' | 'note' | 'questions' | 'decisions' | 'experiment-proposals';
+        | 'discovery'
+        | 'participants'
+        | 'note'
+        | 'questions'
+        | 'decisions'
+        | 'experiment-proposals'
+        | 'agent-requests';
     }
   | { type: 'project.agent-request'; projectId: string }
   /** The project's plan document gained a revision. */

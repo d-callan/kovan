@@ -12,22 +12,122 @@ import {
   CreateDiscoveryExperimentProposalSchema,
   UpdateDiscoveryExperimentProposalSchema,
   ResolveDiscoveryExperimentProposalSchema,
+  mentionedPeople,
 } from '@kovan/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { requireUser } from '../auth/guard.js';
 import type { AppContext } from '../context.js';
+import { aiAgents, machineRuns, taskParticipants, users } from '../db/schema.js';
 
 const OrgParams = z.object({ id: z.string().uuid() });
 const DiscoveryParams = z.object({ id: z.string().uuid() });
 const ParticipantParams = z.object({ id: z.string().uuid(), userId: z.string().uuid() });
+
+/**
+ * Mention dispatch. Teammates the author owns execute immediately; mentioning someone else's
+ * teammate creates an approval request for its owner instead — execution is the owner vouching
+ * their machine and persona into the discovery, never silent.
+ */
+async function dispatchMentionedAgents(
+  ctx: AppContext,
+  discoveryId: string,
+  author: { id: string; name: string },
+  text: string,
+  messageId: string,
+): Promise<void> {
+  try {
+    const all = await ctx.discoveries.brainwavesAgents(discoveryId, author.id);
+    const mentioned = mentionedPeople(text, all);
+    const own = mentioned.filter((a) => a.ownerId === author.id);
+    const foreign = mentioned.filter((a) => a.ownerId !== author.id);
+    for (const agent of own) await dispatchOne(ctx, discoveryId, author, agent, text);
+    if (foreign.length > 0) {
+      await ctx.discoveries.requestAgents(discoveryId, messageId, author.id, foreign);
+      ctx.hub.sendDiscovery(discoveryId, {
+        type: 'discovery.changed',
+        discoveryId,
+        artifact: 'agent-requests',
+      });
+    }
+  } catch (error) {
+    console.error(
+      `discovery mention dispatch: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
+/** One discovery critique execution: the continuous session plus a machine run with context. */
+async function dispatchOne(
+  ctx: AppContext,
+  discoveryId: string,
+  sponsor: { id: string; name: string },
+  agent: { id: string; name: string; instructions: string },
+  text: string,
+): Promise<void> {
+  try {
+    const taskId = await ctx.discoveries.planningSession(discoveryId, sponsor.id, agent);
+    await ctx.db
+      .insert(taskParticipants)
+      .values({ taskId, userId: agent.id, mode: 'join', hostId: sponsor.id })
+      .onConflictDoUpdate({
+        target: [taskParticipants.taskId, taskParticipants.userId],
+        set: { mode: 'join', hostId: sponsor.id, leftAt: null },
+      });
+    const access = await ctx.discoveries.require(discoveryId, sponsor.id);
+    const machineId = await ctx.machines.chooseOrg(access.discovery.orgId, sponsor.id, 'auto', {
+      resume: true,
+    });
+    const context = await ctx.discoveries.planningContext(discoveryId);
+    const persona = agent.instructions ? `\n\n## Your role\n\n${agent.instructions}` : '';
+    const instructions = [
+      `You are ${agent.name}, an AI teammate in the discovery "${access.discovery.title}". You are critiquing and developing research ideas — not implementing a project. ${sponsor.name} called you into the discovery conversation.${persona}`,
+      context,
+      `## What ${sponsor.name} said to you\n\n${text}`,
+      'Respond with analysis, critique, research questions, decisions, or experiment proposals as your working output. Be concrete and evidence-oriented. Do not write code or change files — this is exploration; the repository is context, not a work target.',
+    ]
+      .filter(Boolean)
+      .join('\n\n---\n\n');
+    const [open] = await ctx.db
+      .select()
+      .from(machineRuns)
+      .where(
+        and(
+          eq(machineRuns.taskId, taskId),
+          inArray(machineRuns.status, ['queued', 'claimed', 'running']),
+        ),
+      )
+      .limit(1);
+    if (open) {
+      await ctx.db
+        .update(machineRuns)
+        .set({ instructions, agentUserId: agent.id, updatedAt: new Date() })
+        .where(eq(machineRuns.id, open.id));
+    } else {
+      await ctx.db
+        .insert(machineRuns)
+        .values({ taskId, machineId, instructions, agentUserId: agent.id });
+    }
+  } catch (error) {
+    console.error(
+      `discovery mention dispatch for ${agent.name}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
 
 export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { audit } = ctx;
   const changed = (
     discoveryId: string,
     artifact:
-      'discovery' | 'participants' | 'note' | 'questions' | 'decisions' | 'experiment-proposals',
+      | 'discovery'
+      | 'participants'
+      | 'note'
+      | 'questions'
+      | 'decisions'
+      | 'experiment-proposals'
+      | 'agent-requests',
   ) => {
     ctx.hub.sendDiscovery(discoveryId, { type: 'discovery.changed', discoveryId, artifact });
     ctx.discoveryFileSync.schedule(discoveryId);
@@ -120,6 +220,7 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
       decisions,
       experimentProposals,
       fileSync,
+      agentRequests,
     ] = await Promise.all([
       ctx.discoveries.get(id, user.id),
       ctx.discoveries.participants(id, user.id),
@@ -129,6 +230,7 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
       ctx.discoveries.listDecisions(id, user.id),
       ctx.discoveries.listExperimentProposals(id, user.id),
       ctx.discoveryFileSync.get(id),
+      ctx.discoveries.agentRequests(id, user.id),
     ]);
     return {
       discovery,
@@ -139,6 +241,7 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
       decisions,
       experimentProposals,
       fileSync,
+      agentRequests,
     };
   });
 
@@ -165,6 +268,41 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
     return { fileSync };
   });
 
+  app.get('/api/discoveries/:id/agent-requests', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = DiscoveryParams.parse(req.params);
+    return { requests: await ctx.discoveries.agentRequests(id, user.id) };
+  });
+
+  // The owner answers. Approval dispatches exactly as if they had mentioned their own teammate.
+  app.post('/api/discovery-agent-requests/:id/answer', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const { approve } = z.object({ approve: z.boolean() }).parse(req.body);
+    const approved = await ctx.discoveries.answerAgentRequest(id, user.id, approve);
+    if (approved) {
+      const [agentRow] = await ctx.db
+        .select({ name: users.name, instructions: aiAgents.instructions })
+        .from(aiAgents)
+        .innerJoin(users, eq(users.id, aiAgents.userId))
+        .where(and(eq(aiAgents.userId, approved.agentUserId), isNull(aiAgents.archivedAt)));
+      if (agentRow)
+        await dispatchOne(
+          ctx,
+          approved.discoveryId,
+          { id: user.id, name: approved.requesterName },
+          { id: approved.agentUserId, name: agentRow.name, instructions: agentRow.instructions },
+          approved.mentionText,
+        );
+      ctx.hub.sendDiscovery(approved.discoveryId, {
+        type: 'discovery.changed',
+        discoveryId: approved.discoveryId,
+        artifact: 'agent-requests',
+      });
+    }
+    return { ok: true };
+  });
+
   app.get('/api/discoveries/:id/messages', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = DiscoveryParams.parse(req.params);
@@ -178,6 +316,7 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
     const message = await ctx.discoveries.postMessage(id, user.id, body.body);
     ctx.hub.sendDiscovery(id, { type: 'discovery.message', message });
     ctx.discoveryFileSync.schedule(id);
+    void dispatchMentionedAgents(ctx, id, { id: user.id, name: user.name }, body.body, message.id);
     return reply.code(201).send({ message });
   });
 

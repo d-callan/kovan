@@ -86,6 +86,18 @@ export const PostDiscoveryMessageSchema = z.object({
   body: z.string().trim().min(1).max(10_000),
 });
 
+/** Asking someone's AI teammate into the discovery conversation, pending their approval. */
+export interface DiscoveryAgentRequest {
+  id: string;
+  discoveryId: string;
+  status: 'pending' | 'approved' | 'declined';
+  agentName: string;
+  requesterName: string;
+  /** The caller owns the teammate and must answer this one. */
+  mine: boolean;
+  createdAt: string;
+}
+
 export const DiscoveryNoteSchema = z.object({
   discoveryId: z.string(),
   /** The current revision number; 0 means no note has ever been saved. */

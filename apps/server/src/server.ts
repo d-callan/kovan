@@ -113,7 +113,15 @@ export async function createContext(config: Config, options: StartOptions = {}) 
   eventSweep.unref();
   const machines = new Machines(db);
   const projects = new Projects(db);
-  sessions.planningNotice = async ({ projectId, agentUserId, body }) => {
+  sessions.planningNotice = async ({ projectId, discoveryId, agentUserId, body }) => {
+    if (discoveryId) {
+      const message = await discoveries.postMessage(discoveryId, agentUserId, body, {
+        skipAccessCheck: true,
+      });
+      hub.sendDiscovery(discoveryId, { type: 'discovery.message', message });
+      discoveryFileSync.schedule(discoveryId);
+      return;
+    }
     const message = await projects.postMessage(projectId, agentUserId, body, {
       skipAccessCheck: true,
     });
@@ -132,6 +140,7 @@ export async function createContext(config: Config, options: StartOptions = {}) 
           if (session.kind === 'planning')
             await sessions.planningNotice({
               projectId: session.projectId,
+              discoveryId: session.discoveryId,
               agentUserId: run.agentUserId,
               body: `Kovan lost contact with the machine during this planning run: ${run.error ?? 'the machine stopped reporting'}`,
             });

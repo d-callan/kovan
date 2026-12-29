@@ -10,14 +10,18 @@ import {
   type DiscoveryQuestion,
   type DiscoveryDecision,
   type DiscoveryExperimentProposal,
+  type DiscoveryAgentRequest,
   type OrgRole,
   type UpdateDiscovery,
 } from '@kovan/shared';
-import { and, desc, eq, ne } from 'drizzle-orm';
+import { and, desc, eq, isNull, ne, or } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
+import { alias } from 'drizzle-orm/pg-core';
 import type { Db } from '../db/client.js';
 import {
+  aiAgents,
   discoveries,
+  discoveryAgentRequests,
   discoveryParticipants,
   discoveryMessages,
   discoveryNoteRevisions,
@@ -26,6 +30,8 @@ import {
   discoveryExperimentProposals,
   orgMembers,
   orgs,
+  projects,
+  tasks as sessions,
   users,
 } from '../db/schema.js';
 import { conflict, forbidden, notFound } from '../errors.js';
@@ -712,6 +718,255 @@ export class Discoveries {
     return this.resolveExperimentProposal(proposalId, userId, 'abandoned', resolution);
   }
 
+  /** Every active AI teammate configured in the discovery's brainwaves workspace. */
+  async brainwavesAgents(
+    discoveryId: string,
+    userId: string,
+  ): Promise<{ id: string; name: string; instructions: string; ownerId: string }[]> {
+    const access = await this.require(discoveryId, userId);
+    const rows = await this.db
+      .select({
+        id: aiAgents.userId,
+        name: users.name,
+        instructions: aiAgents.instructions,
+        ownerId: aiAgents.createdBy,
+      })
+      .from(aiAgents)
+      .innerJoin(users, eq(users.id, aiAgents.userId))
+      .where(
+        and(
+          eq(aiAgents.workspaceId, access.discovery.brainwavesWorkspaceId),
+          isNull(aiAgents.archivedAt),
+        ),
+      );
+    return rows.flatMap((r) => (r.ownerId ? [{ ...r, ownerId: r.ownerId }] : []));
+  }
+
+  /** An approval request per mentioned teammate the author does not own; deduped while pending. */
+  async requestAgents(
+    discoveryId: string,
+    messageId: string,
+    requesterId: string,
+    agents: { id: string; ownerId: string }[],
+  ): Promise<void> {
+    for (const agent of agents) {
+      const [existing] = await this.db
+        .select({ id: discoveryAgentRequests.id })
+        .from(discoveryAgentRequests)
+        .where(
+          and(
+            eq(discoveryAgentRequests.messageId, messageId),
+            eq(discoveryAgentRequests.agentUserId, agent.id),
+            eq(discoveryAgentRequests.status, 'pending'),
+          ),
+        )
+        .limit(1);
+      if (existing) continue;
+      await this.db.insert(discoveryAgentRequests).values({
+        discoveryId,
+        messageId,
+        requesterId,
+        agentUserId: agent.id,
+        ownerId: agent.ownerId,
+      });
+    }
+  }
+
+  /** Requests the caller must answer (owns the teammate) or is waiting on (asked). */
+  async agentRequests(discoveryId: string, userId: string): Promise<DiscoveryAgentRequest[]> {
+    await this.require(discoveryId, userId);
+    const owners = alias(users, 'owners');
+    const rows = await this.db
+      .select({
+        id: discoveryAgentRequests.id,
+        discoveryId: discoveryAgentRequests.discoveryId,
+        status: discoveryAgentRequests.status,
+        ownerId: discoveryAgentRequests.ownerId,
+        createdAt: discoveryAgentRequests.createdAt,
+        agentName: users.name,
+        requesterName: owners.name,
+      })
+      .from(discoveryAgentRequests)
+      .innerJoin(users, eq(users.id, discoveryAgentRequests.agentUserId))
+      .innerJoin(owners, eq(owners.id, discoveryAgentRequests.requesterId))
+      .where(
+        and(
+          eq(discoveryAgentRequests.discoveryId, discoveryId),
+          or(
+            eq(discoveryAgentRequests.ownerId, userId),
+            eq(discoveryAgentRequests.requesterId, userId),
+          ),
+        ),
+      )
+      .orderBy(desc(discoveryAgentRequests.createdAt));
+    return rows.map((r) => ({
+      id: r.id,
+      discoveryId: r.discoveryId,
+      status: r.status as DiscoveryAgentRequest['status'],
+      agentName: r.agentName,
+      requesterName: r.requesterName,
+      mine: r.ownerId === userId,
+      createdAt: r.createdAt!.toISOString(),
+    }));
+  }
+
+  /** The owner answers: approval returns what dispatch needs; decline just closes. */
+  async answerAgentRequest(
+    requestId: string,
+    ownerId: string,
+    approve: boolean,
+  ): Promise<{
+    discoveryId: string;
+    agentUserId: string;
+    requesterName: string;
+    mentionText: string;
+  } | null> {
+    const [row] = await this.db
+      .select()
+      .from(discoveryAgentRequests)
+      .where(eq(discoveryAgentRequests.id, requestId));
+    if (!row || row.ownerId !== ownerId) throw notFound('Request not found');
+    if (row.status !== 'pending') throw conflict('This request was already answered.');
+    await this.db
+      .update(discoveryAgentRequests)
+      .set({ status: approve ? 'approved' : 'declined', answeredAt: new Date() })
+      .where(eq(discoveryAgentRequests.id, row.id));
+    if (!approve) return null;
+    const [message] = await this.db
+      .select({ body: discoveryMessages.body })
+      .from(discoveryMessages)
+      .where(eq(discoveryMessages.id, row.messageId));
+    const [requesterUser] = await this.db
+      .select({ name: users.name })
+      .from(users)
+      .where(eq(users.id, row.requesterId));
+    return {
+      discoveryId: row.discoveryId,
+      agentUserId: row.agentUserId,
+      requesterName: requesterUser?.name ?? 'A teammate',
+      mentionText: message?.body ?? '',
+    };
+  }
+
+  /** One continuous planning presence per (discovery, agent), reused across mentions. */
+  async planningSession(
+    discoveryId: string,
+    sponsorId: string,
+    agent: { id: string; name: string },
+  ): Promise<string> {
+    const access = await this.require(discoveryId, sponsorId);
+    const [existing] = await this.db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(
+        and(
+          eq(sessions.discoveryId, discoveryId),
+          eq(sessions.kind, 'planning'),
+          eq(sessions.agentUserId, agent.id),
+          eq(sessions.status, 'active'),
+        ),
+      )
+      .limit(1);
+    if (existing) return existing.id;
+    const [project] = await this.db
+      .select({ id: projects.id })
+      .from(projects)
+      .where(
+        and(
+          eq(projects.workspaceId, access.discovery.brainwavesWorkspaceId),
+          eq(projects.isDefault, true),
+        ),
+      )
+      .limit(1);
+    if (!project) throw notFound('The brainwaves workspace has no default project.');
+    const [row] = await this.db
+      .insert(sessions)
+      .values({
+        workspaceId: access.discovery.brainwavesWorkspaceId,
+        projectId: project.id,
+        discoveryId,
+        kind: 'planning',
+        agentUserId: agent.id,
+        title: `Discovery — ${access.discovery.title} — ${agent.name}`,
+        branch: null,
+        createdBy: sponsorId,
+      })
+      .returning();
+    return row!.id;
+  }
+
+  /** The fixed context a discovery critique agent receives: notes, artifacts, and recent conversation. */
+  async planningContext(discoveryId: string, windowSize = 50): Promise<string> {
+    const [note] = await this.db
+      .select({ body: discoveryNoteRevisions.body })
+      .from(discoveryNoteRevisions)
+      .where(eq(discoveryNoteRevisions.discoveryId, discoveryId))
+      .orderBy(desc(discoveryNoteRevisions.revision))
+      .limit(1);
+    const messages = await this.db
+      .select({
+        name: users.name,
+        body: discoveryMessages.body,
+        createdAt: discoveryMessages.createdAt,
+      })
+      .from(discoveryMessages)
+      .innerJoin(users, eq(users.id, discoveryMessages.userId))
+      .where(eq(discoveryMessages.discoveryId, discoveryId))
+      .orderBy(desc(discoveryMessages.createdAt))
+      .limit(windowSize);
+    const questions = await this.db
+      .select()
+      .from(discoveryQuestions)
+      .where(eq(discoveryQuestions.discoveryId, discoveryId))
+      .orderBy(desc(discoveryQuestions.createdAt))
+      .limit(20);
+    const decisions = await this.db
+      .select()
+      .from(discoveryDecisions)
+      .where(eq(discoveryDecisions.discoveryId, discoveryId))
+      .orderBy(desc(discoveryDecisions.createdAt))
+      .limit(20);
+    const experiments = await this.db
+      .select()
+      .from(discoveryExperimentProposals)
+      .where(eq(discoveryExperimentProposals.discoveryId, discoveryId))
+      .orderBy(desc(discoveryExperimentProposals.createdAt))
+      .limit(20);
+    const parts: string[] = [];
+    if (note?.body)
+      parts.push(`## The discovery's current notes
+
+${note.body}`);
+    if (questions.length)
+      parts.push(
+        `## Research questions
+
+${questions.map((q) => `- [${q.status}] ${q.title}${q.answer ? ` — ${q.answer}` : ''}`).join('\n')}`,
+      );
+    if (decisions.length)
+      parts.push(
+        `## Decisions
+
+${decisions.map((d) => `- [${d.status}] ${d.title}${d.outcome ? ` — ${d.outcome}` : ''}`).join('\n')}`,
+      );
+    if (experiments.length)
+      parts.push(
+        `## Experiment proposals
+
+${experiments.map((e) => `- [${e.status}] ${e.title}: ${e.method}`).join('\n')}`,
+      );
+    if (messages.length)
+      parts.push(
+        `## The recent discovery conversation
+
+${messages
+  .reverse()
+  .map((m) => `${m.name}: ${m.body}`)
+  .join('\n\n')}`,
+      );
+    return parts.join('\n\n---\n\n');
+  }
+
   async listMessages(
     discoveryId: string,
     userId: string,
@@ -736,8 +991,20 @@ export class Discoveries {
     return rows.reverse().map((row) => ({ ...row, createdAt: row.createdAt.toISOString() }));
   }
 
-  async postMessage(discoveryId: string, userId: string, body: string): Promise<DiscoveryMessage> {
-    const access = await this.require(discoveryId, userId);
+  async postMessage(
+    discoveryId: string,
+    userId: string,
+    body: string,
+    opts: { skipAccessCheck?: boolean } = {},
+  ): Promise<DiscoveryMessage> {
+    const access = opts.skipAccessCheck
+      ? {
+          discovery: (
+            await this.db.select().from(discoveries).where(eq(discoveries.id, discoveryId))
+          )[0]!,
+        }
+      : await this.require(discoveryId, userId);
+    if (!access.discovery) throw notFound('Discovery not found');
     if (access.discovery.status !== 'active')
       throw conflict('Only an active discovery can continue its conversation.');
     const [row] = await this.db

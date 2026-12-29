@@ -514,6 +514,38 @@ export const discoveryMessages = pgTable(
   (t) => [index('discovery_messages_discovery').on(t.discoveryId, t.createdAt)],
 );
 
+/** A request for an AI teammate's owner to lend it to a discovery conversation. */
+export const discoveryAgentRequests = pgTable(
+  'discovery_agent_requests',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    discoveryId: uuid('discovery_id')
+      .notNull()
+      .references(() => discoveries.id, { onDelete: 'cascade' }),
+    messageId: uuid('message_id')
+      .notNull()
+      .references(() => discoveryMessages.id, { onDelete: 'cascade' }),
+    requesterId: uuid('requester_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    agentUserId: uuid('agent_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    ownerId: uuid('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    status: text('status', { enum: ['pending', 'approved', 'declined'] })
+      .notNull()
+      .default('pending'),
+    createdAt: createdAt(),
+    answeredAt: timestamp('answered_at', { withTimezone: true }),
+  },
+  (t) => [
+    index('discovery_agent_requests_owner').on(t.ownerId, t.status),
+    index('discovery_agent_requests_discovery').on(t.discoveryId, t.createdAt),
+  ],
+);
+
 /** The discovery's evolving Markdown notes/spec, append-only with base-revision conflict checking. */
 export const discoveryNoteRevisions = pgTable(
   'discovery_note_revisions',
@@ -730,6 +762,10 @@ export const tasks = pgTable(
     projectId: uuid('project_id')
       .notNull()
       .references((): AnyPgColumn => projects.id),
+    /** When set, this planning presence belongs to a discovery; its project is only execution containment in the brainwaves workspace. */
+    discoveryId: uuid('discovery_id').references((): AnyPgColumn => discoveries.id, {
+      onDelete: 'cascade',
+    }),
     /** task: implementation work; planning: the project's continuous planning presence. */
     kind: text('kind', { enum: ['task', 'planning'] })
       .notNull()
