@@ -30,6 +30,7 @@ import {
   discoveryExperimentProposals,
   orgMembers,
   orgs,
+  projectMessages,
   projectParticipants,
   projectPlanRevisions,
   projects,
@@ -239,10 +240,15 @@ export class Discoveries {
     if (project.orgId !== access.discovery.orgId)
       throw conflict("Choose a project in the discovery's organization.");
     const note = await this.getNote(discoveryId, userId);
-    const [questions, decisions, proposals, participants] = await Promise.all([
+    const [questions, decisions, proposals, messages, participants] = await Promise.all([
       this.listQuestions(discoveryId, userId),
       this.listDecisions(discoveryId, userId),
       this.listExperimentProposals(discoveryId, userId),
+      this.db
+        .select()
+        .from(discoveryMessages)
+        .where(eq(discoveryMessages.discoveryId, discoveryId))
+        .orderBy(discoveryMessages.createdAt),
       this.db
         .select()
         .from(discoveryParticipants)
@@ -289,6 +295,13 @@ ${proposals.length ? proposals.map((e) => line(e, e.hypothesis)).join('\n') : '_
         body,
         authorUserId: userId,
       });
+      for (const message of messages)
+        await tx.insert(projectMessages).values({
+          projectId: project.id,
+          userId: message.userId,
+          body: message.body,
+          createdAt: message.createdAt,
+        });
       for (const participant of participants)
         await tx
           .insert(projectParticipants)

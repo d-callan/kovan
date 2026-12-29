@@ -724,6 +724,9 @@ describe('discovery object and authorization', () => {
       baseRevision: 0,
       body: '# Result\n\nThe experiment worked.',
     });
+    await api(member.token, 'POST', `/api/discoveries/${id}/messages`, {
+      body: 'This evidence should survive graduation.',
+    });
     const target = await api(alice.token, 'POST', '/api/workspaces', {
       orgId: alice.orgId,
       name: 'graduated product',
@@ -750,6 +753,11 @@ describe('discovery object and authorization', () => {
     expect(home.status).toBe(200);
     expect(home.body.plan.body).toContain(`Source discovery: \`${id}\``);
     expect(home.body.plan.body).toContain('The experiment worked.');
+    expect(
+      home.body.messages.some(
+        (m: { body: string }) => m.body === 'This evidence should survive graduation.',
+      ),
+    ).toBe(true);
     expect(
       (
         await api(alice.token, 'POST', `/api/discoveries/${id}/graduate`, {
