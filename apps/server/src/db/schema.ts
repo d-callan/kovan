@@ -172,6 +172,13 @@ export const orgs = pgTable('orgs', {
   name: text('name').notNull(),
   /** How long session transcripts are kept. */
   transcriptRetentionDays: integer('transcript_retention_days').notNull().default(90),
+  /** The workspace whose repository stores pre-project experiment directories; null disables discovery workstreams. */
+  brainwavesWorkspaceId: uuid('brainwaves_workspace_id').references(
+    (): AnyPgColumn => workspaces.id,
+    {
+      onDelete: 'set null',
+    },
+  ),
   createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
   createdAt: createdAt(),
 });
@@ -432,6 +439,61 @@ export const projectInvites = pgTable(
     index('project_invites_project').on(t.projectId),
     index('project_invites_github_login').on(sql`lower(${t.githubLogin})`),
     index('project_invites_email').on(sql`lower(${t.email})`),
+  ],
+);
+
+/** A lightweight pre-repository exploration. Its files live in one directory of the organization's brainwaves repository. */
+export const discoveries = pgTable(
+  'discoveries',
+  {
+    id: id(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => orgs.id, { onDelete: 'cascade' }),
+    /** The brainwaves workspace as it was when the exploration opened; changing org settings does not move history. */
+    brainwavesWorkspaceId: uuid('brainwaves_workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    /** Top-level directory inside the brainwaves repository reserved for this exploration. */
+    directory: text('directory').notNull(),
+    title: text('title').notNull(),
+    summary: text('summary').notNull().default(''),
+    status: text('status', { enum: ['active', 'abandoned', 'graduated'] })
+      .notNull()
+      .default('active'),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    abandonedAt: timestamp('abandoned_at', { withTimezone: true }),
+    graduatedAt: timestamp('graduated_at', { withTimezone: true }),
+    /** The real workspace created when the exploration graduates; set only by that explicit flow. */
+    graduatedWorkspaceId: uuid('graduated_workspace_id').references(() => workspaces.id, {
+      onDelete: 'set null',
+    }),
+  },
+  (t) => [
+    index('discoveries_org').on(t.orgId, t.createdAt),
+    unique('discoveries_workspace_directory_unique').on(t.brainwavesWorkspaceId, t.directory),
+  ],
+);
+
+/** Explicit discovery owners and invited participants. Full org members are implicit and do not get rows. */
+export const discoveryParticipants = pgTable(
+  'discovery_participants',
+  {
+    discoveryId: uuid('discovery_id')
+      .notNull()
+      .references(() => discoveries.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    role: text('role', { enum: ['owner', 'participant'] }).notNull(),
+    invitedBy: uuid('invited_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.discoveryId, t.userId] }),
+    index('discovery_participants_user').on(t.userId),
   ],
 );
 

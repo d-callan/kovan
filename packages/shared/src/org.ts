@@ -24,6 +24,8 @@ export const OrgSettingsSchema = z.object({
   role: OrgRoleSchema,
   /** How long session transcripts are kept before they are deleted for good. */
   transcriptRetentionDays: z.number().int(),
+  /** Workspace whose repository stores pre-project experiment directories; null disables discoveries. */
+  brainwavesWorkspaceId: z.string().nullable(),
 });
 export type OrgSettings = z.infer<typeof OrgSettingsSchema>;
 
@@ -31,6 +33,7 @@ export const UpdateOrgSchema = z
   .object({
     name: z.string().trim().min(1).max(80),
     transcriptRetentionDays: z.number().int().min(1).max(MAX_RETENTION_DAYS),
+    brainwavesWorkspaceId: z.string().uuid().nullable(),
   })
   .partial();
 export type UpdateOrg = z.infer<typeof UpdateOrgSchema>;
@@ -106,6 +109,7 @@ const AUDIT_LABELS: Record<string, string> = {
   'org.created': 'created the organization',
   'org.renamed': 'renamed the organization',
   'org.retention_changed': 'changed transcript retention',
+  'org.brainwaves_changed': 'changed the brainwaves repository',
   'org.member_role_changed': 'changed the organization role of',
   'org.member_removed': 'removed organization member',
   'org.member_left': 'left organization',
@@ -137,6 +141,13 @@ const AUDIT_LABELS: Record<string, string> = {
   'project.invite_accepted': 'joined project',
   'project.participant_removed': 'removed a project participant',
   'project.participant_left': 'left project',
+  'discovery.created': 'started discovery',
+  'discovery.updated': 'changed discovery',
+  'discovery.abandoned': 'abandoned discovery',
+  'discovery.reopened': 'reopened discovery',
+  'discovery.participant_added': 'added a discovery participant',
+  'discovery.participant_removed': 'removed a discovery participant',
+  'discovery.participant_left': 'left discovery',
 };
 
 /** The action in words, for the log: "changed the role of". Unknown actions read as their name. */

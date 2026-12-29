@@ -1,0 +1,126 @@
+import { CreateDiscoverySchema, UpdateDiscoverySchema } from '@kovan/shared';
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { requireUser } from '../auth/guard.js';
+import type { AppContext } from '../context.js';
+
+const OrgParams = z.object({ id: z.string().uuid() });
+const DiscoveryParams = z.object({ id: z.string().uuid() });
+const ParticipantParams = z.object({ id: z.string().uuid(), userId: z.string().uuid() });
+
+export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): void {
+  const { audit } = ctx;
+
+  app.get('/api/orgs/:id/discoveries', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = OrgParams.parse(req.params);
+    return { discoveries: await ctx.discoveries.list(id, user.id) };
+  });
+
+  app.post('/api/orgs/:id/discoveries', async (req, reply) => {
+    const user = await requireUser(ctx, req);
+    const { id } = OrgParams.parse(req.params);
+    const body = CreateDiscoverySchema.parse(req.body);
+    const discovery = await ctx.discoveries.create(id, user.id, body);
+    await audit.record({
+      orgId: discovery.orgId,
+      actor: user,
+      action: 'discovery.created',
+      target: discovery.title,
+      req,
+    });
+    return reply.code(201).send({ discovery });
+  });
+
+  app.get('/api/discoveries/:id', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = DiscoveryParams.parse(req.params);
+    return { discovery: await ctx.discoveries.get(id, user.id) };
+  });
+
+  app.patch('/api/discoveries/:id', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = DiscoveryParams.parse(req.params);
+    const body = UpdateDiscoverySchema.parse(req.body);
+    const discovery = await ctx.discoveries.update(id, user.id, body);
+    await audit.record({
+      orgId: discovery.orgId,
+      actor: user,
+      action: 'discovery.updated',
+      target: discovery.title,
+      meta: { fields: Object.keys(body).join(', ') },
+      req,
+    });
+    return { discovery };
+  });
+
+  app.post('/api/discoveries/:id/abandon', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = DiscoveryParams.parse(req.params);
+    const discovery = await ctx.discoveries.abandon(id, user.id);
+    await audit.record({
+      orgId: discovery.orgId,
+      actor: user,
+      action: 'discovery.abandoned',
+      target: discovery.title,
+      req,
+    });
+    return { discovery };
+  });
+
+  app.post('/api/discoveries/:id/reopen', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = DiscoveryParams.parse(req.params);
+    const discovery = await ctx.discoveries.reopen(id, user.id);
+    await audit.record({
+      orgId: discovery.orgId,
+      actor: user,
+      action: 'discovery.reopened',
+      target: discovery.title,
+      req,
+    });
+    return { discovery };
+  });
+
+  app.get('/api/discoveries/:id/participants', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = DiscoveryParams.parse(req.params);
+    return { participants: await ctx.discoveries.participants(id, user.id) };
+  });
+
+  app.post('/api/discoveries/:id/participants', async (req, reply) => {
+    const user = await requireUser(ctx, req);
+    const { id } = DiscoveryParams.parse(req.params);
+    const body = z
+      .object({
+        userId: z.string().uuid(),
+        role: z.enum(['owner', 'participant']).default('participant'),
+      })
+      .parse(req.body);
+    await ctx.discoveries.addParticipant(id, user.id, body.userId, body.role);
+    await audit.record({
+      orgId: (await ctx.discoveries.require(id, user.id)).discovery.orgId,
+      actor: user,
+      action: 'discovery.participant_added',
+      target: body.userId,
+      meta: { role: body.role },
+      req,
+    });
+    return reply.code(201).send({ participants: await ctx.discoveries.participants(id, user.id) });
+  });
+
+  app.delete('/api/discoveries/:id/participants/:userId', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id, userId } = ParticipantParams.parse(req.params);
+    const access = await ctx.discoveries.require(id, user.id);
+    await ctx.discoveries.removeParticipant(id, user.id, userId);
+    await audit.record({
+      orgId: access.discovery.orgId,
+      actor: user,
+      action: userId === user.id ? 'discovery.participant_left' : 'discovery.participant_removed',
+      target: userId,
+      req,
+    });
+    return { ok: true };
+  });
+}

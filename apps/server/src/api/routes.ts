@@ -31,6 +31,7 @@ import { authorize, getRole } from '../authz.js';
 import type { AppContext } from '../context.js';
 import { randomToken, sha256 } from '../crypto.js';
 import {
+  discoveries,
   projects,
   emailTokens,
   errorReports,
@@ -286,6 +287,7 @@ export function registerApiRoutes(app: FastifyInstance, ctx: AppContext): void {
       name: row.o.name,
       role: row.role,
       transcriptRetentionDays: row.o.transcriptRetentionDays,
+      brainwavesWorkspaceId: row.o.brainwavesWorkspaceId,
     };
   }
 
@@ -300,6 +302,18 @@ export function registerApiRoutes(app: FastifyInstance, ctx: AppContext): void {
     if (!canAdministerOrg(before.role))
       throw forbidden('Only an organization owner or admin can change this');
     const patch = UpdateOrgSchema.parse(req.body);
+    if (patch.brainwavesWorkspaceId) {
+      const [brainwaves] = await db
+        .select({ id: workspaces.id, repoUrl: workspaces.repoUrl })
+        .from(workspaces)
+        .where(
+          and(eq(workspaces.id, patch.brainwavesWorkspaceId), eq(workspaces.orgId, before.id)),
+        );
+      if (!brainwaves?.repoUrl)
+        throw badRequest(
+          'The brainwaves repository must be a repository-backed workspace in this organization.',
+        );
+    }
     await db.update(orgs).set(patch).where(eq(orgs.id, before.id));
     if (patch.name !== undefined && patch.name !== before.name)
       await audit.record({
@@ -309,6 +323,19 @@ export function registerApiRoutes(app: FastifyInstance, ctx: AppContext): void {
         target: patch.name,
         meta: { from: before.name },
         req,
+      });
+    if (
+      patch.brainwavesWorkspaceId !== undefined &&
+      patch.brainwavesWorkspaceId !== before.brainwavesWorkspaceId
+    )
+      await audit.record({
+        orgId: before.id,
+        actor: user,
+        action: 'org.brainwaves_changed',
+        meta: {
+          from: before.brainwavesWorkspaceId,
+          to: patch.brainwavesWorkspaceId,
+        },
       });
     if (
       patch.transcriptRetentionDays !== undefined &&
@@ -507,6 +534,15 @@ export function registerApiRoutes(app: FastifyInstance, ctx: AppContext): void {
       .from(workspaceMembers)
       .where(eq(workspaceMembers.workspaceId, id));
     const gone = await workspaceFor(user.id, id);
+    const [discoveryUse] = await db
+      .select({ id: discoveries.id })
+      .from(discoveries)
+      .where(eq(discoveries.brainwavesWorkspaceId, id))
+      .limit(1);
+    if (discoveryUse)
+      throw conflict(
+        'This workspace stores discovery history in its brainwaves repository and cannot be deleted yet.',
+      );
     await db.delete(workspaces).where(eq(workspaces.id, id));
     await audit.record({
       orgId: gone.orgId,

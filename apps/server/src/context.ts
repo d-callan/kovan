@@ -19,6 +19,7 @@ import type { SubagentService } from './sessions/subagents.js';
 import type { AppleSignIn } from './auth/apple.js';
 import type { Projects } from './projects/service.js';
 import type { Organizations } from './organizations/service.js';
+import type { Discoveries } from './discoveries/service.js';
 
 export interface AppContext {
   config: Config;
@@ -41,5 +42,6 @@ export interface AppContext {
   machines: Machines;
   projects: Projects;
   organizations: Organizations;
+  discoveries: Discoveries;
   apple: AppleSignIn;
 }

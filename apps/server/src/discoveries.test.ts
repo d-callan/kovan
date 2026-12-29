@@ -1,0 +1,307 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { orgMembers } from './db/schema.js';
+import { auth, oauthLogin, startHarness, type Harness } from './test/harness.js';
+
+let h: Harness;
+let alice: { token: string; id: string; orgId: string };
+let member: { token: string; id: string };
+let collaborator: { token: string; id: string };
+let outsider: { token: string; id: string };
+let brainwavesWorkspaceId: string;
+let otherWorkspaceId: string;
+
+async function api(token: string, method: string, url: string, payload?: object) {
+  const res = await h.app.inject({
+    method: method as 'GET',
+    url,
+    headers: auth(token),
+    ...(payload ? { payload } : {}),
+  });
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- loose JSON in tests
+  return { status: res.statusCode, body: res.json() as Record<string, any> };
+}
+
+async function login(code: string, providerUserId: string, email: string) {
+  return oauthLogin(h, 'github', code, {
+    providerUserId,
+    login: code,
+    name: code[0]!.toUpperCase() + code.slice(1),
+    email,
+    emailVerified: true,
+  });
+}
+
+beforeAll(async () => {
+  h = await startHarness();
+  const a = await login('alice', '1', 'alice@example.com');
+  alice = { token: a.token, id: a.user.id, orgId: '' };
+  alice.orgId = (await api(alice.token, 'GET', '/api/me')).body.orgs[0].id;
+  const m = await login('member', '2', 'member@example.com');
+  member = { token: m.token, id: m.user.id };
+  const c = await login('collaborator', '3', 'collaborator@example.com');
+  collaborator = { token: c.token, id: c.user.id };
+  const o = await login('outsider', '4', 'outsider@example.com');
+  outsider = { token: o.token, id: o.user.id };
+
+  await h.ctx.db.insert(orgMembers).values([
+    { orgId: alice.orgId, userId: member.id, role: 'member' },
+    { orgId: alice.orgId, userId: collaborator.id, role: 'collaborator' },
+  ]);
+
+  const brainwaves = await api(alice.token, 'POST', '/api/workspaces', {
+    orgId: alice.orgId,
+    name: 'brainwaves',
+    repoUrl: 'github.com/acme/brainwaves',
+  });
+  expect(brainwaves.status).toBe(201);
+  brainwavesWorkspaceId = brainwaves.body.workspace.id;
+
+  const otherOrg = await api(outsider.token, 'POST', '/api/orgs', { name: 'Other lab' });
+  expect(otherOrg.status).toBe(200);
+  const other = await api(outsider.token, 'POST', '/api/workspaces', {
+    orgId: otherOrg.body.org.id,
+    name: 'other brainwaves',
+    repoUrl: 'github.com/acme/other-brainwaves',
+  });
+  expect(other.status).toBe(201);
+  otherWorkspaceId = other.body.workspace.id;
+});
+
+afterAll(async () => {
+  await h.close();
+});
+
+describe('brainwaves repository configuration', () => {
+  it('is organization settings, validates same-organization workspaces, and gates creation', async () => {
+    const before = await api(alice.token, 'GET', `/api/orgs/${alice.orgId}`);
+    expect(before.body.org.brainwavesWorkspaceId).toBeNull();
+
+    const premature = await api(alice.token, 'POST', `/api/orgs/${alice.orgId}/discoveries`, {
+      title: 'Selection from alignment',
+    });
+    expect(premature.status).toBe(409);
+
+    expect(
+      (
+        await api(alice.token, 'PATCH', `/api/orgs/${alice.orgId}`, {
+          brainwavesWorkspaceId: otherWorkspaceId,
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await api(member.token, 'PATCH', `/api/orgs/${alice.orgId}`, {
+          brainwavesWorkspaceId,
+        })
+      ).status,
+    ).toBe(403);
+
+    const noRepo = await api(alice.token, 'POST', '/api/workspaces', {
+      orgId: alice.orgId,
+      name: 'no repository',
+      repoUrl: null,
+    });
+    expect(noRepo.status).toBe(201);
+    expect(
+      (
+        await api(alice.token, 'PATCH', `/api/orgs/${alice.orgId}`, {
+          brainwavesWorkspaceId: noRepo.body.workspace.id,
+        })
+      ).status,
+    ).toBe(400);
+
+    const configured = await api(alice.token, 'PATCH', `/api/orgs/${alice.orgId}`, {
+      brainwavesWorkspaceId,
+    });
+    expect(configured.status).toBe(200);
+    expect(configured.body.org.brainwavesWorkspaceId).toBe(brainwavesWorkspaceId);
+  });
+});
+
+describe('discovery object and authorization', () => {
+  let discoveryId: string;
+
+  it('creates an organization-scoped exploration with a stable brainwaves directory', async () => {
+    const created = await api(alice.token, 'POST', `/api/orgs/${alice.orgId}/discoveries`, {
+      title: 'Can we detect selection?',
+      summary: 'Look for selection pressure in alignment trajectories.',
+    });
+    expect(created.status).toBe(201);
+    discoveryId = created.body.discovery.id;
+    expect(created.body.discovery).toMatchObject({
+      orgId: alice.orgId,
+      brainwavesWorkspaceId,
+      title: 'Can we detect selection?',
+      status: 'active',
+      access: 'owner',
+      canManage: true,
+      graduatedWorkspaceId: null,
+    });
+    expect(created.body.discovery.directory).toMatch(/^can-we-detect-selection-[0-9a-f]{8}$/);
+
+    const participants = await api(
+      alice.token,
+      'GET',
+      `/api/discoveries/${discoveryId}/participants`,
+    );
+    expect(participants.body.participants).toEqual([
+      expect.objectContaining({ userId: alice.id, role: 'owner' }),
+    ]);
+  });
+
+  it('makes full organization membership implicit but keeps collaborators explicit', async () => {
+    const asMember = await api(member.token, 'GET', `/api/discoveries/${discoveryId}`);
+    expect(asMember.status).toBe(200);
+    expect(asMember.body.discovery).toMatchObject({ access: 'organization', canManage: false });
+
+    expect((await api(collaborator.token, 'GET', `/api/discoveries/${discoveryId}`)).status).toBe(
+      404,
+    );
+    expect(
+      (
+        await api(collaborator.token, 'POST', `/api/orgs/${alice.orgId}/discoveries`, {
+          title: 'Not allowed',
+        })
+      ).status,
+    ).toBe(403);
+
+    const added = await api(alice.token, 'POST', `/api/discoveries/${discoveryId}/participants`, {
+      userId: collaborator.id,
+      role: 'participant',
+    });
+    expect(added.status).toBe(201);
+    const asCollaborator = await api(collaborator.token, 'GET', `/api/discoveries/${discoveryId}`);
+    expect(asCollaborator.status).toBe(200);
+    expect(asCollaborator.body.discovery).toMatchObject({
+      access: 'participant',
+      canManage: false,
+    });
+
+    const list = await api(collaborator.token, 'GET', `/api/orgs/${alice.orgId}/discoveries`);
+    expect(list.body.discoveries.map((d: { id: string }) => d.id)).toEqual([discoveryId]);
+  });
+
+  it('hides discoveries outside the organization and constrains participant management', async () => {
+    expect((await api(outsider.token, 'GET', `/api/discoveries/${discoveryId}`)).status).toBe(404);
+    expect((await api(outsider.token, 'GET', `/api/orgs/${alice.orgId}/discoveries`)).status).toBe(
+      404,
+    );
+
+    expect(
+      (
+        await api(member.token, 'POST', `/api/discoveries/${discoveryId}/participants`, {
+          userId: outsider.id,
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await api(alice.token, 'POST', `/api/discoveries/${discoveryId}/participants`, {
+          userId: outsider.id,
+        })
+      ).status,
+    ).toBe(404);
+
+    const participantRows = await api(
+      collaborator.token,
+      'GET',
+      `/api/discoveries/${discoveryId}/participants`,
+    );
+    expect(participantRows.status).toBe(200);
+    expect(
+      participantRows.body.participants.every((p: { email: string | null }) => p.email === null),
+    ).toBe(true);
+  });
+
+  it('lets only managers edit metadata and lifecycle', async () => {
+    expect(
+      (
+        await api(member.token, 'PATCH', `/api/discoveries/${discoveryId}`, {
+          title: 'Member edit',
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (await api(collaborator.token, 'POST', `/api/discoveries/${discoveryId}/abandon`)).status,
+    ).toBe(403);
+
+    const updated = await api(alice.token, 'PATCH', `/api/discoveries/${discoveryId}`, {
+      title: 'Detecting selection',
+      summary: 'A sharper question.',
+    });
+    expect(updated.status).toBe(200);
+    expect(updated.body.discovery).toMatchObject({
+      title: 'Detecting selection',
+      summary: 'A sharper question.',
+      directory: expect.stringMatching(/^can-we-detect-selection-/),
+    });
+
+    const abandoned = await api(alice.token, 'POST', `/api/discoveries/${discoveryId}/abandon`);
+    expect(abandoned.status).toBe(200);
+    expect(abandoned.body.discovery.status).toBe('abandoned');
+    expect(abandoned.body.discovery.abandonedAt).not.toBeNull();
+
+    const reopened = await api(alice.token, 'POST', `/api/discoveries/${discoveryId}/reopen`);
+    expect(reopened.status).toBe(200);
+    expect(reopened.body.discovery).toMatchObject({ status: 'active', abandonedAt: null });
+  });
+
+  it('does not delete the brainwaves workspace out from under discovery history', async () => {
+    expect(
+      (await api(alice.token, 'DELETE', `/api/workspaces/${brainwavesWorkspaceId}`)).status,
+    ).toBe(409);
+    expect((await api(alice.token, 'GET', `/api/discoveries/${discoveryId}`)).status).toBe(200);
+  });
+
+  it('does not let workspace-scoped service credentials widen into organization discoveries', async () => {
+    const workspaceKey = await api(
+      alice.token,
+      'POST',
+      `/api/workspaces/${brainwavesWorkspaceId}/api-keys`,
+      {
+        name: 'brainwaves machine key',
+        scopes: ['read', 'machine'],
+      },
+    );
+    expect(workspaceKey.status).toBe(200);
+    expect(
+      (await api(workspaceKey.body.token, 'GET', `/api/discoveries/${discoveryId}`)).status,
+    ).toBe(404);
+
+    const orgKey = await api(alice.token, 'POST', `/api/orgs/${alice.orgId}/api-keys`, {
+      name: 'organization reader',
+      scopes: ['read'],
+    });
+    expect(orgKey.status).toBe(200);
+    const asOrgKey = await api(orgKey.body.token, 'GET', `/api/discoveries/${discoveryId}`);
+    expect(asOrgKey.status).toBe(200);
+    expect(asOrgKey.body.discovery.access).toBe('owner');
+  });
+
+  it('protects the last owner while allowing participants to leave', async () => {
+    expect(
+      (
+        await api(alice.token, 'POST', `/api/discoveries/${discoveryId}/participants`, {
+          userId: alice.id,
+          role: 'participant',
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      (await api(alice.token, 'DELETE', `/api/discoveries/${discoveryId}/participants/${alice.id}`))
+        .status,
+    ).toBe(409);
+    expect(
+      (
+        await api(
+          collaborator.token,
+          'DELETE',
+          `/api/discoveries/${discoveryId}/participants/${collaborator.id}`,
+        )
+      ).status,
+    ).toBe(200);
+    expect((await api(collaborator.token, 'GET', `/api/discoveries/${discoveryId}`)).status).toBe(
+      404,
+    );
+  });
+});

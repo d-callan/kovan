@@ -1,0 +1,348 @@
+import {
+  canAdministerOrg,
+  isFullOrgRole,
+  type CreateDiscovery,
+  type Discovery,
+  type DiscoveryAccess,
+  type DiscoveryParticipant,
+  type OrgRole,
+  type UpdateDiscovery,
+} from '@kovan/shared';
+import { and, desc, eq, ne } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import type { Db } from '../db/client.js';
+import { discoveries, discoveryParticipants, orgMembers, orgs, users } from '../db/schema.js';
+import { conflict, forbidden, notFound } from '../errors.js';
+import { actingPrincipal } from '../scope.js';
+
+type DiscoveryRow = typeof discoveries.$inferSelect;
+type ParticipantRow = typeof discoveryParticipants.$inferSelect;
+
+interface Access {
+  discovery: DiscoveryRow;
+  orgRole: OrgRole;
+  participant: ParticipantRow | null;
+  access: DiscoveryAccess;
+  canManage: boolean;
+}
+
+const slug = (title: string): string => {
+  const base = title
+    .normalize('NFKD')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48)
+    .replace(/-+$/g, '');
+  return base || 'idea';
+};
+
+/**
+ * Discovery authorization mirrors project authorization, without a project/workspace
+ * containment boundary: full organization members are implicit readers/writers, while
+ * organization collaborators need explicit participation in the discovery.
+ */
+export class Discoveries {
+  constructor(private readonly db: Db) {}
+
+  async orgRole(orgId: string, userId: string): Promise<OrgRole | null> {
+    const [row] = await this.db
+      .select({ role: orgMembers.role })
+      .from(orgMembers)
+      .where(and(eq(orgMembers.orgId, orgId), eq(orgMembers.userId, userId)));
+    return row?.role ?? null;
+  }
+
+  private toDiscovery(row: DiscoveryRow, access: DiscoveryAccess, canManage: boolean): Discovery {
+    return {
+      id: row.id,
+      orgId: row.orgId,
+      brainwavesWorkspaceId: row.brainwavesWorkspaceId,
+      directory: row.directory,
+      title: row.title,
+      summary: row.summary,
+      status: row.status,
+      createdBy: row.createdBy,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+      abandonedAt: row.abandonedAt?.toISOString() ?? null,
+      graduatedAt: row.graduatedAt?.toISOString() ?? null,
+      graduatedWorkspaceId: row.graduatedWorkspaceId,
+      access,
+      canManage,
+    };
+  }
+
+  private shape(participant: ParticipantRow | null, orgRole: OrgRole) {
+    if (participant?.role === 'owner') return { access: 'owner' as const, canManage: true };
+    if (isFullOrgRole(orgRole))
+      return { access: 'organization' as const, canManage: canAdministerOrg(orgRole) };
+    if (participant) return { access: 'participant' as const, canManage: false };
+    return null;
+  }
+
+  /** A caller's access to one discovery, or null when the discovery may not be revealed. */
+  async access(discoveryId: string, userId: string): Promise<Access | null> {
+    const [discovery] = /^[0-9a-f-]{36}$/i.test(discoveryId)
+      ? await this.db.select().from(discoveries).where(eq(discoveries.id, discoveryId))
+      : [];
+    if (!discovery) return null;
+    const principal = await actingPrincipal(this.db, userId);
+    if (!principal) return null;
+    // Discoveries are organization-scoped. A workspace-contained credential cannot widen
+    // itself into pre-project exploration merely because the brainwaves substrate is a workspace.
+    if (principal.workspaceId) return null;
+    if (principal.orgId && principal.orgId !== discovery.orgId) return null;
+    const orgRole = await this.orgRole(discovery.orgId, principal.id);
+    if (!orgRole) return null;
+    const [participant] = await this.db
+      .select()
+      .from(discoveryParticipants)
+      .where(
+        and(
+          eq(discoveryParticipants.discoveryId, discovery.id),
+          eq(discoveryParticipants.userId, principal.id),
+        ),
+      );
+    const shaped = this.shape(participant ?? null, orgRole);
+    if (!shaped) return null;
+    return { discovery, orgRole, participant: participant ?? null, ...shaped };
+  }
+
+  async require(discoveryId: string, userId: string): Promise<Access> {
+    const access = await this.access(discoveryId, userId);
+    if (!access) throw notFound('Discovery not found');
+    return access;
+  }
+
+  async requireManage(discoveryId: string, userId: string): Promise<Access> {
+    const access = await this.require(discoveryId, userId);
+    if (!access.canManage)
+      throw forbidden(
+        'Only a discovery owner or an organization administrator can manage this discovery.',
+      );
+    return access;
+  }
+
+  async list(orgId: string, userId: string): Promise<Discovery[]> {
+    const principal = await actingPrincipal(this.db, userId);
+    if (!principal || principal.workspaceId || (principal.orgId && principal.orgId !== orgId))
+      throw notFound('Organization not found');
+    const role = await this.orgRole(orgId, principal.id);
+    if (!role) throw notFound('Organization not found');
+    const rows = await this.db
+      .select({ discovery: discoveries, participant: discoveryParticipants })
+      .from(discoveries)
+      .leftJoin(
+        discoveryParticipants,
+        and(
+          eq(discoveryParticipants.discoveryId, discoveries.id),
+          eq(discoveryParticipants.userId, principal.id),
+        ),
+      )
+      .where(eq(discoveries.orgId, orgId))
+      .orderBy(desc(discoveries.createdAt));
+    return rows.flatMap(({ discovery, participant }) => {
+      const shaped = this.shape(participant, role);
+      return shaped ? [this.toDiscovery(discovery, shaped.access, shaped.canManage)] : [];
+    });
+  }
+
+  async get(discoveryId: string, userId: string): Promise<Discovery> {
+    const access = await this.require(discoveryId, userId);
+    return this.toDiscovery(access.discovery, access.access, access.canManage);
+  }
+
+  /** Opens an exploration. The brainwaves repository is the feature switch and its provenance substrate. */
+  async create(orgId: string, userId: string, input: CreateDiscovery): Promise<Discovery> {
+    const principal = await actingPrincipal(this.db, userId);
+    if (!principal || principal.workspaceId || (principal.orgId && principal.orgId !== orgId))
+      throw notFound('Organization not found');
+    const role = await this.orgRole(orgId, principal.id);
+    if (!role) throw notFound('Organization not found');
+    if (!isFullOrgRole(role))
+      throw forbidden('Only full organization members can start discoveries.');
+    const [org] = await this.db.select().from(orgs).where(eq(orgs.id, orgId));
+    if (!org?.brainwavesWorkspaceId)
+      throw conflict('Configure a brainwaves repository before starting discoveries.');
+    const id = randomUUID();
+    const directory = `${slug(input.title)}-${id.slice(0, 8)}`;
+    const row = await this.db.transaction(async (tx) => {
+      const [inserted] = await tx
+        .insert(discoveries)
+        .values({
+          id,
+          orgId,
+          brainwavesWorkspaceId: org.brainwavesWorkspaceId!,
+          directory,
+          title: input.title,
+          summary: input.summary,
+          createdBy: principal.id,
+        })
+        .returning();
+      await tx.insert(discoveryParticipants).values({
+        discoveryId: id,
+        userId: principal.id,
+        role: 'owner',
+      });
+      return inserted!;
+    });
+    return this.toDiscovery(row, 'owner', true);
+  }
+
+  async update(discoveryId: string, userId: string, patch: UpdateDiscovery): Promise<Discovery> {
+    const access = await this.requireManage(discoveryId, userId);
+    if (access.discovery.status === 'graduated')
+      throw conflict('A graduated discovery is part of its workspace; its record is immutable.');
+    const [row] = await this.db
+      .update(discoveries)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(eq(discoveries.id, discoveryId))
+      .returning();
+    return this.toDiscovery(row!, access.access, access.canManage);
+  }
+
+  async abandon(discoveryId: string, userId: string): Promise<Discovery> {
+    const access = await this.requireManage(discoveryId, userId);
+    if (access.discovery.status === 'graduated')
+      throw conflict('A graduated discovery cannot be abandoned.');
+    if (access.discovery.status === 'abandoned')
+      return this.toDiscovery(access.discovery, access.access, access.canManage);
+    const [row] = await this.db
+      .update(discoveries)
+      .set({ status: 'abandoned', abandonedAt: new Date(), updatedAt: new Date() })
+      .where(eq(discoveries.id, discoveryId))
+      .returning();
+    return this.toDiscovery(row!, access.access, access.canManage);
+  }
+
+  async reopen(discoveryId: string, userId: string): Promise<Discovery> {
+    const access = await this.requireManage(discoveryId, userId);
+    if (access.discovery.status === 'graduated')
+      throw conflict('A graduated discovery cannot be reopened.');
+    if (access.discovery.status === 'active')
+      return this.toDiscovery(access.discovery, access.access, access.canManage);
+    const [row] = await this.db
+      .update(discoveries)
+      .set({ status: 'active', abandonedAt: null, updatedAt: new Date() })
+      .where(eq(discoveries.id, discoveryId))
+      .returning();
+    return this.toDiscovery(row!, access.access, access.canManage);
+  }
+
+  async participants(discoveryId: string, userId: string): Promise<DiscoveryParticipant[]> {
+    const access = await this.require(discoveryId, userId);
+    const rows = await this.db
+      .select({
+        discoveryId: discoveryParticipants.discoveryId,
+        userId: users.id,
+        name: users.name,
+        githubLogin: users.githubLogin,
+        avatarUrl: users.avatarUrl,
+        email: users.email,
+        role: discoveryParticipants.role,
+        invitedBy: discoveryParticipants.invitedBy,
+        createdAt: discoveryParticipants.createdAt,
+      })
+      .from(discoveryParticipants)
+      .innerJoin(users, eq(users.id, discoveryParticipants.userId))
+      .where(eq(discoveryParticipants.discoveryId, access.discovery.id))
+      .orderBy(users.name);
+    return rows.map((row) => ({
+      ...row,
+      email: access.canManage ? row.email : null,
+      createdAt: row.createdAt.toISOString(),
+    }));
+  }
+
+  /**
+   * Directly adds someone who is already in the organization, including a collaborator.
+   * Invitation-by-email/link is a later product flow; this backend primitive keeps access explicit.
+   */
+  async addParticipant(
+    discoveryId: string,
+    userId: string,
+    participantUserId: string,
+    role: 'owner' | 'participant',
+  ): Promise<void> {
+    const access = await this.requireManage(discoveryId, userId);
+    if (access.discovery.status === 'graduated')
+      throw conflict('A graduated discovery cannot gain participants.');
+    const member = await this.orgRole(access.discovery.orgId, participantUserId);
+    if (!member) throw notFound('Organization member not found');
+    if (role === 'participant') {
+      const [existing] = await this.db
+        .select()
+        .from(discoveryParticipants)
+        .where(
+          and(
+            eq(discoveryParticipants.discoveryId, discoveryId),
+            eq(discoveryParticipants.userId, participantUserId),
+          ),
+        );
+      if (existing?.role === 'owner') {
+        const otherOwners = await this.db
+          .select()
+          .from(discoveryParticipants)
+          .where(
+            and(
+              eq(discoveryParticipants.discoveryId, discoveryId),
+              eq(discoveryParticipants.role, 'owner'),
+              ne(discoveryParticipants.userId, participantUserId),
+            ),
+          );
+        if (otherOwners.length === 0) throw conflict('A discovery needs at least one owner');
+      }
+    }
+    await this.db
+      .insert(discoveryParticipants)
+      .values({ discoveryId, userId: participantUserId, role, invitedBy: userId })
+      .onConflictDoUpdate({
+        target: [discoveryParticipants.discoveryId, discoveryParticipants.userId],
+        set: { role, invitedBy: userId },
+      });
+  }
+
+  async removeParticipant(
+    discoveryId: string,
+    userId: string,
+    participantUserId: string,
+  ): Promise<void> {
+    const access = await this.require(discoveryId, userId);
+    if (participantUserId !== userId && !access.canManage)
+      throw forbidden(
+        'Only a discovery owner or an organization administrator can remove participants.',
+      );
+    const [participant] = await this.db
+      .select()
+      .from(discoveryParticipants)
+      .where(
+        and(
+          eq(discoveryParticipants.discoveryId, access.discovery.id),
+          eq(discoveryParticipants.userId, participantUserId),
+        ),
+      );
+    if (!participant) throw notFound('Participant not found');
+    if (participant.role === 'owner') {
+      const owners = await this.db
+        .select()
+        .from(discoveryParticipants)
+        .where(
+          and(
+            eq(discoveryParticipants.discoveryId, access.discovery.id),
+            eq(discoveryParticipants.role, 'owner'),
+            ne(discoveryParticipants.userId, participantUserId),
+          ),
+        );
+      if (owners.length === 0) throw conflict('A discovery needs at least one owner');
+    }
+    await this.db
+      .delete(discoveryParticipants)
+      .where(
+        and(
+          eq(discoveryParticipants.discoveryId, access.discovery.id),
+          eq(discoveryParticipants.userId, participantUserId),
+        ),
+      );
+  }
+}

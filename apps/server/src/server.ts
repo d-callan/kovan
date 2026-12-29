@@ -23,6 +23,7 @@ import { TaskService } from './sessions/service.js';
 import { AppleSignIn } from './auth/apple.js';
 import { Projects } from './projects/service.js';
 import { Organizations } from './organizations/service.js';
+import { Discoveries } from './discoveries/service.js';
 import { eq } from 'drizzle-orm';
 import { projects as projectRows } from './db/schema.js';
 
@@ -140,6 +141,7 @@ export async function createContext(config: Config, options: StartOptions = {}) 
   machineLeaseSweep.unref();
   void sweepMachineLeases();
   const organizations = new Organizations(db);
+  const discoveries = new Discoveries(db);
   const idempotency = new Idempotency(db);
   const idempotencySweep = setInterval(() => void idempotency.sweep().catch(() => {}), 3_600_000);
   idempotencySweep.unref();
@@ -174,6 +176,7 @@ export async function createContext(config: Config, options: StartOptions = {}) 
     machines,
     projects,
     organizations,
+    discoveries,
   };
   const app = await buildApp(ctx, { logger: options.logger ?? false });
   const close = async () => {

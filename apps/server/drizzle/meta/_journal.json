@@ -470,6 +470,13 @@
       "when": 1798507303210,
       "tag": "0066_tense_pixie",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1798560748840,
+      "tag": "0067_fast_hulk",
+      "breakpoints": true
     }
   ]
 }

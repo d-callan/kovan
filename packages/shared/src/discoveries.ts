@@ -1,0 +1,58 @@
+import { z } from 'zod';
+
+/** How the caller can see a discovery: as its owner, an explicitly invited participant, or through full organization membership. */
+export const DiscoveryAccessSchema = z.enum(['owner', 'participant', 'organization']);
+export type DiscoveryAccess = z.infer<typeof DiscoveryAccessSchema>;
+
+export const DiscoveryStatusSchema = z.enum(['active', 'abandoned', 'graduated']);
+export type DiscoveryStatus = z.infer<typeof DiscoveryStatusSchema>;
+
+export const DiscoverySchema = z.object({
+  id: z.string(),
+  orgId: z.string(),
+  /** The workspace whose repository holds this exploration's directory when it was opened. */
+  brainwavesWorkspaceId: z.string(),
+  /** Top-level directory reserved for this exploration inside the brainwaves repository. */
+  directory: z.string(),
+  title: z.string(),
+  summary: z.string(),
+  status: DiscoveryStatusSchema,
+  createdBy: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  abandonedAt: z.string().nullable(),
+  graduatedAt: z.string().nullable(),
+  graduatedWorkspaceId: z.string().nullable(),
+  access: DiscoveryAccessSchema,
+  /** Discovery owners and organization owner/admins may change metadata, lifecycle and participants. */
+  canManage: z.boolean(),
+});
+export type Discovery = z.infer<typeof DiscoverySchema>;
+
+export const CreateDiscoverySchema = z.object({
+  title: z.string().trim().min(1).max(120),
+  summary: z.string().trim().max(4000).default(''),
+});
+export type CreateDiscovery = z.infer<typeof CreateDiscoverySchema>;
+
+export const UpdateDiscoverySchema = z
+  .object({
+    title: z.string().trim().min(1).max(120),
+    summary: z.string().trim().max(4000),
+  })
+  .partial();
+export type UpdateDiscovery = z.infer<typeof UpdateDiscoverySchema>;
+
+export const DiscoveryParticipantSchema = z.object({
+  discoveryId: z.string(),
+  userId: z.string(),
+  name: z.string(),
+  githubLogin: z.string().nullable(),
+  avatarUrl: z.string().nullable(),
+  email: z.string().nullable(),
+  /** Owners manage the discovery; participants are explicitly invited collaborators. */
+  role: z.enum(['owner', 'participant']),
+  invitedBy: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type DiscoveryParticipant = z.infer<typeof DiscoveryParticipantSchema>;
