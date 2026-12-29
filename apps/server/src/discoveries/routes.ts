@@ -24,6 +24,11 @@ const ParticipantParams = z.object({ id: z.string().uuid(), userId: z.string().u
 
 export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { audit } = ctx;
+  const changed = (
+    discoveryId: string,
+    artifact:
+      'discovery' | 'participants' | 'note' | 'questions' | 'decisions' | 'experiment-proposals',
+  ) => ctx.hub.sendDiscovery(discoveryId, { type: 'discovery.changed', discoveryId, artifact });
 
   app.get('/api/orgs/:id/discoveries', async (req) => {
     const user = await requireUser(ctx, req);
@@ -65,6 +70,7 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
       meta: { fields: Object.keys(body).join(', ') },
       req,
     });
+    changed(id, 'discovery');
     return { discovery };
   });
 
@@ -79,6 +85,7 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
       target: discovery.title,
       req,
     });
+    changed(id, 'discovery');
     return { discovery };
   });
 
@@ -93,6 +100,7 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
       target: discovery.title,
       req,
     });
+    changed(id, 'discovery');
     return { discovery };
   });
 
@@ -124,6 +132,7 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
     const { id } = DiscoveryParams.parse(req.params);
     const body = PostDiscoveryMessageSchema.parse(req.body);
     const message = await ctx.discoveries.postMessage(id, user.id, body.body);
+    ctx.hub.sendDiscovery(id, { type: 'discovery.message', message });
     return reply.code(201).send({ message });
   });
 
@@ -137,7 +146,9 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
     const user = await requireUser(ctx, req);
     const { id } = DiscoveryParams.parse(req.params);
     const body = SaveDiscoveryNoteSchema.parse(req.body);
-    return { note: await ctx.discoveries.saveNote(id, user.id, body.baseRevision, body.body) };
+    const note = await ctx.discoveries.saveNote(id, user.id, body.baseRevision, body.body);
+    changed(id, 'note');
+    return { note };
   });
 
   app.get('/api/discoveries/:id/questions', async (req) => {
@@ -151,6 +162,7 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
     const { id } = DiscoveryParams.parse(req.params);
     const body = CreateDiscoveryQuestionSchema.parse(req.body);
     const question = await ctx.discoveries.createQuestion(id, user.id, body);
+    changed(id, 'questions');
     return reply.code(201).send({ question });
   });
 
@@ -158,26 +170,34 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
     const user = await requireUser(ctx, req);
     const { id } = DiscoveryParams.parse(req.params);
     const body = UpdateDiscoveryQuestionSchema.parse(req.body);
-    return { question: await ctx.discoveries.updateQuestion(id, user.id, body) };
+    const question = await ctx.discoveries.updateQuestion(id, user.id, body);
+    changed(question.discoveryId, 'questions');
+    return { question };
   });
 
   app.post('/api/discovery-questions/:id/answer', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = DiscoveryParams.parse(req.params);
     const body = AnswerDiscoveryQuestionSchema.parse(req.body);
-    return { question: await ctx.discoveries.answerQuestion(id, user.id, body.answer) };
+    const question = await ctx.discoveries.answerQuestion(id, user.id, body.answer);
+    changed(question.discoveryId, 'questions');
+    return { question };
   });
 
   app.post('/api/discovery-questions/:id/abandon', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = DiscoveryParams.parse(req.params);
-    return { question: await ctx.discoveries.abandonQuestion(id, user.id) };
+    const question = await ctx.discoveries.abandonQuestion(id, user.id);
+    changed(question.discoveryId, 'questions');
+    return { question };
   });
 
   app.post('/api/discovery-questions/:id/reopen', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = DiscoveryParams.parse(req.params);
-    return { question: await ctx.discoveries.reopenQuestion(id, user.id) };
+    const question = await ctx.discoveries.reopenQuestion(id, user.id);
+    changed(question.discoveryId, 'questions');
+    return { question };
   });
 
   app.get('/api/discoveries/:id/decisions', async (req) => {
@@ -190,16 +210,18 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
     const user = await requireUser(ctx, req);
     const { id } = DiscoveryParams.parse(req.params);
     const body = CreateDiscoveryDecisionSchema.parse(req.body);
-    return reply
-      .code(201)
-      .send({ decision: await ctx.discoveries.createDecision(id, user.id, body) });
+    const decision = await ctx.discoveries.createDecision(id, user.id, body);
+    changed(id, 'decisions');
+    return reply.code(201).send({ decision });
   });
 
   app.patch('/api/discovery-decisions/:id', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = DiscoveryParams.parse(req.params);
     const body = UpdateDiscoveryDecisionSchema.parse(req.body);
-    return { decision: await ctx.discoveries.updateDecision(id, user.id, body) };
+    const decision = await ctx.discoveries.updateDecision(id, user.id, body);
+    changed(decision.discoveryId, 'decisions');
+    return { decision };
   });
 
   for (const action of ['decide', 'reject', 'supersede'] as const) {
@@ -213,7 +235,9 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
           : action === 'reject'
             ? ctx.discoveries.rejectDecision
             : ctx.discoveries.supersedeDecision;
-      return { decision: await method.call(ctx.discoveries, id, user.id, body.resolution) };
+      const decision = await method.call(ctx.discoveries, id, user.id, body.resolution);
+      changed(decision.discoveryId, 'decisions');
+      return { decision };
     });
   }
 
@@ -227,16 +251,18 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
     const user = await requireUser(ctx, req);
     const { id } = DiscoveryParams.parse(req.params);
     const body = CreateDiscoveryExperimentProposalSchema.parse(req.body);
-    return reply
-      .code(201)
-      .send({ proposal: await ctx.discoveries.createExperimentProposal(id, user.id, body) });
+    const proposal = await ctx.discoveries.createExperimentProposal(id, user.id, body);
+    changed(id, 'experiment-proposals');
+    return reply.code(201).send({ proposal });
   });
 
   app.patch('/api/discovery-experiment-proposals/:id', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = DiscoveryParams.parse(req.params);
     const body = UpdateDiscoveryExperimentProposalSchema.parse(req.body);
-    return { proposal: await ctx.discoveries.updateExperimentProposal(id, user.id, body) };
+    const proposal = await ctx.discoveries.updateExperimentProposal(id, user.id, body);
+    changed(proposal.discoveryId, 'experiment-proposals');
+    return { proposal };
   });
 
   for (const action of ['accept', 'reject', 'complete', 'abandon'] as const) {
@@ -252,7 +278,9 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
             : action === 'complete'
               ? ctx.discoveries.completeExperimentProposal
               : ctx.discoveries.abandonExperimentProposal;
-      return { proposal: await method.call(ctx.discoveries, id, user.id, body.resolution) };
+      const proposal = await method.call(ctx.discoveries, id, user.id, body.resolution);
+      changed(proposal.discoveryId, 'experiment-proposals');
+      return { proposal };
     });
   }
 
@@ -280,6 +308,7 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
       meta: { role: body.role },
       req,
     });
+    changed(id, 'participants');
     return reply.code(201).send({ participants: await ctx.discoveries.participants(id, user.id) });
   });
 
@@ -295,6 +324,7 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
       target: userId,
       req,
     });
+    changed(id, 'participants');
     return { ok: true };
   });
 }

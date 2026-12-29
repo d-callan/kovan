@@ -58,6 +58,7 @@ export async function createContext(config: Config, options: StartOptions = {}) 
       : {}),
   };
   const apiKeys = new ApiKeys(db);
+  const discoveries = new Discoveries(db);
   const sessionAccess: { current: TaskService | null } = { current: null };
   const hub = new Hub({
     // People sign in; a machine (agentd) connects with its `machine` API key.
@@ -76,6 +77,8 @@ export async function createContext(config: Config, options: StartOptions = {}) 
     },
     projectAccess: async (projectId, userId) =>
       sessionAccess.current ? sessionAccess.current.projectAccess(projectId, userId) : false,
+    discoveryAccess: async (discoveryId, userId) =>
+      (await discoveries.access(discoveryId, userId)) !== null,
     log: (message) => console.warn(message),
   });
   const sessions = new TaskService(db, enc, hub, (m) => console.warn(m));
@@ -141,7 +144,6 @@ export async function createContext(config: Config, options: StartOptions = {}) 
   machineLeaseSweep.unref();
   void sweepMachineLeases();
   const organizations = new Organizations(db);
-  const discoveries = new Discoveries(db);
   const idempotency = new Idempotency(db);
   const idempotencySweep = setInterval(() => void idempotency.sweep().catch(() => {}), 3_600_000);
   idempotencySweep.unref();

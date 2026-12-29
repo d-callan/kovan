@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { ProjectMessage } from './projects.js';
+import type { DiscoveryMessage } from './discoveries.js';
 import { OrgRoleSchema } from './org.js';
 import { RoleSchema } from './roles.js';
 import type { Activity, Comment, Handoff, Memory, Outcome, Plan } from './collab.js';
@@ -578,6 +579,15 @@ export type ServerMessage =
   | { type: 'comment'; comment: Comment }
   /** A message in a project's durable conversation. */
   | { type: 'project.message'; message: ProjectMessage }
+  /** A message in a discovery's durable conversation. */
+  | { type: 'discovery.message'; message: DiscoveryMessage }
+  /** A discovery artifact changed; application shells reload the discovery home. */
+  | {
+      type: 'discovery.changed';
+      discoveryId: string;
+      artifact:
+        'discovery' | 'participants' | 'note' | 'questions' | 'decisions' | 'experiment-proposals';
+    }
   | { type: 'project.agent-request'; projectId: string }
   /** The project's plan document gained a revision. */
   | { type: 'project.plan'; projectId: string; revision: number }

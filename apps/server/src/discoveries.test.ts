@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { orgMembers } from './db/schema.js';
-import { auth, oauthLogin, startHarness, type Harness } from './test/harness.js';
+import { auth, connect, oauthLogin, startHarness, type Harness } from './test/harness.js';
 
 let h: Harness;
 let alice: { token: string; id: string; orgId: string };
@@ -493,6 +493,33 @@ describe('discovery object and authorization', () => {
     expect((await api(outsider.token, 'GET', `/api/discoveries/${discoveryId}/home`)).status).toBe(
       404,
     );
+  });
+
+  it('fans discovery conversation and artifact invalidations out only to authorized users', async () => {
+    const listener = await connect(h, member.token);
+    const blocked = await connect(h, outsider.token);
+    await listener.waitFor((m) => m.type === 'welcome');
+    await blocked.waitFor((m) => m.type === 'welcome');
+
+    const posted = await api(alice.token, 'POST', `/api/discoveries/${discoveryId}/messages`, {
+      body: 'Realtime should carry this line.',
+    });
+    expect(posted.status).toBe(201);
+    const live = await listener.waitFor((m) => m.type === 'discovery.message');
+    expect(live['message']).toMatchObject({ body: 'Realtime should carry this line.' });
+
+    const saved = await api(alice.token, 'PUT', `/api/discoveries/${discoveryId}/note`, {
+      baseRevision: 2,
+      body: '# Hypothesis\n\nRealtime invalidation.',
+    });
+    expect(saved.status).toBe(200);
+    const invalidation = await listener.waitFor(
+      (m) => m.type === 'discovery.changed' && m['artifact'] === 'note',
+    );
+    expect(invalidation['discoveryId']).toBe(discoveryId);
+    expect(blocked.messages.some((m) => m.type.startsWith('discovery.'))).toBe(false);
+    listener.close();
+    blocked.close();
   });
 
   it('does not delete the brainwaves workspace out from under discovery history', async () => {
