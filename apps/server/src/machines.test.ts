@@ -622,6 +622,100 @@ describe('machines', () => {
     expect(reopened).toMatchObject({ status: 'active', taskState: 'active' });
   });
 
+  it('expires crash-after-claim work before startup without resurrecting it', async () => {
+    await endAll();
+    const pi = (await machinesNow()).find((m) => m.name === 'pi')!;
+    await api(piKey, 'POST', `/api/machines/${pi.id}/heartbeat`, {});
+    const made = await start('Crash after claim', pi.id);
+    expect(made.status).toBe(200);
+    const session = made.body.task;
+    const beat = await api(piKey, 'POST', `/api/machines/${pi.id}/heartbeat`, {});
+    const run = beat.body.runs[0];
+
+    const claimed = await api(piKey, 'POST', `/api/machine-runs/${run.id}/claim`);
+    expect(claimed.status).toBe(200);
+    expect(claimed.body.run).toMatchObject({
+      status: 'claimed',
+      startedAt: null,
+      runHeartbeatAt: null,
+      active: true,
+    });
+    // A claimed run holds its slot even before startup, and cannot be retried while its
+    // claim lease is still fresh: the connector may be about to report the lane it launched.
+    expect((await machinesNow()).find((m) => m.name === 'pi')).toMatchObject({ running: 1 });
+    expect((await api(alice, 'POST', `/api/tasks/${session.id}/machine-retry`)).status).toBe(409);
+
+    // The connector crashes after the claim and before any started/failed report. Once the
+    // claim lease is stale, the sweep closes the run instead of silently requeueing it: the
+    // prompt may or may not have reached a local harness before the crash.
+    const expiredAt = new Date(Date.now() - ONLINE_MS - 1000);
+    await h.ctx.db
+      .update(machineRuns)
+      .set({ claimedAt: expiredAt })
+      .where(eq(machineRuns.id, run.id));
+    await h.ctx.db.update(machines).set({ lastSeenAt: expiredAt }).where(eq(machines.id, pi.id));
+    expect(await h.ctx.machines.leaseStates()).toEqual([{ taskId: session.id, active: false }]);
+    const expired = await h.ctx.machines.expireStaleRuns();
+    expect(expired.map((r) => r.id)).toContain(run.id);
+    const closed = (
+      await h.ctx.db.select().from(machineRuns).where(eq(machineRuns.id, run.id))
+    )[0]!;
+    expect(closed).toMatchObject({
+      status: 'failed',
+      endReason: 'lease_expired',
+      startedAt: null,
+      processId: null,
+    });
+    expect(closed.error).toBe(
+      'The machine claimed this work but stopped reporting before it started.',
+    );
+    expect(closed.endedAt).not.toBeNull();
+    expect((await machinesNow()).find((m) => m.name === 'pi')).toMatchObject({
+      running: 0,
+      online: false,
+    });
+
+    // Neither a later heartbeat nor a late started report resurrects the closed attempt.
+    expect((await api(piKey, 'POST', `/api/machines/${pi.id}/heartbeat`, {})).body.runs).toEqual(
+      [],
+    );
+    const late = await api(piKey, 'POST', `/api/machine-runs/${run.id}/report`, {
+      outcome: 'started',
+      processId: 'lane-after-crash',
+    });
+    expect(late.status).toBe(200);
+    expect(late.body.run).toMatchObject({ status: 'failed', processId: null });
+
+    // Recovery remains explicit: the owner reconciles the crashed machine, then retries the
+    // same assignment as a fresh attempt before the connector claims and starts it normally.
+    const retried = await api(alice, 'POST', `/api/tasks/${session.id}/machine-retry`);
+    expect(retried.status).toBe(200);
+    expect(retried.body.task.machineRun).toMatchObject({
+      id: run.id,
+      status: 'queued',
+      attempt: 2,
+      processId: null,
+      claimedAt: null,
+      startedAt: null,
+      runHeartbeatAt: null,
+    });
+    const retryBeat = await api(piKey, 'POST', `/api/machines/${pi.id}/heartbeat`, {});
+    expect(retryBeat.body.runs[0]).toMatchObject({ id: run.id, status: 'queued', attempt: 2 });
+    expect((await api(piKey, 'POST', `/api/machine-runs/${run.id}/claim`)).status).toBe(200);
+    const started = await api(piKey, 'POST', `/api/machine-runs/${run.id}/report`, {
+      outcome: 'started',
+      processId: 'lane-after-retry',
+    });
+    expect(started.status).toBe(200);
+    expect(started.body.run).toMatchObject({
+      status: 'running',
+      attempt: 2,
+      processId: 'lane-after-retry',
+      active: true,
+    });
+    await api(piKey, 'POST', `/api/machine-runs/${run.id}/report`, { outcome: 'cancelled' });
+  });
+
   it('ignores a zombie lane ending with the wrong process identity', async () => {
     await endAll();
     const made = await api(founder, 'POST', `/api/workspaces/${workspaceId}/tasks`, {

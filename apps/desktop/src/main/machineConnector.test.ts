@@ -257,6 +257,30 @@ describe('machine connector', () => {
     ).toHaveLength(2);
   });
 
+  it('resumes a claimed run after a connector restart when no lane survived', async () => {
+    const requests: { method: string; path: string; body?: unknown }[] = [];
+    const checkout = vi.fn(async (_session: Task) => '/tmp/session-checkout');
+    const prompts: { session: Task; text: string; execution?: unknown }[] = [];
+    const state = { running: false };
+    const run = { ...makeRun(), status: 'claimed' as const, claimedAt: new Date().toISOString() };
+    await connector(requests, checkout, true, prompts, state, run).tick();
+
+    expect(requests.some((r) => r.path === '/api/machine-runs/r1/claim')).toBe(false);
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toMatchObject({
+      text: 'Fix the cart total',
+      execution: { harness: 'claude-code', model: 'sonnet' },
+    });
+    expect(
+      requests.some(
+        (r) =>
+          r.path === '/api/machine-runs/r1/report' &&
+          (r.body as { outcome?: string }).outcome === 'started' &&
+          (r.body as { processId?: string }).processId === 'lane-1',
+      ),
+    ).toBe(true);
+  });
+
   it('prepares instruction-free machine assignments without claiming a harness run', async () => {
     const requests: { method: string; path: string; body?: unknown }[] = [];
     const checkout = vi.fn(async (_session: Task) => '/tmp/session-checkout');
