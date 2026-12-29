@@ -373,6 +373,8 @@ export class Machines {
     this.requireActiveInstance(machine, instanceId);
     if (row.claimedInstanceId && row.claimedInstanceId !== instanceId)
       throw conflict('This machine run belongs to another connector instance.');
+    if (row.status === 'queued')
+      throw conflict('This machine run must be claimed before the connector reports it.');
     if (!OPEN_RUN_STATUSES.includes(row.status as (typeof OPEN_RUN_STATUSES)[number]))
       return { run: toMachineRun(row), changed: false, agentUserId: row.agentUserId };
     const now = new Date();
@@ -407,12 +409,7 @@ export class Machines {
     const [updated] = await this.db
       .update(machineRuns)
       .set(values)
-      .where(
-        and(
-          eq(machineRuns.id, row.id),
-          inArray(machineRuns.status, ['queued', 'claimed', 'running']),
-        ),
-      )
+      .where(and(eq(machineRuns.id, row.id), inArray(machineRuns.status, ['claimed', 'running'])))
       .returning();
     if (!updated) return { run: toMachineRun(row), changed: false, agentUserId: row.agentUserId };
     return { run: toMachineRun(updated), changed: true, agentUserId: row.agentUserId };
@@ -435,6 +432,8 @@ export class Machines {
     this.requireActiveInstance(machine, instanceId);
     if (row.claimedInstanceId && row.claimedInstanceId !== instanceId)
       throw conflict('This machine run belongs to another connector instance.');
+    if (row.status === 'queued')
+      throw conflict('This machine run must be claimed before the connector replies to it.');
     if (!row.agentUserId) return null;
     if (!OPEN_RUN_STATUSES.includes(row.status as (typeof OPEN_RUN_STATUSES)[number])) return null;
     const [session] = await this.db
@@ -452,12 +451,7 @@ export class Machines {
         endedAt: now,
         updatedAt: now,
       })
-      .where(
-        and(
-          eq(machineRuns.id, row.id),
-          inArray(machineRuns.status, ['queued', 'claimed', 'running']),
-        ),
-      )
+      .where(and(eq(machineRuns.id, row.id), inArray(machineRuns.status, ['claimed', 'running'])))
       .returning();
     if (!updated) return null;
     return {

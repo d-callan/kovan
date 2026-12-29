@@ -716,6 +716,77 @@ describe('machines', () => {
     await api(piKey, 'POST', `/api/machine-runs/${run.id}/report`, { outcome: 'cancelled' });
   });
 
+  it("does not let a sleeping machine's stale start report claim a retried attempt", async () => {
+    await endAll();
+    const pi = (await machinesNow()).find((m) => m.name === 'pi')!;
+    await api(piKey, 'POST', `/api/machines/${pi.id}/heartbeat`, {});
+    const made = await start('Sleeping machine', pi.id);
+    expect(made.status).toBe(200);
+    const session = made.body.task;
+    const beat = await api(piKey, 'POST', `/api/machines/${pi.id}/heartbeat`, {});
+    const run = beat.body.runs[0];
+    await api(piKey, 'POST', `/api/machine-runs/${run.id}/claim`);
+    await api(piKey, 'POST', `/api/machine-runs/${run.id}/report`, {
+      outcome: 'started',
+      processId: 'sleeping-lane',
+    });
+    await api(piKey, 'POST', `/api/machines/${pi.id}/heartbeat`, { activeRuns: [run.id] });
+
+    // The host sleeps. Both the machine presence lease and the run's active-process lease
+    // go stale, so the sweep closes the run rather than treating the frozen lane as healthy.
+    const expiredAt = new Date(Date.now() - ONLINE_MS - 1000);
+    await h.ctx.db
+      .update(machineRuns)
+      .set({ startedAt: expiredAt, runHeartbeatAt: expiredAt })
+      .where(eq(machineRuns.id, run.id));
+    await h.ctx.db.update(machines).set({ lastSeenAt: expiredAt }).where(eq(machines.id, pi.id));
+    expect((await machinesNow()).find((m) => m.name === 'pi')).toMatchObject({
+      running: 1,
+      online: false,
+    });
+    const expired = await h.ctx.machines.expireStaleRuns();
+    expect(expired.map((r) => r.id)).toContain(run.id);
+    expect((await machinesNow()).find((m) => m.name === 'pi')).toMatchObject({ running: 0 });
+
+    // The owner explicitly retries on the same machine. The sleeping connector may still be
+    // frozen between launching its old lane and reporting that start, so its stale report
+    // must not claim the fresh queued attempt when the host wakes.
+    const retried = await api(alice, 'POST', `/api/tasks/${session.id}/machine-retry`);
+    expect(retried.status).toBe(200);
+    expect(retried.body.task.machineRun).toMatchObject({
+      status: 'queued',
+      attempt: 2,
+      processId: null,
+    });
+    const stale = await api(piKey, 'POST', `/api/machine-runs/${run.id}/report`, {
+      outcome: 'started',
+      processId: 'sleeping-lane',
+    });
+    expect(stale.status).toBe(409);
+    let view = (await api(founder, 'GET', `/api/tasks/${session.id}`)).body.task;
+    expect(view.machineRun).toMatchObject({ status: 'queued', attempt: 2, processId: null });
+
+    // On wake the connector receives the retried assignment normally, claims it afresh, and
+    // only then can report the new lane process.
+    const wake = await api(piKey, 'POST', `/api/machines/${pi.id}/heartbeat`, {});
+    expect(wake.body.machine.online).toBe(true);
+    expect(wake.body.runs[0]).toMatchObject({ id: run.id, status: 'queued', attempt: 2 });
+    expect((await api(piKey, 'POST', `/api/machine-runs/${run.id}/claim`)).status).toBe(200);
+    const started = await api(piKey, 'POST', `/api/machine-runs/${run.id}/report`, {
+      outcome: 'started',
+      processId: 'lane-after-wake',
+    });
+    expect(started.status).toBe(200);
+    expect(started.body.run).toMatchObject({
+      status: 'running',
+      attempt: 2,
+      processId: 'lane-after-wake',
+    });
+    view = (await api(founder, 'GET', `/api/tasks/${session.id}`)).body.task;
+    expect(view.machineRun).toMatchObject({ status: 'running', processId: 'lane-after-wake' });
+    await api(piKey, 'POST', `/api/machine-runs/${run.id}/report`, { outcome: 'cancelled' });
+  });
+
   it('ignores a zombie lane ending with the wrong process identity', async () => {
     await endAll();
     const made = await api(founder, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
@@ -895,12 +966,14 @@ describe('machines', () => {
       ).status,
     ).toBe(409);
 
-    // The pi crashes: its lease goes stale.
+    // The pi sleeps or crashes: both machine presence and the run lease go stale.
     const expired = new Date(Date.now() - ONLINE_MS - 1000);
     await h.ctx.db
       .update(machineRuns)
       .set({ startedAt: expired, runHeartbeatAt: expired })
       .where(eq(machineRuns.id, run.id));
+    await h.ctx.db.update(machines).set({ lastSeenAt: expired }).where(eq(machines.id, pi.id));
+    expect((await machinesNow()).find((m) => m.name === 'pi')).toMatchObject({ online: false });
 
     // Only the machine's owner can move its work.
     expect(
@@ -925,10 +998,19 @@ describe('machines', () => {
       error: null,
     });
 
-    // The old machine no longer receives it; the new one does, instructions intact.
+    // When the old machine wakes it no longer receives the assignment, and its surviving
+    // lane cannot report against work that now belongs to the replacement machine.
     expect((await api(piKey, 'POST', `/api/machines/${pi.id}/heartbeat`, {})).body.runs).toEqual(
       [],
     );
+    expect(
+      (
+        await api(piKey, 'POST', `/api/machine-runs/${run.id}/report`, {
+          outcome: 'started',
+          processId: 'lane-1',
+        })
+      ).status,
+    ).toBe(403);
     const macBeat = await api(macKey, 'POST', `/api/machines/${mac.id}/heartbeat`, {});
     expect(macBeat.body.runs).toHaveLength(1);
     expect(macBeat.body.runs[0]).toMatchObject({

@@ -834,6 +834,13 @@ describe('project collaborator invitations', () => {
     ).body.runs as { id: string; status: string }[];
     const open = handed2.find((r) => r.status === 'queued' || r.status === 'claimed');
     expect(open).toBeTruthy();
+    expect(
+      (
+        await api(machineKey, 'POST', `/api/machine-runs/${open!.id}/reply`, {
+          text: 'This reply is too early.',
+        })
+      ).status,
+    ).toBe(409);
     expect((await api(machineKey, 'POST', `/api/machine-runs/${open!.id}/claim`)).status).toBe(200);
     expect(
       (
