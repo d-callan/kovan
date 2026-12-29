@@ -111,7 +111,10 @@ async function ensureDirectory(root: string, relative: string): Promise<void> {
   }
 }
 
-async function writeManagedFiles(root: string, files: Record<string, string>): Promise<void> {
+async function writeManagedFiles(
+  root: string,
+  files: Record<string, string | Buffer>,
+): Promise<void> {
   for (const path of Object.keys(files).sort()) {
     if (path.split('/').some((part) => !part || part === '.' || part === '..'))
       throw new Error(`Unsafe managed path ${path}`);
@@ -243,6 +246,7 @@ export class DiscoveryFileSync {
         snapshot.questions.length > 0 ||
         snapshot.decisions.length > 0 ||
         snapshot.experimentProposals.length > 0 ||
+        snapshot.experimentRuns.length > 0 ||
         snapshot.discovery.status !== 'active' ||
         snapshot.discovery.updatedAt > snapshot.discovery.createdAt ||
         snapshot.participants.some(
@@ -368,7 +372,7 @@ export class DiscoveryFileSync {
   /** Creates a fresh shallow worktree, writes only managed files, commits them, and pushes the default branch. */
   private async mirror(
     workspace: WorkspaceRow,
-    files: Record<string, string>,
+    files: Record<string, string | Buffer>,
     discovery: { id: string; title: string },
     fingerprint: string,
     token: string,

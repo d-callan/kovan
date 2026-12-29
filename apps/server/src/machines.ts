@@ -15,6 +15,7 @@ import type { z } from 'zod';
 import type { Db } from './db/client.js';
 import {
   apiKeys,
+  discoveryExperimentRuns,
   machineConnectorInstances,
   machineRuns,
   machines,
@@ -942,7 +943,7 @@ export class Machines {
     });
   }
 
-  private requireActiveInstance(machine: MachineRow, instanceId: string | null): void {
+  requireActiveInstance(machine: MachineRow, instanceId: string | null): void {
     if ((machine.activeConnectorInstanceId ?? null) !== instanceId)
       throw conflict('Another connector instance is active for this machine.');
   }
@@ -965,6 +966,10 @@ export class Machines {
   private async visibleTo(rows: MachineRow[], userId: string): Promise<Machine[]> {
     const principal = await this.principalOf(userId);
     return this.toMachines(rows.filter((r) => r.ownerId === principal));
+  }
+
+  async connectorMachine(machineId: string, userId: string): Promise<MachineRow> {
+    return this.own(machineId, userId);
   }
 
   private async own(machineId: string, userId: string): Promise<MachineRow> {
@@ -991,6 +996,16 @@ export class Machines {
         ),
       )
       .groupBy(machineRuns.machineId);
+    const experimentBusy = await this.db
+      .select({ machineId: discoveryExperimentRuns.machineId, n: sql<number>`count(*)::int` })
+      .from(discoveryExperimentRuns)
+      .where(
+        and(
+          inArray(discoveryExperimentRuns.machineId, ids),
+          inArray(discoveryExperimentRuns.status, OPEN_RUN_STATUSES),
+        ),
+      )
+      .groupBy(discoveryExperimentRuns.machineId);
     const keys = await this.db
       .select({ userId: apiKeys.userId, name: apiKeys.name })
       .from(apiKeys)
@@ -1015,7 +1030,9 @@ export class Machines {
       name: r.name,
       platform: r.platform,
       slots: r.slots,
-      running: busy.find((b) => b.machineId === r.id)?.n ?? 0,
+      running:
+        (busy.find((b) => b.machineId === r.id)?.n ?? 0) +
+        (experimentBusy.find((b) => b.machineId === r.id)?.n ?? 0),
       // Older agentd versions don't say which agent works.
       agents: r.agents.map((a) => ({
         ...a,

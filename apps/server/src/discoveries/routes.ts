@@ -12,6 +12,7 @@ import {
   CreateDiscoveryExperimentProposalSchema,
   UpdateDiscoveryExperimentProposalSchema,
   ResolveDiscoveryExperimentProposalSchema,
+  CreateDiscoveryExperimentRunSchema,
   mentionedPeople,
 } from '@kovan/shared';
 import type { FastifyInstance } from 'fastify';
@@ -127,7 +128,8 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
       | 'questions'
       | 'decisions'
       | 'experiment-proposals'
-      | 'agent-requests',
+      | 'agent-requests'
+      | 'experiment-runs',
   ) => {
     ctx.hub.sendDiscovery(discoveryId, { type: 'discovery.changed', discoveryId, artifact });
     ctx.discoveryFileSync.schedule(discoveryId);
@@ -221,6 +223,7 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
       experimentProposals,
       fileSync,
       agentRequests,
+      experimentRuns,
     ] = await Promise.all([
       ctx.discoveries.get(id, user.id),
       ctx.discoveries.participants(id, user.id),
@@ -231,6 +234,7 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
       ctx.discoveries.listExperimentProposals(id, user.id),
       ctx.discoveryFileSync.get(id),
       ctx.discoveries.agentRequests(id, user.id),
+      ctx.discoveryExperiments.list(id, user.id),
     ]);
     return {
       discovery,
@@ -242,6 +246,7 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
       experimentProposals,
       fileSync,
       agentRequests,
+      experimentRuns,
     };
   });
 
@@ -266,6 +271,52 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
       req,
     });
     return { fileSync };
+  });
+
+  app.get('/api/discoveries/:id/experiment-runs', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = DiscoveryParams.parse(req.params);
+    return { runs: await ctx.discoveryExperiments.list(id, user.id) };
+  });
+
+  app.post('/api/discoveries/:id/experiment-runs', async (req, reply) => {
+    const user = await requireUser(ctx, req);
+    const { id } = DiscoveryParams.parse(req.params);
+    const body = CreateDiscoveryExperimentRunSchema.parse(req.body);
+    const run = await ctx.discoveryExperiments.create(id, user.id, body);
+    const access = await ctx.discoveries.require(id, user.id);
+    await audit.record({
+      orgId: access.discovery.orgId,
+      actor: user,
+      action: 'discovery.experiment_run_created',
+      target: run.title,
+      meta: { machineId: run.machineId, proposalId: run.proposalId ?? '' },
+      req,
+    });
+    changed(id, 'experiment-runs');
+    return reply.code(201).send({ run });
+  });
+
+  app.get('/api/discovery-experiment-runs/:id', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    return ctx.discoveryExperiments.detail(id, user.id);
+  });
+
+  app.post('/api/discovery-experiment-runs/:id/cancel', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const run = await ctx.discoveryExperiments.cancel(id, user.id);
+    const access = await ctx.discoveries.require(run.discoveryId, user.id);
+    await audit.record({
+      orgId: access.discovery.orgId,
+      actor: user,
+      action: 'discovery.experiment_run_cancelled',
+      target: run.title,
+      req,
+    });
+    changed(run.discoveryId, 'experiment-runs');
+    return { run };
   });
 
   app.get('/api/discoveries/:id/agent-requests', async (req) => {

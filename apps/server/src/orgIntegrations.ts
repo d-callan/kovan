@@ -187,6 +187,12 @@ export function registerOrgIntegrationRoutes(app: FastifyInstance, ctx: AppConte
       runs: registration.connectorInstanceActive
         ? await machines.runs(registration.machine.id, input.connectorInstanceId ?? null)
         : [],
+      experimentRuns: registration.connectorInstanceActive
+        ? await ctx.discoveryExperiments.assignments(
+            registration.machine.id,
+            input.connectorInstanceId ?? null,
+          )
+        : [],
       connectorInstanceActive: registration.connectorInstanceActive,
     };
   });

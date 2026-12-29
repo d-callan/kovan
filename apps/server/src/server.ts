@@ -25,6 +25,7 @@ import { Projects } from './projects/service.js';
 import { Organizations } from './organizations/service.js';
 import { Discoveries } from './discoveries/service.js';
 import { DiscoveryFileSync } from './discoveries/fileSync.js';
+import { DiscoveryExperiments } from './discoveries/experiments.js';
 import { eq } from 'drizzle-orm';
 import { projects as projectRows } from './db/schema.js';
 
@@ -112,6 +113,7 @@ export async function createContext(config: Config, options: StartOptions = {}) 
   const eventSweep = setInterval(() => void events.sweep().catch(() => {}), 6 * 3_600_000);
   eventSweep.unref();
   const machines = new Machines(db);
+  const discoveryExperiments = new DiscoveryExperiments(db, discoveries, machines);
   const projects = new Projects(db);
   sessions.planningNotice = async ({ projectId, discoveryId, agentUserId, body }) => {
     if (discoveryId) {
@@ -134,6 +136,14 @@ export async function createContext(config: Config, options: StartOptions = {}) 
   };
   const sweepMachineLeases = async () => {
     try {
+      for (const experiment of await discoveryExperiments.expireStaleRuns()) {
+        hub.sendDiscovery(experiment.discoveryId, {
+          type: 'discovery.changed',
+          discoveryId: experiment.discoveryId,
+          artifact: 'experiment-runs',
+        });
+        discoveryFileSync.schedule(experiment.discoveryId);
+      }
       for (const run of await machines.expireStaleRuns()) {
         if (!run.cancellationRequestedAt && run.agentUserId) {
           const session = await sessions.row(run.taskId);
@@ -191,6 +201,7 @@ export async function createContext(config: Config, options: StartOptions = {}) 
     organizations,
     discoveries,
     discoveryFileSync,
+    discoveryExperiments,
   };
   const app = await buildApp(ctx, { logger: options.logger ?? false });
   discoveryFileSync.start();

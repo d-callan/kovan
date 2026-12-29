@@ -1,5 +1,8 @@
 import {
   DelegateMachineSchema,
+  DiscoveryExperimentRunClaimSchema,
+  DiscoveryExperimentRunCompleteSchema,
+  DiscoveryExperimentRunStartSchema,
   MachineHeartbeatSchema,
   MachineRunClaimSchema,
   MachineRunReplySchema,
@@ -38,6 +41,12 @@ export function registerMachineRoutes(app: FastifyInstance, ctx: AppContext): vo
       runs: registration.connectorInstanceActive
         ? await machines.runs(registration.machine.id, input.connectorInstanceId ?? null)
         : [],
+      experimentRuns: registration.connectorInstanceActive
+        ? await ctx.discoveryExperiments.assignments(
+            registration.machine.id,
+            input.connectorInstanceId ?? null,
+          )
+        : [],
       connectorInstanceActive: registration.connectorInstanceActive,
     };
   });
@@ -46,15 +55,72 @@ export function registerMachineRoutes(app: FastifyInstance, ctx: AppContext): vo
     const { id } = z.object({ id: z.string() }).parse(req.params);
     const input = MachineHeartbeatSchema.parse(req.body ?? {});
     const heartbeat = await machines.heartbeat(id, user.id, input);
+    if (heartbeat.connectorInstanceActive)
+      await ctx.discoveryExperiments.touch(
+        heartbeat.machine.id,
+        input.connectorInstanceId ?? null,
+        input.activeExperimentRuns ?? [],
+      );
     // What it should be running: open assignments and cancellation requests.
     return {
       machine: heartbeat.machine,
       runs: heartbeat.connectorInstanceActive
         ? await machines.runs(heartbeat.machine.id, input.connectorInstanceId ?? null)
         : [],
+      experimentRuns: heartbeat.connectorInstanceActive
+        ? await ctx.discoveryExperiments.assignments(
+            heartbeat.machine.id,
+            input.connectorInstanceId ?? null,
+          )
+        : [],
       connectorInstanceActive: heartbeat.connectorInstanceActive,
     };
   });
+
+  app.post('/api/discovery-experiment-runs/:id/claim', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const body = DiscoveryExperimentRunClaimSchema.parse(req.body ?? {});
+    return {
+      run: await ctx.discoveryExperiments.claim(id, user.id, body.connectorInstanceId ?? null),
+    };
+  });
+
+  app.post('/api/discovery-experiment-runs/:id/start', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const body = DiscoveryExperimentRunStartSchema.parse(req.body ?? {});
+    return {
+      run: await ctx.discoveryExperiments.start(id, user.id, body.connectorInstanceId ?? null),
+    };
+  });
+
+  app.post('/api/discovery-experiment-runs/:id/complete', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const body = DiscoveryExperimentRunCompleteSchema.parse(req.body);
+    const completed = await ctx.discoveryExperiments.complete(
+      id,
+      user.id,
+      body.connectorInstanceId ?? null,
+      {
+        exitCode: body.exitCode,
+        ...(body.error !== undefined ? { error: body.error } : {}),
+        log: body.log,
+        artifacts: body.artifacts,
+      },
+    );
+    if (completed.changed) {
+      ctx.hub.sendDiscovery(completed.run.discoveryId, {
+        type: 'discovery.changed',
+        discoveryId: completed.run.discoveryId,
+        artifact: 'experiment-runs',
+      });
+      ctx.discoveryFileSync.schedule(completed.run.discoveryId);
+    }
+    return { run: completed.run };
+  });
+
   app.post('/api/machine-runs/:id/claim', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);

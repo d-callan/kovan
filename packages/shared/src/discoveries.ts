@@ -197,3 +197,116 @@ export const UpdateDiscoveryExperimentProposalSchema =
 export const ResolveDiscoveryExperimentProposalSchema = z.object({
   resolution: z.string().trim().min(1).max(8000),
 });
+
+/** A safe POSIX-style relative path inside an experiment scratch directory. */
+export function isSafeExperimentPath(path: string): boolean {
+  return (
+    path.length > 0 &&
+    path.length <= 240 &&
+    !path.startsWith('/') &&
+    !/^[a-zA-Z]:/.test(path) &&
+    !path.includes('\\') &&
+    path.split('/').every((part) => part.length > 0 && part !== '.' && part !== '..')
+  );
+}
+
+export const ExperimentPathSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(240)
+  .refine(isSafeExperimentPath, 'Use a relative path inside the experiment directory');
+
+export const DiscoveryExperimentInputFileSchema = z.object({
+  path: ExperimentPathSchema,
+  /** Text input content. It is stored and delivered to the machine as bytes exactly as UTF-8. */
+  content: z.string().max(100_000),
+});
+export type DiscoveryExperimentInputFile = z.infer<typeof DiscoveryExperimentInputFileSchema>;
+
+export const DiscoveryExperimentRunStatusSchema = z.enum([
+  'queued',
+  'claimed',
+  'running',
+  'succeeded',
+  'failed',
+  'cancelled',
+]);
+export type DiscoveryExperimentRunStatus = z.infer<typeof DiscoveryExperimentRunStatusSchema>;
+
+export const DiscoveryExperimentArtifactSchema = z.object({
+  id: z.string(),
+  runId: z.string(),
+  kind: z.enum(['input', 'output']),
+  path: z.string(),
+  sizeBytes: z.number().int().min(0),
+  sha256: z.string(),
+  /** Capped artifact bytes as base64; null when the connector honestly omitted an oversize file. */
+  contentBase64: z.string().nullable(),
+  omitted: z.boolean(),
+  createdAt: z.string(),
+});
+export type DiscoveryExperimentArtifact = z.infer<typeof DiscoveryExperimentArtifactSchema>;
+
+export const DiscoveryExperimentRunSchema = z.object({
+  id: z.string(),
+  discoveryId: z.string(),
+  proposalId: z.string().nullable(),
+  machineId: z.string(),
+  title: z.string(),
+  command: z.string(),
+  status: DiscoveryExperimentRunStatusSchema,
+  attempt: z.number().int(),
+  exitCode: z.number().int().nullable(),
+  endReason: z.string().nullable(),
+  error: z.string().nullable(),
+  /** Whether the connector's active-run lease is still fresh. */
+  active: z.boolean(),
+  createdBy: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  claimedAt: z.string().nullable(),
+  startedAt: z.string().nullable(),
+  runHeartbeatAt: z.string().nullable(),
+  cancellationRequestedAt: z.string().nullable(),
+  endedAt: z.string().nullable(),
+});
+export type DiscoveryExperimentRun = z.infer<typeof DiscoveryExperimentRunSchema>;
+
+export const CreateDiscoveryExperimentRunSchema = z.object({
+  proposalId: z.string().uuid().nullable().default(null),
+  title: z.string().trim().max(160).default(''),
+  /** The exact shell command the person chooses to run on their own explicit machine. */
+  command: z.string().trim().min(1).max(20_000),
+  machine: z.string().trim().min(1).max(100).default('auto'),
+  inputFiles: z.array(DiscoveryExperimentInputFileSchema).max(20).default([]),
+});
+export type CreateDiscoveryExperimentRun = z.infer<typeof CreateDiscoveryExperimentRunSchema>;
+
+/** What a connector needs to execute an experiment: the run plus its canonical input bytes. */
+export interface DiscoveryExperimentAssignment {
+  run: DiscoveryExperimentRun;
+  inputFiles: { path: string; contentBase64: string }[];
+}
+
+export const DiscoveryExperimentCompleteArtifactSchema = z.object({
+  path: ExperimentPathSchema,
+  sizeBytes: z.number().int().min(0).max(10_000_000),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  contentBase64: z.string().max(400_000).nullable(),
+  omitted: z.boolean().default(false),
+});
+
+export const DiscoveryExperimentRunClaimSchema = z.object({
+  connectorInstanceId: z.string().uuid().optional(),
+});
+export const DiscoveryExperimentRunStartSchema = z.object({
+  connectorInstanceId: z.string().uuid().optional(),
+});
+export const DiscoveryExperimentRunCompleteSchema = z.object({
+  connectorInstanceId: z.string().uuid().optional(),
+  exitCode: z.number().int().min(0).max(255).nullable(),
+  error: z.string().max(1000).optional(),
+  log: z.string().max(200_000).default(''),
+  artifacts: z.array(DiscoveryExperimentCompleteArtifactSchema).max(50).default([]),
+});

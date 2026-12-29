@@ -659,6 +659,74 @@ export const discoveryExperimentProposals = pgTable(
   (t) => [index('discovery_experiment_proposals_discovery').on(t.discoveryId, t.createdAt)],
 );
 
+/** One explicit scratch experiment execution on a personal machine, without a repository checkout. */
+export const discoveryExperimentRuns = pgTable(
+  'discovery_experiment_runs',
+  {
+    id: id(),
+    discoveryId: uuid('discovery_id')
+      .notNull()
+      .references(() => discoveries.id, { onDelete: 'cascade' }),
+    proposalId: uuid('proposal_id').references(() => discoveryExperimentProposals.id, {
+      onDelete: 'set null',
+    }),
+    machineId: uuid('machine_id')
+      .notNull()
+      .references((): AnyPgColumn => machines.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    command: text('command').notNull(),
+    status: text('status', {
+      enum: ['queued', 'claimed', 'running', 'succeeded', 'failed', 'cancelled'],
+    })
+      .notNull()
+      .default('queued'),
+    attempt: integer('attempt').notNull().default(1),
+    exitCode: integer('exit_code'),
+    endReason: text('end_reason'),
+    error: text('error'),
+    /** Redacted combined output, capped by the connector before upload. */
+    log: text('log'),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    claimedBy: uuid('claimed_by').references(() => users.id, { onDelete: 'set null' }),
+    claimedInstanceId: text('claimed_instance_id'),
+    claimedAt: timestamp('claimed_at', { withTimezone: true }),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    runHeartbeatAt: timestamp('run_heartbeat_at', { withTimezone: true }),
+    cancellationRequestedAt: timestamp('cancellation_requested_at', { withTimezone: true }),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('discovery_experiment_runs_discovery').on(t.discoveryId, t.createdAt),
+    index('discovery_experiment_runs_machine_status').on(t.machineId, t.status, t.updatedAt),
+    index('discovery_experiment_runs_proposal').on(t.proposalId),
+  ],
+);
+
+/** Captured input/output files for a scratch experiment. Contents are capped and base64 encoded. */
+export const discoveryExperimentArtifacts = pgTable(
+  'discovery_experiment_artifacts',
+  {
+    id: id(),
+    runId: uuid('run_id')
+      .notNull()
+      .references(() => discoveryExperimentRuns.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: ['input', 'output'] }).notNull(),
+    path: text('path').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    sha256: text('sha256').notNull(),
+    contentBase64: text('content_base64'),
+    /** True when the file was observed but its bytes exceeded the capture budget. */
+    omitted: boolean('omitted').notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('discovery_experiment_artifacts_run_kind_path_unique').on(t.runId, t.kind, t.path),
+    index('discovery_experiment_artifacts_run').on(t.runId, t.kind),
+  ],
+);
+
 export const invites = pgTable(
   'invites',
   {

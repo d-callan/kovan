@@ -1,14 +1,17 @@
 import { createHash } from 'node:crypto';
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import {
   discoveries,
   discoveryDecisions,
+  discoveryExperimentArtifacts,
   discoveryExperimentProposals,
+  discoveryExperimentRuns,
   discoveryMessages,
   discoveryNoteRevisions,
   discoveryParticipants,
   discoveryQuestions,
+  machines,
   users,
   workspaces,
 } from '../db/schema.js';
@@ -21,6 +24,8 @@ type NoteRevisionRow = typeof discoveryNoteRevisions.$inferSelect;
 type QuestionRow = typeof discoveryQuestions.$inferSelect;
 type DecisionRow = typeof discoveryDecisions.$inferSelect;
 type ExperimentProposalRow = typeof discoveryExperimentProposals.$inferSelect;
+type ExperimentRunRow = typeof discoveryExperimentRuns.$inferSelect;
+type ExperimentArtifactRow = typeof discoveryExperimentArtifacts.$inferSelect;
 
 /** Everything needed to make the repository mirror deterministic; no caller identity is involved. */
 export interface DiscoveryFileSnapshot {
@@ -32,6 +37,12 @@ export interface DiscoveryFileSnapshot {
   questions: { row: QuestionRow; authorName: string | null }[];
   decisions: { row: DecisionRow; authorName: string | null }[];
   experimentProposals: { row: ExperimentProposalRow; authorName: string | null }[];
+  experimentRuns: {
+    row: ExperimentRunRow;
+    authorName: string | null;
+    machineName: string | null;
+    artifacts: ExperimentArtifactRow[];
+  }[];
 }
 
 /** Loads the canonical database state mirrored into git, in deterministic order. */
@@ -45,45 +56,71 @@ export async function loadDiscoveryFileSnapshot(
     .innerJoin(workspaces, eq(workspaces.id, discoveries.brainwavesWorkspaceId))
     .where(eq(discoveries.id, discoveryId));
   if (!found) return null;
-  const [participants, messages, noteRevisions, questions, decisions, experimentProposals] =
-    await Promise.all([
-      db
-        .select({ row: discoveryParticipants, name: users.name })
-        .from(discoveryParticipants)
-        .innerJoin(users, eq(users.id, discoveryParticipants.userId))
-        .where(eq(discoveryParticipants.discoveryId, discoveryId))
-        .orderBy(asc(discoveryParticipants.createdAt), asc(discoveryParticipants.userId)),
-      db
-        .select({ row: discoveryMessages, name: users.name })
-        .from(discoveryMessages)
-        .innerJoin(users, eq(users.id, discoveryMessages.userId))
-        .where(eq(discoveryMessages.discoveryId, discoveryId))
-        .orderBy(asc(discoveryMessages.createdAt), asc(discoveryMessages.id)),
-      db
-        .select({ row: discoveryNoteRevisions, authorName: users.name })
-        .from(discoveryNoteRevisions)
-        .leftJoin(users, eq(users.id, discoveryNoteRevisions.authorUserId))
-        .where(eq(discoveryNoteRevisions.discoveryId, discoveryId))
-        .orderBy(asc(discoveryNoteRevisions.revision)),
-      db
-        .select({ row: discoveryQuestions, authorName: users.name })
-        .from(discoveryQuestions)
-        .leftJoin(users, eq(users.id, discoveryQuestions.createdBy))
-        .where(eq(discoveryQuestions.discoveryId, discoveryId))
-        .orderBy(asc(discoveryQuestions.createdAt), asc(discoveryQuestions.id)),
-      db
-        .select({ row: discoveryDecisions, authorName: users.name })
-        .from(discoveryDecisions)
-        .leftJoin(users, eq(users.id, discoveryDecisions.createdBy))
-        .where(eq(discoveryDecisions.discoveryId, discoveryId))
-        .orderBy(asc(discoveryDecisions.createdAt), asc(discoveryDecisions.id)),
-      db
-        .select({ row: discoveryExperimentProposals, authorName: users.name })
-        .from(discoveryExperimentProposals)
-        .leftJoin(users, eq(users.id, discoveryExperimentProposals.createdBy))
-        .where(eq(discoveryExperimentProposals.discoveryId, discoveryId))
-        .orderBy(asc(discoveryExperimentProposals.createdAt), asc(discoveryExperimentProposals.id)),
-    ]);
+  const [
+    participants,
+    messages,
+    noteRevisions,
+    questions,
+    decisions,
+    experimentProposals,
+    experimentRunRows,
+  ] = await Promise.all([
+    db
+      .select({ row: discoveryParticipants, name: users.name })
+      .from(discoveryParticipants)
+      .innerJoin(users, eq(users.id, discoveryParticipants.userId))
+      .where(eq(discoveryParticipants.discoveryId, discoveryId))
+      .orderBy(asc(discoveryParticipants.createdAt), asc(discoveryParticipants.userId)),
+    db
+      .select({ row: discoveryMessages, name: users.name })
+      .from(discoveryMessages)
+      .innerJoin(users, eq(users.id, discoveryMessages.userId))
+      .where(eq(discoveryMessages.discoveryId, discoveryId))
+      .orderBy(asc(discoveryMessages.createdAt), asc(discoveryMessages.id)),
+    db
+      .select({ row: discoveryNoteRevisions, authorName: users.name })
+      .from(discoveryNoteRevisions)
+      .leftJoin(users, eq(users.id, discoveryNoteRevisions.authorUserId))
+      .where(eq(discoveryNoteRevisions.discoveryId, discoveryId))
+      .orderBy(asc(discoveryNoteRevisions.revision)),
+    db
+      .select({ row: discoveryQuestions, authorName: users.name })
+      .from(discoveryQuestions)
+      .leftJoin(users, eq(users.id, discoveryQuestions.createdBy))
+      .where(eq(discoveryQuestions.discoveryId, discoveryId))
+      .orderBy(asc(discoveryQuestions.createdAt), asc(discoveryQuestions.id)),
+    db
+      .select({ row: discoveryDecisions, authorName: users.name })
+      .from(discoveryDecisions)
+      .leftJoin(users, eq(users.id, discoveryDecisions.createdBy))
+      .where(eq(discoveryDecisions.discoveryId, discoveryId))
+      .orderBy(asc(discoveryDecisions.createdAt), asc(discoveryDecisions.id)),
+    db
+      .select({ row: discoveryExperimentProposals, authorName: users.name })
+      .from(discoveryExperimentProposals)
+      .leftJoin(users, eq(users.id, discoveryExperimentProposals.createdBy))
+      .where(eq(discoveryExperimentProposals.discoveryId, discoveryId))
+      .orderBy(asc(discoveryExperimentProposals.createdAt), asc(discoveryExperimentProposals.id)),
+    db
+      .select({ row: discoveryExperimentRuns, authorName: users.name, machineName: machines.name })
+      .from(discoveryExperimentRuns)
+      .leftJoin(users, eq(users.id, discoveryExperimentRuns.createdBy))
+      .leftJoin(machines, eq(machines.id, discoveryExperimentRuns.machineId))
+      .where(eq(discoveryExperimentRuns.discoveryId, discoveryId))
+      .orderBy(asc(discoveryExperimentRuns.createdAt), asc(discoveryExperimentRuns.id)),
+  ]);
+  const experimentArtifacts = experimentRunRows.length
+    ? await db
+        .select()
+        .from(discoveryExperimentArtifacts)
+        .where(
+          inArray(
+            discoveryExperimentArtifacts.runId,
+            experimentRunRows.map(({ row }) => row.id),
+          ),
+        )
+        .orderBy(asc(discoveryExperimentArtifacts.createdAt), asc(discoveryExperimentArtifacts.id))
+    : [];
   return {
     discovery: found.discovery,
     workspace: found.workspace,
@@ -93,6 +130,10 @@ export async function loadDiscoveryFileSnapshot(
     questions,
     decisions,
     experimentProposals,
+    experimentRuns: experimentRunRows.map((run) => ({
+      ...run,
+      artifacts: experimentArtifacts.filter((artifact) => artifact.runId === run.row.id),
+    })),
   };
 }
 
@@ -318,9 +359,43 @@ ${text(row.outcome ?? '', '_No outcome yet._')}
         )
         .join('\n---\n\n')
     : '_No experiment proposals yet._';
+  const runs = snapshot.experimentRuns.length
+    ? snapshot.experimentRuns
+        .map(
+          ({ row, authorName, machineName, artifacts }) => `## ${row.title}
+
+- Run ID: \`${row.id}\`
+- Status: \`${row.status}\`
+- Proposal: ${row.proposalId ? `\`${row.proposalId}\`` : 'ad hoc'}
+- Machine: ${machineName ?? 'unknown'} (\`${row.machineId}\`)
+- Created by: ${person(authorName, row.createdBy)}
+- Created: ${iso(row.createdAt)}
+- Started: ${iso(row.startedAt)}
+- Ended: ${iso(row.endedAt)}
+- Exit code: ${row.exitCode ?? 'none'}
+- End reason: ${row.endReason ?? 'none'}
+- Error: ${row.error ?? 'none'}
+- Files: \`experiments/runs/${row.id}/\`
+
+### Artifacts
+
+${markdownList(
+  artifacts.map(
+    (artifact) =>
+      `${artifact.kind} \`${artifact.path}\` — ${artifact.sizeBytes} bytes, sha256 \`${artifact.sha256}\`${artifact.omitted ? ', bytes omitted by capture budget' : ''}`,
+  ),
+)}
+`,
+        )
+        .join('\n---\n\n')
+    : '_No experiment runs yet._';
   return `# Experiment proposals
 
 ${body}
+
+# Experiment runs
+
+${runs}
 `;
 }
 
@@ -382,6 +457,23 @@ function renderManifest(snapshot: DiscoveryFileSnapshot): string {
           reviewedAt: row.reviewedAt?.toISOString() ?? null,
           resolvedAt: row.resolvedAt?.toISOString() ?? null,
         })),
+        experimentRuns: snapshot.experimentRuns.map(({ row, artifacts }) => ({
+          id: row.id,
+          proposalId: row.proposalId,
+          machineId: row.machineId,
+          status: row.status,
+          exitCode: row.exitCode,
+          endReason: row.endReason,
+          updatedAt: iso(row.updatedAt),
+          endedAt: row.endedAt?.toISOString() ?? null,
+          artifacts: artifacts.map((artifact) => ({
+            kind: artifact.kind,
+            path: artifact.path,
+            sizeBytes: artifact.sizeBytes,
+            sha256: artifact.sha256,
+            omitted: artifact.omitted,
+          })),
+        })),
       },
     },
     null,
@@ -390,9 +482,11 @@ function renderManifest(snapshot: DiscoveryFileSnapshot): string {
 }
 
 /** Repository-relative managed files for one discovery. Unknown files in its directory are not managed. */
-export function renderDiscoveryFiles(snapshot: DiscoveryFileSnapshot): Record<string, string> {
+export function renderDiscoveryFiles(
+  snapshot: DiscoveryFileSnapshot,
+): Record<string, string | Buffer> {
   const dir = directoryOf(snapshot.discovery);
-  const files: Record<string, string> = {
+  const files: Record<string, string | Buffer> = {
     [`${dir}/README.md`]: renderReadme(snapshot),
     [`${dir}/notes/current.md`]: renderCurrentNote(snapshot),
     [`${dir}/conversation.md`]: renderConversation(snapshot),
@@ -405,16 +499,63 @@ export function renderDiscoveryFiles(snapshot: DiscoveryFileSnapshot): Record<st
     files[`${dir}/notes/revisions/${String(revision.row.revision).padStart(6, '0')}.md`] =
       renderNoteRevision(revision);
   }
+  for (const run of snapshot.experimentRuns) {
+    const base = `${dir}/experiments/runs/${run.row.id}`;
+    files[`${base}/run.json`] = `${JSON.stringify(
+      {
+        id: run.row.id,
+        discoveryId: run.row.discoveryId,
+        proposalId: run.row.proposalId,
+        title: run.row.title,
+        status: run.row.status,
+        machine: { id: run.row.machineId, name: run.machineName },
+        createdBy: { id: run.row.createdBy, name: run.authorName },
+        command: run.row.command,
+        attempt: run.row.attempt,
+        exitCode: run.row.exitCode,
+        endReason: run.row.endReason,
+        error: run.row.error,
+        createdAt: run.row.createdAt.toISOString(),
+        claimedAt: run.row.claimedAt?.toISOString() ?? null,
+        startedAt: run.row.startedAt?.toISOString() ?? null,
+        endedAt: run.row.endedAt?.toISOString() ?? null,
+        artifacts: run.artifacts.map((artifact) => ({
+          kind: artifact.kind,
+          path: artifact.path,
+          sizeBytes: artifact.sizeBytes,
+          sha256: artifact.sha256,
+          omitted: artifact.omitted,
+        })),
+      },
+      null,
+      2,
+    )}\n`;
+    files[`${base}/command.sh`] = run.row.command;
+    if (run.row.log !== null) files[`${base}/log.txt`] = run.row.log;
+    for (const artifact of run.artifacts) {
+      if (
+        artifact.path.length === 0 ||
+        artifact.path.startsWith('/') ||
+        artifact.path.includes('\\') ||
+        artifact.path.split('/').some((part) => !part || part === '.' || part === '..')
+      )
+        throw new Error(`Unsafe experiment artifact path ${JSON.stringify(artifact.path)}`);
+      if (artifact.contentBase64 === null) continue;
+      files[`${base}/${artifact.kind === 'input' ? 'inputs' : 'outputs'}/${artifact.path}`] =
+        Buffer.from(artifact.contentBase64, 'base64');
+    }
+  }
   return files;
 }
 
 /** Stable fingerprint of the exact desired managed-file snapshot. */
-export function fingerprintDiscoveryFiles(files: Record<string, string>): string {
+export function fingerprintDiscoveryFiles(files: Record<string, string | Buffer>): string {
   const hash = createHash('sha256');
   for (const path of Object.keys(files).sort()) {
     hash.update(path);
     hash.update('\0');
-    hash.update(createHash('sha256').update(files[path]!).digest('hex'));
+    const content = files[path]!;
+    hash.update(createHash('sha256').update(content).digest('hex'));
     hash.update('\n');
   }
   return hash.digest('hex');

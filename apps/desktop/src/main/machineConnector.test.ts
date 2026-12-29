@@ -1,4 +1,5 @@
-import type { Machine, MachineRun, Task, Workspace } from '@kovan/shared';
+import { rm } from 'node:fs/promises';
+import type { DiscoveryExperimentRun, Machine, MachineRun, Task, Workspace } from '@kovan/shared';
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentAccount } from '../shared/agent.js';
 import type { ExternalAgent } from './harnesses/detect.js';
@@ -63,16 +64,49 @@ function harness(
       if (outcome === 'started') run.startedAt = new Date().toISOString();
       return { ...run } as T;
     }
+    const experimentMatch = path.match(
+      /^\/api\/discovery-experiment-runs\/([^/]+)\/(claim|start|complete)$/,
+    );
+    const experiment = (
+      state as {
+        experiment?: {
+          run: DiscoveryExperimentRun;
+          inputFiles: { path: string; contentBase64: string }[];
+        };
+      }
+    ).experiment;
+    if (experimentMatch && experiment && experimentMatch[1] === experiment.run.id) {
+      const action = experimentMatch[2];
+      if (action === 'claim') experiment.run.status = 'claimed';
+      if (action === 'start') experiment.run.status = 'running';
+      if (action === 'complete') {
+        const outcome = body as { exitCode: number | null; error?: string };
+        experiment.run.status =
+          outcome.error === 'cancelled'
+            ? 'cancelled'
+            : outcome.exitCode === 0
+              ? 'succeeded'
+              : 'failed';
+        experiment.run.exitCode = outcome.exitCode;
+      }
+      return { run: { ...experiment.run } } as T;
+    }
     if (method === 'POST' && path === '/api/orgs/o1/machines')
       return {
         machine,
         runs: ((state as { runs?: MachineRun[] }).runs ?? [{ ...run }]) as MachineRun[],
+        experimentRuns: experiment
+          ? [{ run: { ...experiment.run }, inputFiles: experiment.inputFiles }]
+          : [],
         connectorInstanceActive: (state as { active?: boolean }).active ?? true,
       } as T;
     if (method === 'POST' && path === '/api/machines/m1/heartbeat')
       return {
         machine,
         runs: ((state as { runs?: MachineRun[] }).runs ?? [{ ...run }]) as MachineRun[],
+        experimentRuns: experiment
+          ? [{ run: { ...experiment.run }, inputFiles: experiment.inputFiles }]
+          : [],
         connectorInstanceActive: (state as { active?: boolean }).active ?? true,
       } as T;
     if (method === 'GET' && path === '/api/tasks/s1') return { task: session } as T;
@@ -104,6 +138,7 @@ function connector(
   prompts: { session: Task; text: string; execution?: unknown }[] = [],
   state = { running: false },
   run = makeRun(),
+  experimentBase = '/tmp/kovan-test-experiments',
 ) {
   return new MachineConnector({
     signedIn: () => signedIn,
@@ -119,6 +154,7 @@ function connector(
     externalAgents: async () => [external('claude-code'), external('opencode', false)],
     accounts: async () => [account('claude-code')],
     checkout,
+    experimentRoot: (runId) => `${experimentBase}/${runId}`,
     prompt: async (session, text, execution) => {
       state.running = true;
       prompts.push({ session, text, execution });
@@ -458,6 +494,77 @@ describe('machine connector', () => {
       body: { outcome: 'cancelled', connectorInstanceId: 'connector-instance-1', processId: null },
     });
   });
+
+  it('executes assigned scratch experiments and reports logs, exit state, and artifacts', async () => {
+    const requests: { method: string; path: string; body?: unknown }[] = [];
+    const checkout = vi.fn(async (_session: Task) => '/tmp/session-checkout');
+    const state = {
+      running: false,
+      runs: [] as MachineRun[],
+      experiment: {
+        run: {
+          id: 'e1',
+          discoveryId: 'd1',
+          proposalId: null,
+          title: 'Tiny experiment',
+          status: 'queued',
+          machineId: 'm1',
+          createdBy: 'u1',
+          command: 'sleep 0.2; cat input.txt > result.txt',
+          attempt: 1,
+          claimedInstanceId: null,
+          exitCode: null,
+          endReason: null,
+          error: null,
+          cancellationRequestedAt: null,
+          active: false,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          claimedAt: null,
+          startedAt: null,
+          runHeartbeatAt: null,
+          endedAt: null,
+        } as DiscoveryExperimentRun,
+        inputFiles: [
+          { path: 'input.txt', contentBase64: Buffer.from('result\n').toString('base64') },
+        ],
+      },
+    };
+    const base = `/tmp/kovan-test-experiments-${process.pid}-e1`;
+    const c = connector(requests, checkout, true, [], state, makeRun(), base);
+    try {
+      await c.tick();
+      await vi.waitFor(() =>
+        expect(requests.some((r) => r.path === '/api/discovery-experiment-runs/e1/start')).toBe(
+          true,
+        ),
+      );
+      await c.tick();
+      const activeBeat = requests.filter((r) => r.path === '/api/machines/m1/heartbeat').at(-1)
+        ?.body as { activeExperimentRuns?: string[] };
+      expect(activeBeat.activeExperimentRuns).toEqual(['e1']);
+      await vi.waitFor(() =>
+        expect(requests.some((r) => r.path === '/api/discovery-experiment-runs/e1/complete')).toBe(
+          true,
+        ),
+      );
+      const completion = requests.find(
+        (r) => r.path === '/api/discovery-experiment-runs/e1/complete',
+      );
+      expect(completion?.body).toMatchObject({
+        connectorInstanceId: 'connector-instance-1',
+        exitCode: 0,
+      });
+      const artifacts = (
+        completion?.body as { artifacts: { path: string; contentBase64: string | null }[] }
+      ).artifacts;
+      const result = artifacts.find((artifact) => artifact.path === 'result.txt');
+      expect(Buffer.from(result!.contentBase64!, 'base64').toString()).toBe('result\n');
+    } finally {
+      state.experiment.run.status = 'succeeded';
+      await rm(base, { recursive: true, force: true });
+    }
+  }, 10_000);
 
   it('stays quiet while signed out', async () => {
     const requests: { method: string; path: string; body?: unknown }[] = [];

@@ -21,6 +21,7 @@ import type { Projects } from './projects/service.js';
 import type { Organizations } from './organizations/service.js';
 import type { Discoveries } from './discoveries/service.js';
 import type { DiscoveryFileSync } from './discoveries/fileSync.js';
+import type { DiscoveryExperiments } from './discoveries/experiments.js';
 
 export interface AppContext {
   config: Config;
@@ -45,5 +46,6 @@ export interface AppContext {
   organizations: Organizations;
   discoveries: Discoveries;
   discoveryFileSync: DiscoveryFileSync;
+  discoveryExperiments: DiscoveryExperiments;
   apple: AppleSignIn;
 }

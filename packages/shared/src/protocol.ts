@@ -220,6 +220,8 @@ export const MachineHeartbeatSchema = z.object({
   repos: z.array(MachineRepoSchema).max(50).optional(),
   /** Machine run assignments whose agent process is actively running on the machine right now. */
   activeRuns: z.array(z.string().uuid()).max(32).optional(),
+  /** Discovery experiment runs whose shell process is actively running on the machine right now. */
+  activeExperimentRuns: z.array(z.string().uuid()).max(32).optional(),
   connectorInstanceId: ConnectorInstanceIdSchema.optional(),
 });
 
@@ -592,7 +594,8 @@ export type ServerMessage =
         | 'questions'
         | 'decisions'
         | 'experiment-proposals'
-        | 'agent-requests';
+        | 'agent-requests'
+        | 'experiment-runs';
     }
   | { type: 'project.agent-request'; projectId: string }
   /** The project's plan document gained a revision. */
