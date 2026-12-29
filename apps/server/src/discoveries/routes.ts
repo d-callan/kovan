@@ -28,7 +28,10 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
     discoveryId: string,
     artifact:
       'discovery' | 'participants' | 'note' | 'questions' | 'decisions' | 'experiment-proposals',
-  ) => ctx.hub.sendDiscovery(discoveryId, { type: 'discovery.changed', discoveryId, artifact });
+  ) => {
+    ctx.hub.sendDiscovery(discoveryId, { type: 'discovery.changed', discoveryId, artifact });
+    ctx.discoveryFileSync.schedule(discoveryId);
+  };
 
   app.get('/api/orgs/:id/discoveries', async (req) => {
     const user = await requireUser(ctx, req);
@@ -108,17 +111,58 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
   app.get('/api/discoveries/:id/home', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = DiscoveryParams.parse(req.params);
-    const [discovery, participants, messages, note, questions, decisions, experimentProposals] =
-      await Promise.all([
-        ctx.discoveries.get(id, user.id),
-        ctx.discoveries.participants(id, user.id),
-        ctx.discoveries.listMessages(id, user.id, 100),
-        ctx.discoveries.getNote(id, user.id),
-        ctx.discoveries.listQuestions(id, user.id),
-        ctx.discoveries.listDecisions(id, user.id),
-        ctx.discoveries.listExperimentProposals(id, user.id),
-      ]);
-    return { discovery, participants, messages, note, questions, decisions, experimentProposals };
+    const [
+      discovery,
+      participants,
+      messages,
+      note,
+      questions,
+      decisions,
+      experimentProposals,
+      fileSync,
+    ] = await Promise.all([
+      ctx.discoveries.get(id, user.id),
+      ctx.discoveries.participants(id, user.id),
+      ctx.discoveries.listMessages(id, user.id, 100),
+      ctx.discoveries.getNote(id, user.id),
+      ctx.discoveries.listQuestions(id, user.id),
+      ctx.discoveries.listDecisions(id, user.id),
+      ctx.discoveries.listExperimentProposals(id, user.id),
+      ctx.discoveryFileSync.get(id),
+    ]);
+    return {
+      discovery,
+      participants,
+      messages,
+      note,
+      questions,
+      decisions,
+      experimentProposals,
+      fileSync,
+    };
+  });
+
+  app.get('/api/discoveries/:id/file-sync', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = DiscoveryParams.parse(req.params);
+    await ctx.discoveries.require(id, user.id);
+    return { fileSync: await ctx.discoveryFileSync.get(id) };
+  });
+
+  app.post('/api/discoveries/:id/file-sync', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = DiscoveryParams.parse(req.params);
+    const access = await ctx.discoveries.requireManage(id, user.id);
+    const fileSync = await ctx.discoveryFileSync.syncNow(id);
+    await audit.record({
+      orgId: access.discovery.orgId,
+      actor: user,
+      action: 'discovery.file_sync_requested',
+      target: access.discovery.title,
+      meta: { status: fileSync?.status ?? 'missing' },
+      req,
+    });
+    return { fileSync };
   });
 
   app.get('/api/discoveries/:id/messages', async (req) => {
@@ -133,6 +177,7 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
     const body = PostDiscoveryMessageSchema.parse(req.body);
     const message = await ctx.discoveries.postMessage(id, user.id, body.body);
     ctx.hub.sendDiscovery(id, { type: 'discovery.message', message });
+    ctx.discoveryFileSync.schedule(id);
     return reply.code(201).send({ message });
   });
 

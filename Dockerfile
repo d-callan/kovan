@@ -27,6 +27,8 @@ RUN pnpm --filter @kovan/server deploy --prod --legacy /out \
  && cp -r apps/web/dist /out/web
 
 FROM node:22-alpine
+# The server itself shells out to git when mirroring discovery artifacts into brainwaves repositories.
+RUN apk add --no-cache git ca-certificates
 ENV NODE_ENV=production \
     SERVER_HOST=0.0.0.0 \
     SERVER_PORT=4807 \

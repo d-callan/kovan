@@ -29,6 +29,20 @@ export const DiscoverySchema = z.object({
 });
 export type Discovery = z.infer<typeof DiscoverySchema>;
 
+/** Server-side mirror state for the discovery's managed files in the brainwaves repository. */
+export const DiscoveryFileSyncSchema = z.object({
+  discoveryId: z.string(),
+  status: z.enum(['pending', 'synced', 'error']),
+  /** Fingerprint of the database artifact snapshot last present in the repository. */
+  fingerprint: z.string().nullable(),
+  commitSha: z.string().nullable(),
+  error: z.string().nullable(),
+  queuedAt: z.string(),
+  syncedAt: z.string().nullable(),
+  updatedAt: z.string(),
+});
+export type DiscoveryFileSync = z.infer<typeof DiscoveryFileSyncSchema>;
+
 export const CreateDiscoverySchema = z.object({
   title: z.string().trim().min(1).max(120),
   summary: z.string().trim().max(4000).default(''),

@@ -24,6 +24,7 @@ import { AppleSignIn } from './auth/apple.js';
 import { Projects } from './projects/service.js';
 import { Organizations } from './organizations/service.js';
 import { Discoveries } from './discoveries/service.js';
+import { DiscoveryFileSync } from './discoveries/fileSync.js';
 import { eq } from 'drizzle-orm';
 import { projects as projectRows } from './db/schema.js';
 
@@ -59,6 +60,7 @@ export async function createContext(config: Config, options: StartOptions = {}) 
   };
   const apiKeys = new ApiKeys(db);
   const discoveries = new Discoveries(db);
+  const discoveryFileSync = new DiscoveryFileSync(db, enc, config, (m) => console.warn(m));
   const sessionAccess: { current: TaskService | null } = { current: null };
   const hub = new Hub({
     // People sign in; a machine (agentd) connects with its `machine` API key.
@@ -179,9 +181,12 @@ export async function createContext(config: Config, options: StartOptions = {}) 
     projects,
     organizations,
     discoveries,
+    discoveryFileSync,
   };
   const app = await buildApp(ctx, { logger: options.logger ?? false });
+  discoveryFileSync.start();
   const close = async () => {
+    await discoveryFileSync.close();
     desk.close();
     senders.apns?.close();
     clearInterval(auditSweep);

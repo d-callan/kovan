@@ -580,6 +580,24 @@ export const discoveryDecisions = pgTable(
   (t) => [index('discovery_decisions_discovery').on(t.discoveryId, t.createdAt)],
 );
 
+/** Server-side mirroring of a discovery's canonical artifacts into its brainwaves directory. */
+export const discoveryFileSyncs = pgTable('discovery_file_syncs', {
+  discoveryId: uuid('discovery_id')
+    .primaryKey()
+    .references(() => discoveries.id, { onDelete: 'cascade' }),
+  status: text('status', { enum: ['pending', 'synced', 'error'] })
+    .notNull()
+    .default('pending'),
+  /** Fingerprint of the database artifact snapshot last present in the repository. */
+  fingerprint: text('fingerprint'),
+  commitSha: text('commit_sha'),
+  error: text('error'),
+  queuedAt: timestamp('queued_at', { withTimezone: true }).notNull().defaultNow(),
+  syncedAt: timestamp('synced_at', { withTimezone: true }),
+  createdAt: createdAt(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** A proposed scratch experiment: what to try, why, and later what happened. */
 export const discoveryExperimentProposals = pgTable(
   'discovery_experiment_proposals',
