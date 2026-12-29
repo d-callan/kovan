@@ -359,12 +359,17 @@ export class Machines {
     return toMachineRun(claimed);
   }
 
-  /** The owning connector reports lifecycle for a claimed run. */
+  /** The owning connector reports lifecycle for a run. */
   async reportRun(
     runId: string,
     userId: string,
     outcome: 'started' | 'failed' | 'cancelled',
-    input: { error?: string; processId?: string | null; connectorInstanceId?: string | null } = {},
+    input: {
+      attempt?: number;
+      error?: string;
+      processId?: string | null;
+      connectorInstanceId?: string | null;
+    } = {},
   ): Promise<MachineRunReport> {
     const [row] = await this.db.select().from(machineRuns).where(eq(machineRuns.id, runId));
     if (!row) throw notFound('Machine run not found');
@@ -373,8 +378,10 @@ export class Machines {
     this.requireActiveInstance(machine, instanceId);
     if (row.claimedInstanceId && row.claimedInstanceId !== instanceId)
       throw conflict('This machine run belongs to another connector instance.');
-    if (row.status === 'queued')
-      throw conflict('This machine run must be claimed before the connector reports it.');
+    if (row.status === 'queued' && outcome === 'started')
+      throw conflict('This machine run must be claimed before the connector starts it.');
+    if (row.status === 'queued' && input.attempt !== row.attempt)
+      throw conflict('This machine run has been retried; refresh it before reporting again.');
     if (!OPEN_RUN_STATUSES.includes(row.status as (typeof OPEN_RUN_STATUSES)[number]))
       return { run: toMachineRun(row), changed: false, agentUserId: row.agentUserId };
     const now = new Date();
@@ -409,7 +416,16 @@ export class Machines {
     const [updated] = await this.db
       .update(machineRuns)
       .set(values)
-      .where(and(eq(machineRuns.id, row.id), inArray(machineRuns.status, ['claimed', 'running'])))
+      .where(
+        and(
+          eq(machineRuns.id, row.id),
+          eq(machineRuns.attempt, row.attempt),
+          inArray(
+            machineRuns.status,
+            outcome === 'started' ? ['claimed', 'running'] : OPEN_RUN_STATUSES,
+          ),
+        ),
+      )
       .returning();
     if (!updated) return { run: toMachineRun(row), changed: false, agentUserId: row.agentUserId };
     return { run: toMachineRun(updated), changed: true, agentUserId: row.agentUserId };

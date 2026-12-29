@@ -228,6 +228,7 @@ export const MachineRunClaimSchema = z.object({
 
 export const MachineRunReportSchema = z.object({
   outcome: z.enum(['started', 'failed', 'cancelled']),
+  attempt: z.number().int().positive().optional(),
   error: z.string().max(1000).optional(),
   processId: z.string().max(200).nullable().optional(),
   connectorInstanceId: ConnectorInstanceIdSchema.optional(),

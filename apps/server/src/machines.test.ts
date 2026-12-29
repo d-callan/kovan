@@ -716,6 +716,66 @@ describe('machines', () => {
     await api(piKey, 'POST', `/api/machine-runs/${run.id}/report`, { outcome: 'cancelled' });
   });
 
+  it('records instruction-free checkout failure before claim without pretending a harness started', async () => {
+    await endAll();
+    const existing = (await machinesNow()).find((m) => m.name === 'pi');
+    const pi = existing ?? (await register(piKey, PI)).body.machine;
+    await api(piKey, 'POST', `/api/machines/${pi.id}/heartbeat`, {});
+    const made = await api(founder, 'POST', `/api/workspaces/${workspaceId}/tasks`, {
+      title: 'Conflicted checkout',
+      branch: 'kovan/conflicted-checkout',
+      machine: pi.id,
+    });
+    expect(made.status).toBe(200);
+    const session = made.body.task;
+    const beat = await api(piKey, 'POST', `/api/machines/${pi.id}/heartbeat`, {});
+    const run = beat.body.runs[0];
+    expect(run).toMatchObject({ status: 'queued', instructions: null });
+
+    const failed = await api(piKey, 'POST', `/api/machine-runs/${run.id}/report`, {
+      outcome: 'failed',
+      attempt: 1,
+      error: 'Checkout failed: the worktree path already exists.',
+    });
+    expect(failed.status).toBe(200);
+    expect(failed.body.run).toMatchObject({
+      status: 'failed',
+      endReason: 'startup',
+      startedAt: null,
+      processId: null,
+      active: false,
+    });
+    expect(failed.body.run.error).toContain('worktree path already exists');
+    expect((await machinesNow()).find((m) => m.name === 'pi')).toMatchObject({ running: 0 });
+    expect((await api(piKey, 'POST', `/api/machines/${pi.id}/heartbeat`, {})).body.runs).toEqual(
+      [],
+    );
+    const view = (await api(founder, 'GET', `/api/tasks/${session.id}`)).body.task;
+    expect(view.machineRun).toMatchObject({ status: 'failed', startedAt: null, processId: null });
+
+    const retried = await api(alice, 'POST', `/api/tasks/${session.id}/machine-retry`);
+    expect(retried.status).toBe(200);
+    expect(retried.body.task.machineRun).toMatchObject({
+      status: 'queued',
+      attempt: 2,
+      claimedAt: null,
+      startedAt: null,
+      processId: null,
+    });
+    expect(
+      (await api(piKey, 'POST', `/api/machines/${pi.id}/heartbeat`, {})).body.runs[0],
+    ).toMatchObject({ id: run.id, status: 'queued', attempt: 2 });
+
+    const stale = await api(piKey, 'POST', `/api/machine-runs/${run.id}/report`, {
+      outcome: 'failed',
+      attempt: 1,
+      error: 'Checkout failed: stale sleeping preparation.',
+    });
+    expect(stale.status).toBe(409);
+    const afterStale = (await api(founder, 'GET', `/api/tasks/${session.id}`)).body.task;
+    expect(afterStale.machineRun).toMatchObject({ status: 'queued', attempt: 2, error: null });
+  });
+
   it("does not let a sleeping machine's stale start report claim a retried attempt", async () => {
     await endAll();
     const pi = (await machinesNow()).find((m) => m.name === 'pi')!;

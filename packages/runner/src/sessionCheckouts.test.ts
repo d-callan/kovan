@@ -1,7 +1,8 @@
 import { git } from '@kovan/git-engine';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Bindings } from './bindings.js';
 import { SessionCheckouts } from './sessionCheckouts.js';
@@ -19,16 +20,17 @@ const sh = (cwd: string, ...args: string[]) => git(cwd, args);
 async function machine(name: string) {
   const root = join(dir, name);
   await sh(dir, 'clone', '-q', join(dir, 'remote.git'), root);
-  const bindings = new Bindings(join(dir, `${name}-data`));
+  const userData = join(dir, `${name}-data`);
+  const bindings = new Bindings(userData);
   await bindings.set(WS, root);
   const connected: string[] = [];
   const checkouts = new SessionCheckouts(
     bindings,
-    join(dir, `${name}-data`),
+    userData,
     async (r) => connected.push(r),
     async () => true,
   );
-  return { root, bindings, checkouts, connected };
+  return { root, userData, bindings, checkouts, connected };
 }
 
 beforeEach(async () => {
@@ -74,6 +76,52 @@ describe('session checkouts', () => {
 
     await alice.checkouts.remove(session('kovan/seats').id);
     expect(await alice.checkouts.existing(session('kovan/seats'))).toBeNull();
+  });
+
+  it('reuses an existing branch worktree without discarding its local state', async () => {
+    const alice = await machine('alice');
+    const manual = join(dir, 'manual-seats');
+    await sh(alice.root, 'worktree', 'add', '-q', '-b', 'kovan/seats', manual);
+    await writeFile(join(manual, 'local.txt'), 'person at work\n');
+
+    const made = await alice.checkouts.ensure(session('kovan/seats'));
+    expect(made).toEqual({ root: manual, created: false });
+    expect(await readFile(join(manual, 'local.txt'), 'utf8')).toBe('person at work\n');
+    expect(await alice.bindings.worktree(manual)).toMatchObject({
+      mainRoot: alice.root,
+      branch: 'kovan/seats',
+    });
+  });
+
+  it('refuses an unrelated path at the reserved worktree location without overwriting it', async () => {
+    const alice = await machine('alice');
+    const task = session('kovan/seats');
+    const repoHash = createHash('sha1').update(alice.root).digest('hex').slice(0, 8);
+    const reserved = join(
+      alice.userData,
+      'worktrees',
+      `${basename(alice.root)}-${repoHash}`,
+      `seat-race-${task.id.slice(0, 8)}`,
+    );
+    await mkdir(reserved, { recursive: true });
+    await writeFile(join(reserved, 'mine.txt'), 'do not overwrite\n');
+
+    await expect(alice.checkouts.ensure(task)).rejects.toThrow();
+    expect(await readFile(join(reserved, 'mine.txt'), 'utf8')).toBe('do not overwrite\n');
+    expect(await alice.checkouts.existing(task)).toBeNull();
+  });
+
+  it('reports an unbound workspace instead of silently skipping checkout materialization', async () => {
+    const userData = join(dir, 'unbound-data');
+    const checkouts = new SessionCheckouts(
+      new Bindings(userData),
+      userData,
+      async () => undefined,
+      async () => false,
+    );
+    await expect(checkouts.ensure(session('kovan/seats'))).rejects.toThrow(
+      "This workspace isn't set up on this machine yet.",
+    );
   });
 
   it('uses the main checkout when it is on the session branch already', async () => {

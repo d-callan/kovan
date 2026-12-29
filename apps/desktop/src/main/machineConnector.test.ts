@@ -281,6 +281,100 @@ describe('machine connector', () => {
     ).toBe(true);
   });
 
+  it('claims executable work, reports checkout failure, and does not prompt', async () => {
+    const requests: { method: string; path: string; body?: unknown }[] = [];
+    const checkout = vi.fn(async (_session: Task) => {
+      throw new Error('worktree path already exists');
+    });
+    const prompts: { session: Task; text: string; execution?: unknown }[] = [];
+    await connector(requests, checkout, true, prompts).tick();
+
+    const claimIndex = requests.findIndex((r) => r.path === '/api/machine-runs/r1/claim');
+    expect(claimIndex).toBeGreaterThanOrEqual(0);
+    expect(prompts).toEqual([]);
+    const reportIndex = requests.findIndex(
+      (r) =>
+        r.path === '/api/machine-runs/r1/report' &&
+        (r.body as { outcome?: string }).outcome === 'failed',
+    );
+    expect(reportIndex).toBeGreaterThan(claimIndex);
+    expect((requests[reportIndex]!.body as { error?: string }).error).toContain(
+      'worktree path already exists',
+    );
+  });
+
+  it('reports instruction-free checkout failure without claiming a harness run', async () => {
+    const requests: { method: string; path: string; body?: unknown }[] = [];
+    const checkout = vi.fn(async (_session: Task) => {
+      throw new Error("This workspace isn't set up on this machine yet.");
+    });
+    const run = { ...makeRun(), instructions: null };
+    await connector(requests, checkout, true, [], { running: false }, run).tick();
+
+    expect(requests.some((r) => r.path === '/api/machine-runs/r1/claim')).toBe(false);
+    const report = requests.find(
+      (r) =>
+        r.path === '/api/machine-runs/r1/report' &&
+        (r.body as { outcome?: string }).outcome === 'failed',
+    );
+    expect(report).toBeTruthy();
+    expect((report!.body as { attempt?: number }).attempt).toBe(1);
+    expect((report!.body as { error?: string }).error).toContain("isn't set up");
+  });
+
+  it('does not fail a live running lane when checkout maintenance fails', async () => {
+    const requests: { method: string; path: string; body?: unknown }[] = [];
+    const checkout = vi.fn(async (_session: Task) => {
+      throw new Error('worktree path already exists');
+    });
+    const state = { running: true };
+    const run = {
+      ...makeRun(),
+      status: 'running' as const,
+      claimedAt: new Date().toISOString(),
+      startedAt: new Date().toISOString(),
+      processId: 'lane-1',
+    };
+    await connector(requests, checkout, true, [], state, run).tick();
+
+    expect(checkout).toHaveBeenCalled();
+    expect(requests.some((r) => r.path === '/api/machine-runs/r1/report')).toBe(false);
+    expect(state.running).toBe(true);
+  });
+
+  it('recovers promptly on explicit retry once a checkout conflict is resolved', async () => {
+    const requests: { method: string; path: string; body?: unknown }[] = [];
+    let conflicted = true;
+    const checkout = vi.fn(async (_session: Task) => {
+      if (conflicted) throw new Error('worktree path already exists');
+      return '/tmp/session-checkout';
+    });
+    const prompts: { session: Task; text: string; execution?: unknown }[] = [];
+    const state = { running: false, runs: undefined as MachineRun[] | undefined };
+    const run = makeRun();
+    const c = connector(requests, checkout, true, prompts, state, run);
+    await c.tick();
+    expect(checkout).toHaveBeenCalledTimes(1);
+    expect(prompts).toEqual([]);
+
+    conflicted = false;
+    run.status = 'queued';
+    run.attempt = 2;
+    run.claimedAt = null;
+    state.runs = [{ ...run }];
+    await c.tick();
+
+    expect(checkout).toHaveBeenCalledTimes(2);
+    expect(prompts).toHaveLength(1);
+    expect(
+      requests.some(
+        (r) =>
+          r.path === '/api/machine-runs/r1/report' &&
+          (r.body as { outcome?: string }).outcome === 'started',
+      ),
+    ).toBe(true);
+  });
+
   it('prepares instruction-free machine assignments without claiming a harness run', async () => {
     const requests: { method: string; path: string; body?: unknown }[] = [];
     const checkout = vi.fn(async (_session: Task) => '/tmp/session-checkout');

@@ -67,6 +67,7 @@ export function registerMachineRoutes(app: FastifyInstance, ctx: AppContext): vo
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
     const body = MachineRunReportSchema.parse(req.body);
     const reported = await machines.reportRun(id, user.id, body.outcome, {
+      ...(body.attempt !== undefined ? { attempt: body.attempt } : {}),
       ...(body.error !== undefined ? { error: body.error } : {}),
       ...(body.processId !== undefined ? { processId: body.processId } : {}),
       connectorInstanceId: body.connectorInstanceId ?? null,

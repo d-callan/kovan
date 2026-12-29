@@ -176,8 +176,6 @@ export class MachineConnector {
   /** Claims or maintains one assignment after materializing its checkout. */
   private async prepare(run: MachineRun, instanceId: string): Promise<void> {
     this.runIds.set(run.taskId, run.id);
-    const ready = await this.checkout(run.taskId);
-    if (!ready) return;
 
     if (run.cancellationRequestedAt) {
       this.deps.stopLane(run.taskId);
@@ -185,7 +183,31 @@ export class MachineConnector {
       this.launched.delete(run.id);
       return;
     }
+
     const instructions = run.instructions;
+    if (run.status === 'queued' && instructions) {
+      try {
+        const claimed = await this.deps.request<{ run: MachineRun }>(
+          'POST',
+          `/api/machine-runs/${run.id}/claim`,
+          { connectorInstanceId: instanceId },
+        );
+        run = claimed.run;
+      } catch {
+        return;
+      }
+    }
+
+    const preparation = await this.checkout(run.taskId);
+    if (!preparation.ready) {
+      if (preparation.error && run.status !== 'running' && !this.deps.laneRunning(run.taskId)) {
+        const reported = await this.report(run, 'failed', instanceId, {
+          error: `Checkout failed: ${preparation.error}`,
+        });
+        if (reported) this.retryAfter.delete(run.taskId);
+      }
+      return;
+    }
     if (!instructions) return;
     if (run.status === 'running') {
       // After a desktop restart the connector can still answer for a run already in flight:
@@ -205,18 +227,7 @@ export class MachineConnector {
       }
       return;
     }
-    if (run.status === 'queued') {
-      try {
-        const claimed = await this.deps.request<{ run: MachineRun }>(
-          'POST',
-          `/api/machine-runs/${run.id}/claim`,
-          { connectorInstanceId: instanceId },
-        );
-        run = claimed.run;
-      } catch {
-        return;
-      }
-    }
+    if (run.status === 'queued') return;
 
     try {
       const session = await this.session(run.taskId);
@@ -240,9 +251,9 @@ export class MachineConnector {
   }
 
   /** A session assigned to this machine gets its checkout here; the server learns where it is. */
-  private async checkout(taskId: string): Promise<boolean> {
-    if (this.prepared.has(taskId)) return true;
-    if (Date.now() < (this.retryAfter.get(taskId) ?? 0)) return false;
+  private async checkout(taskId: string): Promise<{ ready: boolean; error?: string }> {
+    if (this.prepared.has(taskId)) return { ready: true };
+    if (Date.now() < (this.retryAfter.get(taskId) ?? 0)) return { ready: false };
     try {
       const session = await this.session(taskId);
       const root = await this.deps.checkout(session);
@@ -250,11 +261,11 @@ export class MachineConnector {
         await this.deps.request('PUT', `/api/tasks/${taskId}/checkout`, { path: root });
       this.prepared.add(taskId);
       this.retryAfter.delete(taskId);
-      return true;
+      return { ready: true };
     } catch (error) {
       this.retryAfter.set(taskId, Date.now() + 5 * 60_000);
       console.warn(`Machine checkout ${taskId}:`, error);
-      return false;
+      return { ready: false, error: error instanceof Error ? error.message : String(error) };
     }
   }
 
@@ -263,14 +274,16 @@ export class MachineConnector {
     outcome: 'started' | 'failed' | 'cancelled',
     instanceId: string,
     extra: { error?: string; processId?: string | null } = {},
-  ): Promise<void> {
-    await this.deps
+  ): Promise<boolean> {
+    return this.deps
       .request('POST', `/api/machine-runs/${run.id}/report`, {
         outcome,
         connectorInstanceId: instanceId,
+        ...(run.status === 'queued' ? { attempt: run.attempt } : {}),
         ...extra,
       })
-      .catch(() => undefined);
+      .then(() => true)
+      .catch(() => false);
   }
 
   private async session(taskId: string): Promise<Task> {
