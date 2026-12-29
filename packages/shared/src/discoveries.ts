@@ -88,3 +88,33 @@ export const SaveDiscoveryNoteSchema = z.object({
   baseRevision: z.number().int().min(0),
   body: z.string().max(200_000),
 });
+
+export const DiscoveryQuestionSchema = z.object({
+  id: z.string(),
+  discoveryId: z.string(),
+  title: z.string(),
+  body: z.string(),
+  status: z.enum(['open', 'answered', 'abandoned']),
+  answer: z.string().nullable(),
+  createdBy: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  resolvedAt: z.string().nullable(),
+});
+export type DiscoveryQuestion = z.infer<typeof DiscoveryQuestionSchema>;
+
+export const CreateDiscoveryQuestionSchema = z.object({
+  title: z.string().trim().min(1).max(160),
+  body: z.string().trim().max(8000).default(''),
+});
+
+export const UpdateDiscoveryQuestionSchema = z
+  .object({
+    title: z.string().trim().min(1).max(160),
+    body: z.string().trim().max(8000),
+  })
+  .partial();
+
+export const AnswerDiscoveryQuestionSchema = z.object({
+  answer: z.string().trim().min(1).max(8000),
+});

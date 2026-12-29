@@ -306,6 +306,69 @@ describe('discovery object and authorization', () => {
     expect(current.body.note.revision).toBe(2);
   });
 
+  it('tracks explicit research questions through answer, abandonment and reopening', async () => {
+    expect(
+      (await api(outsider.token, 'GET', `/api/discoveries/${discoveryId}/questions`)).status,
+    ).toBe(404);
+    const created = await api(member.token, 'POST', `/api/discoveries/${discoveryId}/questions`, {
+      title: 'Does probe accuracy transfer?',
+      body: 'Check the smallest alignment probe first.',
+    });
+    expect(created.status).toBe(201);
+    const questionId = created.body.question.id;
+    expect(created.body.question).toMatchObject({ status: 'open', createdBy: member.id });
+
+    const edited = await api(
+      collaborator.token,
+      'PATCH',
+      `/api/discovery-questions/${questionId}`,
+      {
+        body: 'Check the smallest two alignment probes first.',
+      },
+    );
+    expect(edited.status).toBe(200);
+    const answered = await api(
+      alice.token,
+      'POST',
+      `/api/discovery-questions/${questionId}/answer`,
+      {
+        answer: 'Only partially; the transfer gap is itself signal.',
+      },
+    );
+    expect(answered.status).toBe(200);
+    expect(answered.body.question).toMatchObject({ status: 'answered' });
+    expect(
+      (
+        await api(member.token, 'PATCH', `/api/discovery-questions/${questionId}`, {
+          title: 'too late',
+        })
+      ).status,
+    ).toBe(409);
+
+    const abandoned = await api(
+      member.token,
+      'POST',
+      `/api/discovery-questions/${questionId}/abandon`,
+    );
+    expect(abandoned.body.question.status).toBe('abandoned');
+    const reopened = await api(
+      alice.token,
+      'POST',
+      `/api/discovery-questions/${questionId}/reopen`,
+    );
+    expect(reopened.body.question).toMatchObject({
+      status: 'answered',
+      answer: 'Only partially; the transfer gap is itself signal.',
+    });
+
+    const questions = await api(
+      collaborator.token,
+      'GET',
+      `/api/discoveries/${discoveryId}/questions`,
+    );
+    expect(questions.body.questions).toHaveLength(1);
+  });
+
   it('aggregates the discovery home for application shells', async () => {
     const home = await api(member.token, 'GET', `/api/discoveries/${discoveryId}/home`);
     expect(home.status).toBe(200);
@@ -313,6 +376,7 @@ describe('discovery object and authorization', () => {
     expect(home.body.participants.length).toBeGreaterThan(0);
     expect(home.body.messages).toHaveLength(2);
     expect(home.body.note.revision).toBe(2);
+    expect(home.body.questions).toHaveLength(1);
     expect((await api(outsider.token, 'GET', `/api/discoveries/${discoveryId}/home`)).status).toBe(
       404,
     );

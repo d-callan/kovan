@@ -7,6 +7,7 @@ import {
   type DiscoveryParticipant,
   type DiscoveryMessage,
   type DiscoveryNote,
+  type DiscoveryQuestion,
   type OrgRole,
   type UpdateDiscovery,
 } from '@kovan/shared';
@@ -18,6 +19,7 @@ import {
   discoveryParticipants,
   discoveryMessages,
   discoveryNoteRevisions,
+  discoveryQuestions,
   orgMembers,
   orgs,
   users,
@@ -354,6 +356,127 @@ export class Discoveries {
           eq(discoveryParticipants.userId, participantUserId),
         ),
       );
+  }
+
+  private toQuestion(row: typeof discoveryQuestions.$inferSelect): DiscoveryQuestion {
+    return {
+      id: row.id,
+      discoveryId: row.discoveryId,
+      title: row.title,
+      body: row.body,
+      status: row.status,
+      answer: row.answer,
+      createdBy: row.createdBy,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+      resolvedAt: row.resolvedAt?.toISOString() ?? null,
+    };
+  }
+
+  private requireActive(access: Access): void {
+    if (access.discovery.status !== 'active')
+      throw conflict('Only an active discovery can change its research artifacts.');
+  }
+
+  async listQuestions(discoveryId: string, userId: string): Promise<DiscoveryQuestion[]> {
+    const access = await this.require(discoveryId, userId);
+    const rows = await this.db
+      .select()
+      .from(discoveryQuestions)
+      .where(eq(discoveryQuestions.discoveryId, access.discovery.id))
+      .orderBy(discoveryQuestions.createdAt);
+    return rows.map((row) => this.toQuestion(row));
+  }
+
+  async createQuestion(
+    discoveryId: string,
+    userId: string,
+    input: { title: string; body: string },
+  ): Promise<DiscoveryQuestion> {
+    const access = await this.require(discoveryId, userId);
+    this.requireActive(access);
+    const [row] = await this.db
+      .insert(discoveryQuestions)
+      .values({ discoveryId: access.discovery.id, ...input, createdBy: userId })
+      .returning();
+    return this.toQuestion(row!);
+  }
+
+  private async questionAccess(questionId: string, userId: string) {
+    const [question] = /^[0-9a-f-]{36}$/i.test(questionId)
+      ? await this.db.select().from(discoveryQuestions).where(eq(discoveryQuestions.id, questionId))
+      : [];
+    if (!question) throw notFound('Question not found');
+    const access = await this.require(question.discoveryId, userId);
+    return { question, access };
+  }
+
+  async updateQuestion(
+    questionId: string,
+    userId: string,
+    patch: { title?: string | undefined; body?: string | undefined },
+  ): Promise<DiscoveryQuestion> {
+    const { question, access } = await this.questionAccess(questionId, userId);
+    this.requireActive(access);
+    if (question.status !== 'open') throw conflict('Only an open question can be edited.');
+    const [row] = await this.db
+      .update(discoveryQuestions)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(eq(discoveryQuestions.id, question.id))
+      .returning();
+    return this.toQuestion(row!);
+  }
+
+  async answerQuestion(
+    questionId: string,
+    userId: string,
+    answer: string,
+  ): Promise<DiscoveryQuestion> {
+    const { question, access } = await this.questionAccess(questionId, userId);
+    this.requireActive(access);
+    if (question.status === 'abandoned')
+      throw conflict('An abandoned question cannot be answered.');
+    const [row] = await this.db
+      .update(discoveryQuestions)
+      .set({ status: 'answered', answer, updatedAt: new Date(), resolvedAt: new Date() })
+      .where(eq(discoveryQuestions.id, question.id))
+      .returning();
+    return this.toQuestion(row!);
+  }
+
+  async abandonQuestion(questionId: string, userId: string): Promise<DiscoveryQuestion> {
+    const { question, access } = await this.questionAccess(questionId, userId);
+    this.requireActive(access);
+    if (question.status === 'abandoned') return this.toQuestion(question);
+    const [row] = await this.db
+      .update(discoveryQuestions)
+      .set({
+        status: 'abandoned',
+        updatedAt: new Date(),
+        resolvedAt: question.resolvedAt ?? new Date(),
+      })
+      .where(eq(discoveryQuestions.id, question.id))
+      .returning();
+    return this.toQuestion(row!);
+  }
+
+  async reopenQuestion(questionId: string, userId: string): Promise<DiscoveryQuestion> {
+    const { question, access } = await this.questionAccess(questionId, userId);
+    this.requireActive(access);
+    if (question.status === 'open') return this.toQuestion(question);
+    // Reopening an abandoned question restores the answer it already had: abandonment pauses
+    // consideration; it must not erase the evidence or resolution that preceded it.
+    const restoreAnswered = question.answer !== null;
+    const [row] = await this.db
+      .update(discoveryQuestions)
+      .set({
+        status: restoreAnswered ? 'answered' : 'open',
+        updatedAt: new Date(),
+        resolvedAt: restoreAnswered ? (question.resolvedAt ?? new Date()) : null,
+      })
+      .where(eq(discoveryQuestions.id, question.id))
+      .returning();
+    return this.toQuestion(row!);
   }
 
   async listMessages(

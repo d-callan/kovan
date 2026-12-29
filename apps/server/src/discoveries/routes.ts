@@ -3,6 +3,9 @@ import {
   UpdateDiscoverySchema,
   PostDiscoveryMessageSchema,
   SaveDiscoveryNoteSchema,
+  CreateDiscoveryQuestionSchema,
+  UpdateDiscoveryQuestionSchema,
+  AnswerDiscoveryQuestionSchema,
 } from '@kovan/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -91,13 +94,14 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
   app.get('/api/discoveries/:id/home', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = DiscoveryParams.parse(req.params);
-    const [discovery, participants, messages, note] = await Promise.all([
+    const [discovery, participants, messages, note, questions] = await Promise.all([
       ctx.discoveries.get(id, user.id),
       ctx.discoveries.participants(id, user.id),
       ctx.discoveries.listMessages(id, user.id, 100),
       ctx.discoveries.getNote(id, user.id),
+      ctx.discoveries.listQuestions(id, user.id),
     ]);
-    return { discovery, participants, messages, note };
+    return { discovery, participants, messages, note, questions };
   });
 
   app.get('/api/discoveries/:id/messages', async (req) => {
@@ -125,6 +129,46 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
     const { id } = DiscoveryParams.parse(req.params);
     const body = SaveDiscoveryNoteSchema.parse(req.body);
     return { note: await ctx.discoveries.saveNote(id, user.id, body.baseRevision, body.body) };
+  });
+
+  app.get('/api/discoveries/:id/questions', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = DiscoveryParams.parse(req.params);
+    return { questions: await ctx.discoveries.listQuestions(id, user.id) };
+  });
+
+  app.post('/api/discoveries/:id/questions', async (req, reply) => {
+    const user = await requireUser(ctx, req);
+    const { id } = DiscoveryParams.parse(req.params);
+    const body = CreateDiscoveryQuestionSchema.parse(req.body);
+    const question = await ctx.discoveries.createQuestion(id, user.id, body);
+    return reply.code(201).send({ question });
+  });
+
+  app.patch('/api/discovery-questions/:id', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = DiscoveryParams.parse(req.params);
+    const body = UpdateDiscoveryQuestionSchema.parse(req.body);
+    return { question: await ctx.discoveries.updateQuestion(id, user.id, body) };
+  });
+
+  app.post('/api/discovery-questions/:id/answer', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = DiscoveryParams.parse(req.params);
+    const body = AnswerDiscoveryQuestionSchema.parse(req.body);
+    return { question: await ctx.discoveries.answerQuestion(id, user.id, body.answer) };
+  });
+
+  app.post('/api/discovery-questions/:id/abandon', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = DiscoveryParams.parse(req.params);
+    return { question: await ctx.discoveries.abandonQuestion(id, user.id) };
+  });
+
+  app.post('/api/discovery-questions/:id/reopen', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = DiscoveryParams.parse(req.params);
+    return { question: await ctx.discoveries.reopenQuestion(id, user.id) };
   });
 
   app.get('/api/discoveries/:id/participants', async (req) => {

@@ -532,6 +532,28 @@ export const discoveryNoteRevisions = pgTable(
   ],
 );
 
+/** Explicit research questions whose answers should not be lost in the freeform conversation. */
+export const discoveryQuestions = pgTable(
+  'discovery_questions',
+  {
+    id: id(),
+    discoveryId: uuid('discovery_id')
+      .notNull()
+      .references(() => discoveries.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    body: text('body').notNull().default(''),
+    status: text('status', { enum: ['open', 'answered', 'abandoned'] })
+      .notNull()
+      .default('open'),
+    answer: text('answer'),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+  },
+  (t) => [index('discovery_questions_discovery').on(t.discoveryId, t.createdAt)],
+);
+
 export const invites = pgTable(
   'invites',
   {

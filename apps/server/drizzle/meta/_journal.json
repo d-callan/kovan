@@ -484,6 +484,13 @@
       "when": 1798561739755,
       "tag": "0068_friendly_bishop",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1798562803242,
+      "tag": "0069_lethal_whistler",
+      "breakpoints": true
     }
   ]
 }
