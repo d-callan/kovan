@@ -15,17 +15,23 @@ import {
   CreateDiscoveryExperimentRunSchema,
   GraduateDiscoverySchema,
   mentionedPeople,
+  isFullOrgRole,
+  normalizeRepoUrl,
 } from '@kovan/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { requireUser } from '../auth/guard.js';
+import { badRequest, conflict, forbidden } from '../errors.js';
 import type { AppContext } from '../context.js';
 import {
   aiAgents,
   machineRuns,
+  orgMembers,
   projectPlanRevisions,
   projects,
+  workspaceMembers,
+  workspaces,
   taskParticipants,
   users,
 } from '../db/schema.js';
@@ -191,13 +197,81 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
     const user = await requireUser(ctx, req);
     const { id } = DiscoveryParams.parse(req.params);
     const input = GraduateDiscoverySchema.parse(req.body);
-    const project = input.projectId
-      ? (await ctx.projects.requireManage(input.projectId, user.id)).project
-      : await ctx.projects.create(input.workspaceId!, user.id, {
-          name: (await ctx.discoveries.get(id, user.id)).title,
-          summary: `Graduated discovery ${id}`,
-          color: null,
-        });
+    const access = await ctx.discoveries.requireManage(id, user.id);
+    if (access.discovery.status === 'graduated')
+      throw conflict('This discovery has already graduated.');
+    let project: { id: string; workspaceId: string };
+    if (input.projectId)
+      project = (await ctx.projects.requireManage(input.projectId, user.id)).project;
+    else if (input.workspaceId)
+      project = await ctx.projects.create(input.workspaceId, user.id, {
+        name: (await ctx.discoveries.get(id, user.id)).title,
+        summary: `Graduated discovery ${id}`,
+        color: null,
+      });
+    else {
+      const [membership] = await ctx.db
+        .select()
+        .from(orgMembers)
+        .where(and(eq(orgMembers.orgId, access.discovery.orgId), eq(orgMembers.userId, user.id)));
+      if (!isFullOrgRole(membership?.role))
+        throw forbidden('Only full organization members can create a workspace during graduation.');
+      const spec = input.newWorkspace!;
+      const repoUrl = spec.repoUrl === null ? null : normalizeRepoUrl(spec.repoUrl);
+      if (spec.repoUrl !== null && !repoUrl)
+        throw badRequest('repoUrl is not a git remote address');
+      if (repoUrl) {
+        const [existing] = await ctx.db
+          .select()
+          .from(workspaces)
+          .where(
+            and(eq(workspaces.orgId, access.discovery.orgId), eq(workspaces.repoUrl, repoUrl)),
+          );
+        if (existing)
+          throw conflict('This repository already has a workspace in the organization.');
+      }
+      project = await ctx.db.transaction(async (tx) => {
+        const [workspace] = await tx
+          .insert(workspaces)
+          .values({
+            orgId: access.discovery.orgId,
+            name: spec.name,
+            repoUrl,
+            defaultBranch: spec.defaultBranch,
+            createdBy: user.id,
+          })
+          .returning();
+        await tx
+          .insert(workspaceMembers)
+          .values({ workspaceId: workspace!.id, userId: user.id, role: 'owner' });
+        const [defaultProject] = await tx
+          .insert(projects)
+          .values({
+            orgId: access.discovery.orgId,
+            workspaceId: workspace!.id,
+            name: workspace!.name,
+            mode: 'implementation',
+            isDefault: true,
+            createdBy: user.id,
+          })
+          .returning();
+        return defaultProject!;
+      });
+      await ctx.apiKeys.joinNewWorkspace(project.workspaceId, access.discovery.orgId);
+      ctx.hub.sendUser(user.id, {
+        type: 'membership',
+        workspaceId: project.workspaceId,
+        role: 'owner',
+      });
+      await audit.record({
+        orgId: access.discovery.orgId,
+        workspaceId: project.workspaceId,
+        actor: user,
+        action: 'workspace.created',
+        target: spec.name,
+        req,
+      });
+    }
     const rows = await ctx.db.select().from(projects).where(eq(projects.id, project.id));
     const discovery = await ctx.discoveries.graduate(id, user.id, rows[0]!);
     await audit.record({

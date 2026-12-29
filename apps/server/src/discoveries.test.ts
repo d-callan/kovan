@@ -773,5 +773,36 @@ describe('discovery object and authorization', () => {
         })
       ).status,
     ).toBe(409);
+
+    expect(
+      (
+        await api(alice.token, 'POST', `/api/discoveries/${id}/graduate`, {
+          workspaceId: target.body.workspace.id,
+          newWorkspace: { name: 'invalid both' },
+        })
+      ).status,
+    ).toBe(400);
+
+    const second = await api(alice.token, 'POST', `/api/orgs/${alice.orgId}/discoveries`, {
+      title: 'Graduate into a new workspace',
+    });
+    const secondId = second.body.discovery.id as string;
+    const fresh = await api(alice.token, 'POST', `/api/discoveries/${secondId}/graduate`, {
+      newWorkspace: {
+        name: 'new graduated repo',
+        repoUrl: 'https://github.com/acme/new-graduated.git',
+      },
+    });
+    expect(fresh.status).toBe(200);
+    expect(fresh.body.project).toMatchObject({ isDefault: true, mode: 'implementation' });
+    expect(fresh.body.discovery.status).toBe('graduated');
+    const workspaces = await api(alice.token, 'GET', '/api/workspaces');
+    expect(
+      workspaces.body.workspaces.some(
+        (workspace: { id: string; repoUrl: string | null }) =>
+          workspace.id === fresh.body.discovery.graduatedWorkspaceId &&
+          workspace.repoUrl === 'github.com/acme/new-graduated',
+      ),
+    ).toBe(true);
   });
 });

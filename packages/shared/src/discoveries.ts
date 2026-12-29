@@ -60,13 +60,23 @@ export type UpdateDiscovery = z.infer<typeof UpdateDiscoverySchema>;
 
 export const GraduateDiscoverySchema = z
   .object({
-    workspaceId: z.string().uuid(),
-    projectId: z.string().uuid(),
+    workspaceId: z.string().uuid().optional(),
+    projectId: z.string().uuid().optional(),
+    newWorkspace: z
+      .object({
+        name: z.string().trim().min(1).max(80),
+        repoUrl: z.string().max(300).nullable().default(null),
+        defaultBranch: z.string().trim().min(1).max(200).default('main'),
+      })
+      .optional(),
   })
-  .partial()
-  .refine((value) => Boolean(value.workspaceId) !== Boolean(value.projectId), {
-    message: 'Choose exactly one workspace or project for graduation',
-  });
+  .refine(
+    (value) =>
+      [Boolean(value.workspaceId), Boolean(value.projectId), Boolean(value.newWorkspace)].filter(
+        Boolean,
+      ).length === 1,
+    { message: 'Choose exactly one workspace, project, or new workspace for graduation' },
+  );
 export type GraduateDiscovery = z.infer<typeof GraduateDiscoverySchema>;
 
 export const DiscoveryParticipantSchema = z.object({
