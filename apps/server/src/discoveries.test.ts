@@ -241,9 +241,69 @@ describe('discovery object and authorization', () => {
     expect(abandoned.body.discovery.status).toBe('abandoned');
     expect(abandoned.body.discovery.abandonedAt).not.toBeNull();
 
+    expect(
+      (
+        await api(member.token, 'POST', `/api/discoveries/${discoveryId}/messages`, {
+          body: 'Can we continue while abandoned?',
+        })
+      ).status,
+    ).toBe(409);
+
     const reopened = await api(alice.token, 'POST', `/api/discoveries/${discoveryId}/reopen`);
     expect(reopened.status).toBe(200);
     expect(reopened.body.discovery).toMatchObject({ status: 'active', abandonedAt: null });
+  });
+
+  it('keeps a durable conversation visible to everyone with discovery access', async () => {
+    expect(
+      (await api(outsider.token, 'GET', `/api/discoveries/${discoveryId}/messages`)).status,
+    ).toBe(404);
+    const first = await api(alice.token, 'POST', `/api/discoveries/${discoveryId}/messages`, {
+      body: 'What evidence would change our minds?',
+    });
+    expect(first.status).toBe(201);
+    const second = await api(member.token, 'POST', `/api/discoveries/${discoveryId}/messages`, {
+      body: 'A null result on the simplest alignment probes.',
+    });
+    expect(second.status).toBe(201);
+    const messages = await api(
+      collaborator.token,
+      'GET',
+      `/api/discoveries/${discoveryId}/messages`,
+    );
+    expect(messages.status).toBe(200);
+    expect(messages.body.messages.map((m: { body: string }) => m.body)).toEqual([
+      'What evidence would change our minds?',
+      'A null result on the simplest alignment probes.',
+    ]);
+    expect(messages.body.messages[1]).toMatchObject({ userId: member.id, name: 'Member' });
+  });
+
+  it('stores Markdown notes as revisions with honest conflict behavior', async () => {
+    expect((await api(outsider.token, 'GET', `/api/discoveries/${discoveryId}/note`)).status).toBe(
+      404,
+    );
+    const initial = await api(member.token, 'GET', `/api/discoveries/${discoveryId}/note`);
+    expect(initial.body.note).toMatchObject({ revision: 0, body: '' });
+
+    const saved = await api(member.token, 'PUT', `/api/discoveries/${discoveryId}/note`, {
+      baseRevision: 0,
+      body: '# Hypothesis\n\nSelection leaves a measurable trace.',
+    });
+    expect(saved.status).toBe(200);
+    expect(saved.body.note).toMatchObject({ revision: 1, authorUserId: member.id });
+
+    const stale = await api(alice.token, 'PUT', `/api/discoveries/${discoveryId}/note`, {
+      baseRevision: 0,
+      body: '# conflicting edit',
+    });
+    expect(stale.status).toBe(409);
+    const current = await api(alice.token, 'PUT', `/api/discoveries/${discoveryId}/note`, {
+      baseRevision: 1,
+      body: '# Hypothesis\n\nSelection leaves a measurable trace.\n\n## Open questions',
+    });
+    expect(current.status).toBe(200);
+    expect(current.body.note.revision).toBe(2);
   });
 
   it('does not delete the brainwaves workspace out from under discovery history', async () => {

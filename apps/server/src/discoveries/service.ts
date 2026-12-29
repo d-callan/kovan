@@ -5,13 +5,23 @@ import {
   type Discovery,
   type DiscoveryAccess,
   type DiscoveryParticipant,
+  type DiscoveryMessage,
+  type DiscoveryNote,
   type OrgRole,
   type UpdateDiscovery,
 } from '@kovan/shared';
 import { and, desc, eq, ne } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import type { Db } from '../db/client.js';
-import { discoveries, discoveryParticipants, orgMembers, orgs, users } from '../db/schema.js';
+import {
+  discoveries,
+  discoveryParticipants,
+  discoveryMessages,
+  discoveryNoteRevisions,
+  orgMembers,
+  orgs,
+  users,
+} from '../db/schema.js';
 import { conflict, forbidden, notFound } from '../errors.js';
 import { actingPrincipal } from '../scope.js';
 
@@ -344,5 +354,124 @@ export class Discoveries {
           eq(discoveryParticipants.userId, participantUserId),
         ),
       );
+  }
+
+  async listMessages(
+    discoveryId: string,
+    userId: string,
+    limit = 100,
+  ): Promise<DiscoveryMessage[]> {
+    const access = await this.require(discoveryId, userId);
+    const rows = await this.db
+      .select({
+        id: discoveryMessages.id,
+        discoveryId: discoveryMessages.discoveryId,
+        userId: users.id,
+        name: users.name,
+        avatarUrl: users.avatarUrl,
+        body: discoveryMessages.body,
+        createdAt: discoveryMessages.createdAt,
+      })
+      .from(discoveryMessages)
+      .innerJoin(users, eq(users.id, discoveryMessages.userId))
+      .where(eq(discoveryMessages.discoveryId, access.discovery.id))
+      .orderBy(desc(discoveryMessages.createdAt))
+      .limit(limit);
+    return rows.reverse().map((row) => ({ ...row, createdAt: row.createdAt.toISOString() }));
+  }
+
+  async postMessage(discoveryId: string, userId: string, body: string): Promise<DiscoveryMessage> {
+    const access = await this.require(discoveryId, userId);
+    if (access.discovery.status !== 'active')
+      throw conflict('Only an active discovery can continue its conversation.');
+    const [row] = await this.db
+      .insert(discoveryMessages)
+      .values({ discoveryId: access.discovery.id, userId, body })
+      .returning();
+    const [author] = await this.db.select().from(users).where(eq(users.id, userId));
+    return {
+      id: row!.id,
+      discoveryId: row!.discoveryId,
+      userId,
+      name: author!.name,
+      avatarUrl: author!.avatarUrl,
+      body: row!.body,
+      createdAt: row!.createdAt.toISOString(),
+    };
+  }
+
+  async getNote(discoveryId: string, userId: string): Promise<DiscoveryNote> {
+    const access = await this.require(discoveryId, userId);
+    const [row] = await this.db
+      .select({ revision: discoveryNoteRevisions, authorName: users.name })
+      .from(discoveryNoteRevisions)
+      .leftJoin(users, eq(users.id, discoveryNoteRevisions.authorUserId))
+      .where(eq(discoveryNoteRevisions.discoveryId, access.discovery.id))
+      .orderBy(desc(discoveryNoteRevisions.revision))
+      .limit(1);
+    if (!row)
+      return {
+        discoveryId,
+        revision: 0,
+        body: '',
+        authorUserId: null,
+        authorName: null,
+        updatedAt: null,
+      };
+    return {
+      discoveryId,
+      revision: row.revision.revision,
+      body: row.revision.body,
+      authorUserId: row.revision.authorUserId,
+      authorName: row.authorName,
+      updatedAt: row.revision.createdAt.toISOString(),
+    };
+  }
+
+  async saveNote(
+    discoveryId: string,
+    userId: string,
+    baseRevision: number,
+    body: string,
+  ): Promise<DiscoveryNote> {
+    const access = await this.require(discoveryId, userId);
+    if (access.discovery.status !== 'active')
+      throw conflict('Only an active discovery can change its notes.');
+    const row = await this.db.transaction(async (tx) => {
+      // Locking the discovery row serializes note saves; the unique revision constraint is the final guard.
+      await tx
+        .select({ id: discoveries.id })
+        .from(discoveries)
+        .where(eq(discoveries.id, access.discovery.id))
+        .for('update');
+      const [latest] = await tx
+        .select()
+        .from(discoveryNoteRevisions)
+        .where(eq(discoveryNoteRevisions.discoveryId, access.discovery.id))
+        .orderBy(desc(discoveryNoteRevisions.revision))
+        .limit(1);
+      const current = latest?.revision ?? 0;
+      if (baseRevision !== current)
+        throw conflict(`The discovery notes are at revision ${current}; refresh before saving.`);
+      const [inserted] = await tx
+        .insert(discoveryNoteRevisions)
+        .values({
+          discoveryId: access.discovery.id,
+          revision: current + 1,
+          body,
+          authorUserId: userId,
+        })
+        .returning();
+      return inserted!;
+    });
+    const [author] = await this.db.select().from(users).where(eq(users.id, userId));
+    return {
+      discoveryId,
+      revision: row.revision,
+      body: row.body,
+      authorUserId: row.authorUserId,
+      authorName: author?.name ?? null,
+      updatedAt: row.createdAt.toISOString(),
+    };
   }
 }

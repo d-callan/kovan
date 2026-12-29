@@ -497,6 +497,41 @@ export const discoveryParticipants = pgTable(
   ],
 );
 
+/** The discovery's durable discussion: people and agents think out loud before a project exists. */
+export const discoveryMessages = pgTable(
+  'discovery_messages',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    discoveryId: uuid('discovery_id')
+      .notNull()
+      .references(() => discoveries.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    body: text('body').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('discovery_messages_discovery').on(t.discoveryId, t.createdAt)],
+);
+
+/** The discovery's evolving Markdown notes/spec, append-only with base-revision conflict checking. */
+export const discoveryNoteRevisions = pgTable(
+  'discovery_note_revisions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    discoveryId: uuid('discovery_id')
+      .notNull()
+      .references(() => discoveries.id, { onDelete: 'cascade' }),
+    revision: integer('revision').notNull(),
+    body: text('body').notNull(),
+    authorUserId: uuid('author_user_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('discovery_note_revisions_discovery_revision_unique').on(t.discoveryId, t.revision),
+  ],
+);
+
 export const invites = pgTable(
   'invites',
   {

@@ -1,4 +1,9 @@
-import { CreateDiscoverySchema, UpdateDiscoverySchema } from '@kovan/shared';
+import {
+  CreateDiscoverySchema,
+  UpdateDiscoverySchema,
+  PostDiscoveryMessageSchema,
+  SaveDiscoveryNoteSchema,
+} from '@kovan/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireUser } from '../auth/guard.js';
@@ -80,6 +85,33 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
       req,
     });
     return { discovery };
+  });
+
+  app.get('/api/discoveries/:id/messages', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = DiscoveryParams.parse(req.params);
+    return { messages: await ctx.discoveries.listMessages(id, user.id) };
+  });
+
+  app.post('/api/discoveries/:id/messages', async (req, reply) => {
+    const user = await requireUser(ctx, req);
+    const { id } = DiscoveryParams.parse(req.params);
+    const body = PostDiscoveryMessageSchema.parse(req.body);
+    const message = await ctx.discoveries.postMessage(id, user.id, body.body);
+    return reply.code(201).send({ message });
+  });
+
+  app.get('/api/discoveries/:id/note', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = DiscoveryParams.parse(req.params);
+    return { note: await ctx.discoveries.getNote(id, user.id) };
+  });
+
+  app.put('/api/discoveries/:id/note', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = DiscoveryParams.parse(req.params);
+    const body = SaveDiscoveryNoteSchema.parse(req.body);
+    return { note: await ctx.discoveries.saveNote(id, user.id, body.baseRevision, body.body) };
   });
 
   app.get('/api/discoveries/:id/participants', async (req) => {

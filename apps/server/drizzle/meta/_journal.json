@@ -477,6 +477,13 @@
       "when": 1798560748840,
       "tag": "0067_fast_hulk",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1798561739755,
+      "tag": "0068_friendly_bishop",
+      "breakpoints": true
     }
   ]
 }

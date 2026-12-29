@@ -56,3 +56,35 @@ export const DiscoveryParticipantSchema = z.object({
   createdAt: z.string(),
 });
 export type DiscoveryParticipant = z.infer<typeof DiscoveryParticipantSchema>;
+
+export const DiscoveryMessageSchema = z.object({
+  id: z.string(),
+  discoveryId: z.string(),
+  userId: z.string(),
+  name: z.string(),
+  avatarUrl: z.string().nullable(),
+  body: z.string(),
+  createdAt: z.string(),
+});
+export type DiscoveryMessage = z.infer<typeof DiscoveryMessageSchema>;
+
+export const PostDiscoveryMessageSchema = z.object({
+  body: z.string().trim().min(1).max(10_000),
+});
+
+export const DiscoveryNoteSchema = z.object({
+  discoveryId: z.string(),
+  /** The current revision number; 0 means no note has ever been saved. */
+  revision: z.number().int().min(0),
+  body: z.string(),
+  authorUserId: z.string().nullable(),
+  authorName: z.string().nullable(),
+  updatedAt: z.string().nullable(),
+});
+export type DiscoveryNote = z.infer<typeof DiscoveryNoteSchema>;
+
+export const SaveDiscoveryNoteSchema = z.object({
+  /** The revision this save is based on; saving against a stale base conflicts honestly. */
+  baseRevision: z.number().int().min(0),
+  body: z.string().max(200_000),
+});
