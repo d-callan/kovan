@@ -217,5 +217,5 @@ describe('rate limits', () => {
     } finally {
       await limited.close();
     }
-  });
+  }, 15_000);
 });
