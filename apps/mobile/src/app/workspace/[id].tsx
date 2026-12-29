@@ -115,6 +115,16 @@ export default function WorkspaceBoard() {
                 />
               </>
             )}
+            {tab === 'live' && workspace && (
+              <Link href={`/org/${workspace.orgId}/discoveries`} asChild>
+                <Pressable style={s.projectRow} accessibilityRole="button">
+                  <T style={s.projectName}>{t('Organization discoveries')}</T>
+                  <T muted numberOfLines={2} style={s.projectSummary}>
+                    {t('Ideas gathering evidence before they become projects')}
+                  </T>
+                </Pressable>
+              </Link>
+            )}
             {tab === 'live' &&
               projects.map((project) => (
                 <Link key={project.id} href={`/project/${project.id}`} asChild>

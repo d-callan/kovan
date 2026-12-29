@@ -624,4 +624,54 @@ export const tr: Readonly<Record<string, string>> = {
   'Waiting for the owner of {agent} to approve your request':
     '{agent} sahibinin isteğinizi onaylaması bekleniyor',
   '{agent}: {status}': '{agent}: {status}',
+  // Discoveries
+  active: 'aktif',
+  abandoned: 'vazgeçildi',
+  graduated: 'projeye geçti',
+  queued: 'sıraya alındı',
+  claimed: 'üstlenildi',
+  succeeded: 'başarılı',
+  cancelled: 'iptal edildi',
+  'Brainwaves sync error: {error}': 'Brainwaves eşitleme hatası: {error}',
+  'Brainwaves sync pending': 'Brainwaves eşitlemesi bekliyor',
+  Discovery: 'Keşif',
+  '{n} named participant': '{n} adlandırılmış katılımcı',
+  '{n} named participants': '{n} adlandırılmış katılımcı',
+  'Open graduated project': 'Projeye geçen çalışmayı aç',
+  Note: 'Not',
+  'Write the note': 'Notu yaz',
+  'Edit note': 'Notu düzenle',
+  'Research questions': 'Araştırma soruları',
+  Decisions: 'Kararlar',
+  'Experiment proposals': 'Deney önerileri',
+  'Experiment runs': 'Deney çalışmaları',
+  'exit {code}': 'çıkış {code}',
+  'Nothing said yet. What is this idea trying to find out?':
+    'Henüz bir şey yazılmadı. Bu fikir neyi öğrenmeye çalışıyor?',
+  'Discuss the idea, evidence, or next experiment…':
+    'Fikri, kanıtları ya da sonraki deneyi tartışın…',
+  '{name}: discoveries': '{name}: keşifler',
+  Discoveries: 'Keşifler',
+  'Organization discoveries': 'Organizasyon keşifleri',
+  'Discoveries are where ideas gather evidence before they become projects.':
+    'Keşifler, fikirlerin proje olmadan önce kanıt topladığı yerdir.',
+  'Choose a brainwaves repository': 'Bir brainwaves deposu seçin',
+  'Discovery notes, decisions, and experiment evidence are mirrored there.':
+    'Keşif notları, kararlar ve deney kanıtları oraya yansıtılır.',
+  'Use {name}': '{name} kullanılsın',
+  'No repository-backed workspace in this organization is visible on this phone.':
+    'Bu organizasyonda depoya bağlı ve bu telefonda görünen bir çalışma alanı yok.',
+  'Ask an organization owner or admin to choose a brainwaves repository.':
+    'Bir organizasyon sahibinden ya da yöneticisinden brainwaves deposu seçmesini isteyin.',
+  'What are you trying to learn?': 'Neyi öğrenmeye çalışıyorsunuz?',
+  'Why does this idea matter? What evidence would change your mind?':
+    'Bu fikir neden önemli? Hangi kanıt fikrinizi değiştirir?',
+  Create: 'Oluştur',
+  'New discovery': 'Yeni keşif',
+  'Brainwaves repository': 'Brainwaves deposu',
+  'No discoveries yet': 'Henüz keşif yok',
+  'Start one when an idea needs discussion and evidence before it deserves a repository.':
+    'Bir fikir depo hak etmeden önce tartışma ve kanıt gerektirdiğinde başlatın.',
+  'Ideas gathering evidence before they become projects':
+    'Proje olmadan önce kanıt toplayan fikirler',
 };

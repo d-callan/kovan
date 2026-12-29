@@ -502,6 +502,15 @@ describe('discovery object and authorization', () => {
     await listener.waitFor((m) => m.type === 'welcome');
     await blocked.waitFor((m) => m.type === 'welcome');
 
+    const created = await api(alice.token, 'POST', `/api/orgs/${alice.orgId}/discoveries`, {
+      title: 'Realtime creation shelf',
+    });
+    expect(created.status).toBe(201);
+    const creation = await listener.waitFor(
+      (m) => m.type === 'discovery.changed' && m['discoveryId'] === created.body.discovery.id,
+    );
+    expect(creation['artifact']).toBe('discovery');
+
     const posted = await api(alice.token, 'POST', `/api/discoveries/${discoveryId}/messages`, {
       body: 'Realtime should carry this line.',
     });

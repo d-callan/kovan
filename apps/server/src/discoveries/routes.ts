@@ -167,6 +167,11 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
       target: discovery.title,
       req,
     });
+    ctx.hub.sendDiscovery(discovery.id, {
+      type: 'discovery.changed',
+      discoveryId: discovery.id,
+      artifact: 'discovery',
+    });
     return reply.code(201).send({ discovery });
   });
 
