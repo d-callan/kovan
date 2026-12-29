@@ -8,6 +8,8 @@ import {
   type DiscoveryMessage,
   type DiscoveryNote,
   type DiscoveryQuestion,
+  type DiscoveryDecision,
+  type DiscoveryExperimentProposal,
   type OrgRole,
   type UpdateDiscovery,
 } from '@kovan/shared';
@@ -20,6 +22,8 @@ import {
   discoveryMessages,
   discoveryNoteRevisions,
   discoveryQuestions,
+  discoveryDecisions,
+  discoveryExperimentProposals,
   orgMembers,
   orgs,
   users,
@@ -477,6 +481,235 @@ export class Discoveries {
       .where(eq(discoveryQuestions.id, question.id))
       .returning();
     return this.toQuestion(row!);
+  }
+
+  private toDecision(row: typeof discoveryDecisions.$inferSelect): DiscoveryDecision {
+    return {
+      id: row.id,
+      discoveryId: row.discoveryId,
+      title: row.title,
+      body: row.body,
+      status: row.status,
+      outcome: row.outcome,
+      supersededReason: row.supersededReason,
+      createdBy: row.createdBy,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+      resolvedAt: row.resolvedAt?.toISOString() ?? null,
+      supersededAt: row.supersededAt?.toISOString() ?? null,
+    };
+  }
+
+  async listDecisions(discoveryId: string, userId: string): Promise<DiscoveryDecision[]> {
+    const access = await this.require(discoveryId, userId);
+    const rows = await this.db
+      .select()
+      .from(discoveryDecisions)
+      .where(eq(discoveryDecisions.discoveryId, access.discovery.id))
+      .orderBy(discoveryDecisions.createdAt);
+    return rows.map((row) => this.toDecision(row));
+  }
+
+  async createDecision(
+    discoveryId: string,
+    userId: string,
+    input: { title: string; body: string },
+  ): Promise<DiscoveryDecision> {
+    const access = await this.require(discoveryId, userId);
+    this.requireActive(access);
+    const [row] = await this.db
+      .insert(discoveryDecisions)
+      .values({ discoveryId: access.discovery.id, ...input, createdBy: userId })
+      .returning();
+    return this.toDecision(row!);
+  }
+
+  private async decisionAccess(decisionId: string, userId: string) {
+    const [decision] = /^[0-9a-f-]{36}$/i.test(decisionId)
+      ? await this.db.select().from(discoveryDecisions).where(eq(discoveryDecisions.id, decisionId))
+      : [];
+    if (!decision) throw notFound('Decision not found');
+    const access = await this.require(decision.discoveryId, userId);
+    return { decision, access };
+  }
+
+  async updateDecision(
+    decisionId: string,
+    userId: string,
+    patch: { title?: string | undefined; body?: string | undefined },
+  ): Promise<DiscoveryDecision> {
+    const { decision, access } = await this.decisionAccess(decisionId, userId);
+    this.requireActive(access);
+    if (decision.status !== 'proposed') throw conflict('Only a proposed decision can be edited.');
+    const [row] = await this.db
+      .update(discoveryDecisions)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(eq(discoveryDecisions.id, decision.id))
+      .returning();
+    return this.toDecision(row!);
+  }
+
+  private async resolveDecision(
+    decisionId: string,
+    userId: string,
+    status: 'decided' | 'rejected' | 'superseded',
+    resolution: string,
+  ): Promise<DiscoveryDecision> {
+    const { decision, access } = await this.decisionAccess(decisionId, userId);
+    this.requireActive(access);
+    if (
+      decision.status !== 'proposed' &&
+      !(decision.status === 'decided' && status === 'superseded')
+    )
+      throw conflict(
+        'Only a proposed decision can be resolved; only a decided one can be superseded.',
+      );
+    const [row] = await this.db
+      .update(discoveryDecisions)
+      .set({
+        status,
+        ...(status === 'superseded'
+          ? { supersededReason: resolution, supersededAt: new Date() }
+          : { outcome: resolution, supersededReason: null, resolvedAt: new Date() }),
+        updatedAt: new Date(),
+      })
+      .where(eq(discoveryDecisions.id, decision.id))
+      .returning();
+    return this.toDecision(row!);
+  }
+
+  decideDecision(decisionId: string, userId: string, resolution: string) {
+    return this.resolveDecision(decisionId, userId, 'decided', resolution);
+  }
+
+  rejectDecision(decisionId: string, userId: string, resolution: string) {
+    return this.resolveDecision(decisionId, userId, 'rejected', resolution);
+  }
+
+  supersedeDecision(decisionId: string, userId: string, resolution: string) {
+    return this.resolveDecision(decisionId, userId, 'superseded', resolution);
+  }
+
+  private toExperimentProposal(
+    row: typeof discoveryExperimentProposals.$inferSelect,
+  ): DiscoveryExperimentProposal {
+    return {
+      id: row.id,
+      discoveryId: row.discoveryId,
+      title: row.title,
+      hypothesis: row.hypothesis,
+      method: row.method,
+      status: row.status,
+      review: row.review,
+      outcome: row.outcome,
+      createdBy: row.createdBy,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+      reviewedAt: row.reviewedAt?.toISOString() ?? null,
+      resolvedAt: row.resolvedAt?.toISOString() ?? null,
+    };
+  }
+
+  async listExperimentProposals(
+    discoveryId: string,
+    userId: string,
+  ): Promise<DiscoveryExperimentProposal[]> {
+    const access = await this.require(discoveryId, userId);
+    const rows = await this.db
+      .select()
+      .from(discoveryExperimentProposals)
+      .where(eq(discoveryExperimentProposals.discoveryId, access.discovery.id))
+      .orderBy(discoveryExperimentProposals.createdAt);
+    return rows.map((row) => this.toExperimentProposal(row));
+  }
+
+  async createExperimentProposal(
+    discoveryId: string,
+    userId: string,
+    input: { title: string; hypothesis: string; method: string },
+  ): Promise<DiscoveryExperimentProposal> {
+    const access = await this.require(discoveryId, userId);
+    this.requireActive(access);
+    const [row] = await this.db
+      .insert(discoveryExperimentProposals)
+      .values({ discoveryId: access.discovery.id, ...input, createdBy: userId })
+      .returning();
+    return this.toExperimentProposal(row!);
+  }
+
+  private async experimentProposalAccess(proposalId: string, userId: string) {
+    const [proposal] = /^[0-9a-f-]{36}$/i.test(proposalId)
+      ? await this.db
+          .select()
+          .from(discoveryExperimentProposals)
+          .where(eq(discoveryExperimentProposals.id, proposalId))
+      : [];
+    if (!proposal) throw notFound('Experiment proposal not found');
+    const access = await this.require(proposal.discoveryId, userId);
+    return { proposal, access };
+  }
+
+  async updateExperimentProposal(
+    proposalId: string,
+    userId: string,
+    patch: {
+      title?: string | undefined;
+      hypothesis?: string | undefined;
+      method?: string | undefined;
+    },
+  ): Promise<DiscoveryExperimentProposal> {
+    const { proposal, access } = await this.experimentProposalAccess(proposalId, userId);
+    this.requireActive(access);
+    if (proposal.status !== 'proposed') throw conflict('Only a proposed experiment can be edited.');
+    const [row] = await this.db
+      .update(discoveryExperimentProposals)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(eq(discoveryExperimentProposals.id, proposal.id))
+      .returning();
+    return this.toExperimentProposal(row!);
+  }
+
+  private async resolveExperimentProposal(
+    proposalId: string,
+    userId: string,
+    status: 'accepted' | 'rejected' | 'completed' | 'abandoned',
+    resolution: string,
+  ): Promise<DiscoveryExperimentProposal> {
+    const { proposal, access } = await this.experimentProposalAccess(proposalId, userId);
+    this.requireActive(access);
+    const allowed =
+      (proposal.status === 'proposed' &&
+        (status === 'accepted' || status === 'rejected' || status === 'abandoned')) ||
+      (proposal.status === 'accepted' && (status === 'completed' || status === 'abandoned'));
+    if (!allowed) throw conflict('That experiment proposal cannot transition to this state.');
+    const [row] = await this.db
+      .update(discoveryExperimentProposals)
+      .set({
+        status,
+        ...(status === 'accepted' || status === 'rejected'
+          ? { review: resolution, reviewedAt: new Date() }
+          : { outcome: resolution, resolvedAt: new Date() }),
+        updatedAt: new Date(),
+      })
+      .where(eq(discoveryExperimentProposals.id, proposal.id))
+      .returning();
+    return this.toExperimentProposal(row!);
+  }
+
+  acceptExperimentProposal(proposalId: string, userId: string, resolution: string) {
+    return this.resolveExperimentProposal(proposalId, userId, 'accepted', resolution);
+  }
+
+  rejectExperimentProposal(proposalId: string, userId: string, resolution: string) {
+    return this.resolveExperimentProposal(proposalId, userId, 'rejected', resolution);
+  }
+
+  completeExperimentProposal(proposalId: string, userId: string, resolution: string) {
+    return this.resolveExperimentProposal(proposalId, userId, 'completed', resolution);
+  }
+
+  abandonExperimentProposal(proposalId: string, userId: string, resolution: string) {
+    return this.resolveExperimentProposal(proposalId, userId, 'abandoned', resolution);
   }
 
   async listMessages(

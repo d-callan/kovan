@@ -6,6 +6,12 @@ import {
   CreateDiscoveryQuestionSchema,
   UpdateDiscoveryQuestionSchema,
   AnswerDiscoveryQuestionSchema,
+  CreateDiscoveryDecisionSchema,
+  UpdateDiscoveryDecisionSchema,
+  ResolveDiscoveryDecisionSchema,
+  CreateDiscoveryExperimentProposalSchema,
+  UpdateDiscoveryExperimentProposalSchema,
+  ResolveDiscoveryExperimentProposalSchema,
 } from '@kovan/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -94,14 +100,17 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
   app.get('/api/discoveries/:id/home', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = DiscoveryParams.parse(req.params);
-    const [discovery, participants, messages, note, questions] = await Promise.all([
-      ctx.discoveries.get(id, user.id),
-      ctx.discoveries.participants(id, user.id),
-      ctx.discoveries.listMessages(id, user.id, 100),
-      ctx.discoveries.getNote(id, user.id),
-      ctx.discoveries.listQuestions(id, user.id),
-    ]);
-    return { discovery, participants, messages, note, questions };
+    const [discovery, participants, messages, note, questions, decisions, experimentProposals] =
+      await Promise.all([
+        ctx.discoveries.get(id, user.id),
+        ctx.discoveries.participants(id, user.id),
+        ctx.discoveries.listMessages(id, user.id, 100),
+        ctx.discoveries.getNote(id, user.id),
+        ctx.discoveries.listQuestions(id, user.id),
+        ctx.discoveries.listDecisions(id, user.id),
+        ctx.discoveries.listExperimentProposals(id, user.id),
+      ]);
+    return { discovery, participants, messages, note, questions, decisions, experimentProposals };
   });
 
   app.get('/api/discoveries/:id/messages', async (req) => {
@@ -170,6 +179,82 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
     const { id } = DiscoveryParams.parse(req.params);
     return { question: await ctx.discoveries.reopenQuestion(id, user.id) };
   });
+
+  app.get('/api/discoveries/:id/decisions', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = DiscoveryParams.parse(req.params);
+    return { decisions: await ctx.discoveries.listDecisions(id, user.id) };
+  });
+
+  app.post('/api/discoveries/:id/decisions', async (req, reply) => {
+    const user = await requireUser(ctx, req);
+    const { id } = DiscoveryParams.parse(req.params);
+    const body = CreateDiscoveryDecisionSchema.parse(req.body);
+    return reply
+      .code(201)
+      .send({ decision: await ctx.discoveries.createDecision(id, user.id, body) });
+  });
+
+  app.patch('/api/discovery-decisions/:id', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = DiscoveryParams.parse(req.params);
+    const body = UpdateDiscoveryDecisionSchema.parse(req.body);
+    return { decision: await ctx.discoveries.updateDecision(id, user.id, body) };
+  });
+
+  for (const action of ['decide', 'reject', 'supersede'] as const) {
+    app.post(`/api/discovery-decisions/:id/${action}`, async (req) => {
+      const user = await requireUser(ctx, req);
+      const { id } = DiscoveryParams.parse(req.params);
+      const body = ResolveDiscoveryDecisionSchema.parse(req.body);
+      const method =
+        action === 'decide'
+          ? ctx.discoveries.decideDecision
+          : action === 'reject'
+            ? ctx.discoveries.rejectDecision
+            : ctx.discoveries.supersedeDecision;
+      return { decision: await method.call(ctx.discoveries, id, user.id, body.resolution) };
+    });
+  }
+
+  app.get('/api/discoveries/:id/experiment-proposals', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = DiscoveryParams.parse(req.params);
+    return { proposals: await ctx.discoveries.listExperimentProposals(id, user.id) };
+  });
+
+  app.post('/api/discoveries/:id/experiment-proposals', async (req, reply) => {
+    const user = await requireUser(ctx, req);
+    const { id } = DiscoveryParams.parse(req.params);
+    const body = CreateDiscoveryExperimentProposalSchema.parse(req.body);
+    return reply
+      .code(201)
+      .send({ proposal: await ctx.discoveries.createExperimentProposal(id, user.id, body) });
+  });
+
+  app.patch('/api/discovery-experiment-proposals/:id', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = DiscoveryParams.parse(req.params);
+    const body = UpdateDiscoveryExperimentProposalSchema.parse(req.body);
+    return { proposal: await ctx.discoveries.updateExperimentProposal(id, user.id, body) };
+  });
+
+  for (const action of ['accept', 'reject', 'complete', 'abandon'] as const) {
+    app.post(`/api/discovery-experiment-proposals/:id/${action}`, async (req) => {
+      const user = await requireUser(ctx, req);
+      const { id } = DiscoveryParams.parse(req.params);
+      const body = ResolveDiscoveryExperimentProposalSchema.parse(req.body);
+      const method =
+        action === 'accept'
+          ? ctx.discoveries.acceptExperimentProposal
+          : action === 'reject'
+            ? ctx.discoveries.rejectExperimentProposal
+            : action === 'complete'
+              ? ctx.discoveries.completeExperimentProposal
+              : ctx.discoveries.abandonExperimentProposal;
+      return { proposal: await method.call(ctx.discoveries, id, user.id, body.resolution) };
+    });
+  }
 
   app.get('/api/discoveries/:id/participants', async (req) => {
     const user = await requireUser(ctx, req);

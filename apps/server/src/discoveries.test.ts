@@ -369,6 +369,117 @@ describe('discovery object and authorization', () => {
     expect(questions.body.questions).toHaveLength(1);
   });
 
+  it('records explicit decisions without rewriting their outcomes', async () => {
+    expect(
+      (await api(outsider.token, 'GET', `/api/discoveries/${discoveryId}/decisions`)).status,
+    ).toBe(404);
+    const created = await api(member.token, 'POST', `/api/discoveries/${discoveryId}/decisions`, {
+      title: 'Start with linear probes',
+      body: 'They are cheap, interpretable, and easy to falsify.',
+    });
+    expect(created.status).toBe(201);
+    const decisionId = created.body.decision.id;
+    const edited = await api(
+      collaborator.token,
+      'PATCH',
+      `/api/discovery-decisions/${decisionId}`,
+      {
+        body: 'They are cheap, interpretable, and easy to falsify on small corpora.',
+      },
+    );
+    expect(edited.status).toBe(200);
+
+    const decided = await api(
+      alice.token,
+      'POST',
+      `/api/discovery-decisions/${decisionId}/decide`,
+      {
+        resolution: 'Yes: use linear probes for the first pass before anything nonlinear.',
+      },
+    );
+    expect(decided.body.decision).toMatchObject({ status: 'decided' });
+    expect(
+      (
+        await api(member.token, 'PATCH', `/api/discovery-decisions/${decisionId}`, {
+          title: 'rewrite history',
+        })
+      ).status,
+    ).toBe(409);
+    const superseded = await api(
+      alice.token,
+      'POST',
+      `/api/discovery-decisions/${decisionId}/supersede`,
+      { resolution: 'Superseded once nonlinear interaction effects became the object of study.' },
+    );
+    expect(superseded.body.decision).toMatchObject({
+      status: 'superseded',
+      outcome: 'Yes: use linear probes for the first pass before anything nonlinear.',
+      supersededReason: 'Superseded once nonlinear interaction effects became the object of study.',
+    });
+    expect(superseded.body.decision.resolvedAt).not.toBeNull();
+    expect(superseded.body.decision.supersededAt).not.toBeNull();
+  });
+
+  it('tracks experiment proposals from proposal through evidence capture', async () => {
+    expect(
+      (await api(outsider.token, 'GET', `/api/discoveries/${discoveryId}/experiment-proposals`))
+        .status,
+    ).toBe(404);
+    const created = await api(
+      collaborator.token,
+      'POST',
+      `/api/discoveries/${discoveryId}/experiment-proposals`,
+      {
+        title: 'Probe transfer sweep',
+        hypothesis: 'Transfer failure increases with alignment strength.',
+        method: 'Train small linear probes across three strengths and compare holdout accuracy.',
+      },
+    );
+    expect(created.status).toBe(201);
+    const proposalId = created.body.proposal.id;
+    const accepted = await api(
+      alice.token,
+      'POST',
+      `/api/discovery-experiment-proposals/${proposalId}/accept`,
+      { resolution: 'Small enough to run as a scratch experiment.' },
+    );
+    expect(accepted.body.proposal.status).toBe('accepted');
+    expect(
+      (
+        await api(member.token, 'PATCH', `/api/discovery-experiment-proposals/${proposalId}`, {
+          method: 'change the method after acceptance',
+        })
+      ).status,
+    ).toBe(409);
+    const completed = await api(
+      member.token,
+      'POST',
+      `/api/discovery-experiment-proposals/${proposalId}/complete`,
+      {
+        resolution: 'Observed a monotone transfer gap; raw notebook output is linked in the notes.',
+      },
+    );
+    expect(completed.body.proposal).toMatchObject({
+      status: 'completed',
+      review: 'Small enough to run as a scratch experiment.',
+      outcome: 'Observed a monotone transfer gap; raw notebook output is linked in the notes.',
+    });
+    expect(completed.body.proposal.reviewedAt).not.toBeNull();
+    expect(completed.body.proposal.resolvedAt).not.toBeNull();
+    expect(
+      (
+        await api(
+          member.token,
+          'POST',
+          `/api/discovery-experiment-proposals/${proposalId}/complete`,
+          {
+            resolution: 'again',
+          },
+        )
+      ).status,
+    ).toBe(409);
+  });
+
   it('aggregates the discovery home for application shells', async () => {
     const home = await api(member.token, 'GET', `/api/discoveries/${discoveryId}/home`);
     expect(home.status).toBe(200);
@@ -377,6 +488,8 @@ describe('discovery object and authorization', () => {
     expect(home.body.messages).toHaveLength(2);
     expect(home.body.note.revision).toBe(2);
     expect(home.body.questions).toHaveLength(1);
+    expect(home.body.decisions).toHaveLength(1);
+    expect(home.body.experimentProposals).toHaveLength(1);
     expect((await api(outsider.token, 'GET', `/api/discoveries/${discoveryId}/home`)).status).toBe(
       404,
     );

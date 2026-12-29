@@ -554,6 +554,61 @@ export const discoveryQuestions = pgTable(
   (t) => [index('discovery_questions_discovery').on(t.discoveryId, t.createdAt)],
 );
 
+/** Explicit decisions made during exploration, with their outcome preserved instead of buried in chat. */
+export const discoveryDecisions = pgTable(
+  'discovery_decisions',
+  {
+    id: id(),
+    discoveryId: uuid('discovery_id')
+      .notNull()
+      .references(() => discoveries.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    body: text('body').notNull().default(''),
+    status: text('status', { enum: ['proposed', 'decided', 'rejected', 'superseded'] })
+      .notNull()
+      .default('proposed'),
+    /** The decision made or rejection rationale; preserved even when later superseded. */
+    outcome: text('outcome'),
+    /** Why a decided outcome no longer governs the exploration. */
+    supersededReason: text('superseded_reason'),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    supersededAt: timestamp('superseded_at', { withTimezone: true }),
+  },
+  (t) => [index('discovery_decisions_discovery').on(t.discoveryId, t.createdAt)],
+);
+
+/** A proposed scratch experiment: what to try, why, and later what happened. */
+export const discoveryExperimentProposals = pgTable(
+  'discovery_experiment_proposals',
+  {
+    id: id(),
+    discoveryId: uuid('discovery_id')
+      .notNull()
+      .references(() => discoveries.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    hypothesis: text('hypothesis').notNull().default(''),
+    method: text('method').notNull().default(''),
+    status: text('status', {
+      enum: ['proposed', 'accepted', 'rejected', 'completed', 'abandoned'],
+    })
+      .notNull()
+      .default('proposed'),
+    /** Acceptance or rejection rationale for the proposal. */
+    review: text('review'),
+    /** Completion evidence or abandonment reason. */
+    outcome: text('outcome'),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+  },
+  (t) => [index('discovery_experiment_proposals_discovery').on(t.discoveryId, t.createdAt)],
+);
+
 export const invites = pgTable(
   'invites',
   {

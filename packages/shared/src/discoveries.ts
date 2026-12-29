@@ -118,3 +118,56 @@ export const UpdateDiscoveryQuestionSchema = z
 export const AnswerDiscoveryQuestionSchema = z.object({
   answer: z.string().trim().min(1).max(8000),
 });
+
+export const DiscoveryDecisionSchema = z.object({
+  id: z.string(),
+  discoveryId: z.string(),
+  title: z.string(),
+  body: z.string(),
+  status: z.enum(['proposed', 'decided', 'rejected', 'superseded']),
+  outcome: z.string().nullable(),
+  supersededReason: z.string().nullable(),
+  createdBy: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  resolvedAt: z.string().nullable(),
+  supersededAt: z.string().nullable(),
+});
+export type DiscoveryDecision = z.infer<typeof DiscoveryDecisionSchema>;
+
+export const CreateDiscoveryDecisionSchema = z.object({
+  title: z.string().trim().min(1).max(160),
+  body: z.string().trim().max(8000).default(''),
+});
+export const UpdateDiscoveryDecisionSchema = CreateDiscoveryDecisionSchema.partial();
+export const ResolveDiscoveryDecisionSchema = z.object({
+  resolution: z.string().trim().min(1).max(8000),
+});
+
+export const DiscoveryExperimentProposalSchema = z.object({
+  id: z.string(),
+  discoveryId: z.string(),
+  title: z.string(),
+  hypothesis: z.string(),
+  method: z.string(),
+  status: z.enum(['proposed', 'accepted', 'rejected', 'completed', 'abandoned']),
+  review: z.string().nullable(),
+  outcome: z.string().nullable(),
+  createdBy: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  reviewedAt: z.string().nullable(),
+  resolvedAt: z.string().nullable(),
+});
+export type DiscoveryExperimentProposal = z.infer<typeof DiscoveryExperimentProposalSchema>;
+
+export const CreateDiscoveryExperimentProposalSchema = z.object({
+  title: z.string().trim().min(1).max(160),
+  hypothesis: z.string().trim().max(8000).default(''),
+  method: z.string().trim().max(8000).default(''),
+});
+export const UpdateDiscoveryExperimentProposalSchema =
+  CreateDiscoveryExperimentProposalSchema.partial();
+export const ResolveDiscoveryExperimentProposalSchema = z.object({
+  resolution: z.string().trim().min(1).max(8000),
+});
