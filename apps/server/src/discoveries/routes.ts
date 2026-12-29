@@ -87,6 +87,19 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
     return { discovery };
   });
 
+  // The discovery home in one call: identity/access, participants, conversation and current note.
+  app.get('/api/discoveries/:id/home', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = DiscoveryParams.parse(req.params);
+    const [discovery, participants, messages, note] = await Promise.all([
+      ctx.discoveries.get(id, user.id),
+      ctx.discoveries.participants(id, user.id),
+      ctx.discoveries.listMessages(id, user.id, 100),
+      ctx.discoveries.getNote(id, user.id),
+    ]);
+    return { discovery, participants, messages, note };
+  });
+
   app.get('/api/discoveries/:id/messages', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = DiscoveryParams.parse(req.params);

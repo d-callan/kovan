@@ -306,6 +306,18 @@ describe('discovery object and authorization', () => {
     expect(current.body.note.revision).toBe(2);
   });
 
+  it('aggregates the discovery home for application shells', async () => {
+    const home = await api(member.token, 'GET', `/api/discoveries/${discoveryId}/home`);
+    expect(home.status).toBe(200);
+    expect(home.body.discovery).toMatchObject({ id: discoveryId, access: 'organization' });
+    expect(home.body.participants.length).toBeGreaterThan(0);
+    expect(home.body.messages).toHaveLength(2);
+    expect(home.body.note.revision).toBe(2);
+    expect((await api(outsider.token, 'GET', `/api/discoveries/${discoveryId}/home`)).status).toBe(
+      404,
+    );
+  });
+
   it('does not delete the brainwaves workspace out from under discovery history', async () => {
     expect(
       (await api(alice.token, 'DELETE', `/api/workspaces/${brainwavesWorkspaceId}`)).status,
