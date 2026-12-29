@@ -712,4 +712,58 @@ describe('discovery object and authorization', () => {
       404,
     );
   });
+
+  it('graduates explicitly into a project while preserving provenance and immutability', async () => {
+    const created = await api(alice.token, 'POST', `/api/orgs/${alice.orgId}/discoveries`, {
+      title: 'Graduate me',
+      summary: 'A proven exploration.',
+    });
+    expect(created.status).toBe(201);
+    const id = created.body.discovery.id as string;
+    await api(alice.token, 'PUT', `/api/discoveries/${id}/note`, {
+      baseRevision: 0,
+      body: '# Result\n\nThe experiment worked.',
+    });
+    const target = await api(alice.token, 'POST', '/api/workspaces', {
+      orgId: alice.orgId,
+      name: 'graduated product',
+      repoUrl: 'github.com/acme/graduated-product',
+    });
+    expect(target.status).toBe(201);
+    expect(
+      (
+        await api(outsider.token, 'POST', `/api/discoveries/${id}/graduate`, {
+          workspaceId: target.body.workspace.id,
+        })
+      ).status,
+    ).toBe(404);
+    const graduated = await api(alice.token, 'POST', `/api/discoveries/${id}/graduate`, {
+      workspaceId: target.body.workspace.id,
+    });
+    expect(graduated.status).toBe(200);
+    expect(graduated.body.discovery).toMatchObject({
+      status: 'graduated',
+      graduatedWorkspaceId: target.body.workspace.id,
+      graduatedProjectId: graduated.body.project.id,
+    });
+    const home = await api(alice.token, 'GET', `/api/projects/${graduated.body.project.id}/home`);
+    expect(home.status).toBe(200);
+    expect(home.body.plan.body).toContain(`Source discovery: \`${id}\``);
+    expect(home.body.plan.body).toContain('The experiment worked.');
+    expect(
+      (
+        await api(alice.token, 'POST', `/api/discoveries/${id}/graduate`, {
+          workspaceId: target.body.workspace.id,
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      (
+        await api(alice.token, 'PUT', `/api/discoveries/${id}/note`, {
+          baseRevision: 1,
+          body: 'rewrite',
+        })
+      ).status,
+    ).toBe(409);
+  });
 });

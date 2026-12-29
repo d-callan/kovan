@@ -180,6 +180,7 @@ ${text(discovery.summary, '_No summary yet._')}
 - Abandoned: ${iso(discovery.abandonedAt)}
 - Graduated: ${iso(discovery.graduatedAt)}
 - Graduated workspace: ${discovery.graduatedWorkspaceId ? `\`${discovery.graduatedWorkspaceId}\`` : 'none'}
+- Graduated project: ${discovery.graduatedProjectId ? `\`${discovery.graduatedProjectId}\`` : 'none'}
 
 ## Participants
 
@@ -418,6 +419,7 @@ function renderManifest(snapshot: DiscoveryFileSnapshot): string {
         abandonedAt: discovery.abandonedAt?.toISOString() ?? null,
         graduatedAt: discovery.graduatedAt?.toISOString() ?? null,
         graduatedWorkspaceId: discovery.graduatedWorkspaceId,
+        graduatedProjectId: discovery.graduatedProjectId,
       },
       repository: {
         workspaceId: workspace.id,

@@ -23,6 +23,7 @@ export const DiscoverySchema = z.object({
   abandonedAt: z.string().nullable(),
   graduatedAt: z.string().nullable(),
   graduatedWorkspaceId: z.string().nullable(),
+  graduatedProjectId: z.string().nullable(),
   access: DiscoveryAccessSchema,
   /** Discovery owners and organization owner/admins may change metadata, lifecycle and participants. */
   canManage: z.boolean(),
@@ -56,6 +57,17 @@ export const UpdateDiscoverySchema = z
   })
   .partial();
 export type UpdateDiscovery = z.infer<typeof UpdateDiscoverySchema>;
+
+export const GraduateDiscoverySchema = z
+  .object({
+    workspaceId: z.string().uuid(),
+    projectId: z.string().uuid(),
+  })
+  .partial()
+  .refine((value) => Boolean(value.workspaceId) !== Boolean(value.projectId), {
+    message: 'Choose exactly one workspace or project for graduation',
+  });
+export type GraduateDiscovery = z.infer<typeof GraduateDiscoverySchema>;
 
 export const DiscoveryParticipantSchema = z.object({
   discoveryId: z.string(),

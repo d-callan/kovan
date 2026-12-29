@@ -30,6 +30,8 @@ import {
   discoveryExperimentProposals,
   orgMembers,
   orgs,
+  projectParticipants,
+  projectPlanRevisions,
   projects,
   tasks as sessions,
   users,
@@ -90,6 +92,7 @@ export class Discoveries {
       abandonedAt: row.abandonedAt?.toISOString() ?? null,
       graduatedAt: row.graduatedAt?.toISOString() ?? null,
       graduatedWorkspaceId: row.graduatedWorkspaceId,
+      graduatedProjectId: row.graduatedProjectId,
       access,
       canManage,
     };
@@ -222,6 +225,94 @@ export class Discoveries {
       .where(eq(discoveries.id, discoveryId))
       .returning();
     return this.toDiscovery(row!, access.access, access.canManage);
+  }
+
+  /** Graduates into a real project, preserving provenance as an append-only plan revision. */
+  async graduate(
+    discoveryId: string,
+    userId: string,
+    project: typeof projects.$inferSelect,
+  ): Promise<Discovery> {
+    const access = await this.requireManage(discoveryId, userId);
+    if (access.discovery.status === 'graduated')
+      throw conflict('This discovery has already graduated.');
+    if (project.orgId !== access.discovery.orgId)
+      throw conflict("Choose a project in the discovery's organization.");
+    const note = await this.getNote(discoveryId, userId);
+    const [questions, decisions, proposals, participants] = await Promise.all([
+      this.listQuestions(discoveryId, userId),
+      this.listDecisions(discoveryId, userId),
+      this.listExperimentProposals(discoveryId, userId),
+      this.db
+        .select()
+        .from(discoveryParticipants)
+        .where(eq(discoveryParticipants.discoveryId, discoveryId)),
+    ]);
+    const line = <T extends { title: string; status: string }>(x: T, extra?: string | null) =>
+      `- **${x.title}** (${x.status})${extra ? ` — ${extra}` : ''}`;
+    const body = `# Graduated discovery: ${access.discovery.title}
+
+Source discovery: \`${access.discovery.id}\`
+Brainwaves directory: \`${access.discovery.directory}\`
+
+## Summary
+
+${access.discovery.summary || '_None._'}
+
+## Discovery note
+
+${note.body || '_No discovery note._'}
+
+## Research questions
+
+${questions.length ? questions.map((q) => line(q, q.answer)).join('\n') : '_None._'}
+
+## Decisions
+
+${decisions.length ? decisions.map((d) => line(d, d.outcome)).join('\n') : '_None._'}
+
+## Experiment proposals
+
+${proposals.length ? proposals.map((e) => line(e, e.hypothesis)).join('\n') : '_None._'}
+`;
+    const now = new Date();
+    await this.db.transaction(async (tx) => {
+      const [latest] = await tx
+        .select({ revision: projectPlanRevisions.revision })
+        .from(projectPlanRevisions)
+        .where(eq(projectPlanRevisions.projectId, project.id))
+        .orderBy(desc(projectPlanRevisions.revision))
+        .limit(1);
+      await tx.insert(projectPlanRevisions).values({
+        projectId: project.id,
+        revision: (latest?.revision ?? 0) + 1,
+        body,
+        authorUserId: userId,
+      });
+      for (const participant of participants)
+        await tx
+          .insert(projectParticipants)
+          .values({
+            projectId: project.id,
+            userId: participant.userId,
+            role: participant.role,
+            invitedBy: userId,
+          })
+          .onConflictDoNothing();
+      const [updated] = await tx
+        .update(discoveries)
+        .set({
+          status: 'graduated',
+          graduatedAt: now,
+          graduatedWorkspaceId: project.workspaceId,
+          graduatedProjectId: project.id,
+          updatedAt: now,
+        })
+        .where(and(eq(discoveries.id, discoveryId), ne(discoveries.status, 'graduated')))
+        .returning();
+      if (!updated) throw conflict('This discovery has already graduated.');
+    });
+    return this.get(discoveryId, userId);
   }
 
   async abandon(discoveryId: string, userId: string): Promise<Discovery> {

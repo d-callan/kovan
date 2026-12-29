@@ -13,14 +13,22 @@ import {
   UpdateDiscoveryExperimentProposalSchema,
   ResolveDiscoveryExperimentProposalSchema,
   CreateDiscoveryExperimentRunSchema,
+  GraduateDiscoverySchema,
   mentionedPeople,
 } from '@kovan/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { requireUser } from '../auth/guard.js';
 import type { AppContext } from '../context.js';
-import { aiAgents, machineRuns, taskParticipants, users } from '../db/schema.js';
+import {
+  aiAgents,
+  machineRuns,
+  projectPlanRevisions,
+  projects,
+  taskParticipants,
+  users,
+} from '../db/schema.js';
 
 const OrgParams = z.object({ id: z.string().uuid() });
 const DiscoveryParams = z.object({ id: z.string().uuid() });
@@ -177,6 +185,43 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
     });
     changed(id, 'discovery');
     return { discovery };
+  });
+
+  app.post('/api/discoveries/:id/graduate', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id } = DiscoveryParams.parse(req.params);
+    const input = GraduateDiscoverySchema.parse(req.body);
+    const project = input.projectId
+      ? (await ctx.projects.requireManage(input.projectId, user.id)).project
+      : await ctx.projects.create(input.workspaceId!, user.id, {
+          name: (await ctx.discoveries.get(id, user.id)).title,
+          summary: `Graduated discovery ${id}`,
+          color: null,
+        });
+    const rows = await ctx.db.select().from(projects).where(eq(projects.id, project.id));
+    const discovery = await ctx.discoveries.graduate(id, user.id, rows[0]!);
+    await audit.record({
+      orgId: discovery.orgId,
+      workspaceId: project.workspaceId,
+      actor: user,
+      action: 'discovery.graduated',
+      target: discovery.title,
+      meta: { projectId: project.id },
+      req,
+    });
+    changed(id, 'discovery');
+    const [latestPlan] = await ctx.db
+      .select({ revision: projectPlanRevisions.revision })
+      .from(projectPlanRevisions)
+      .where(eq(projectPlanRevisions.projectId, project.id))
+      .orderBy(desc(projectPlanRevisions.revision))
+      .limit(1);
+    ctx.hub.sendProject(project.workspaceId, project.id, {
+      type: 'project.plan',
+      projectId: project.id,
+      revision: latestPlan?.revision ?? 0,
+    });
+    return { discovery, project };
   });
 
   app.post('/api/discoveries/:id/abandon', async (req) => {

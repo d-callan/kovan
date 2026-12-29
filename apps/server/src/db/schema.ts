@@ -470,6 +470,10 @@ export const discoveries = pgTable(
     graduatedWorkspaceId: uuid('graduated_workspace_id').references(() => workspaces.id, {
       onDelete: 'set null',
     }),
+    /** The project that carries forward the graduated exploration's plan and provenance. */
+    graduatedProjectId: uuid('graduated_project_id').references(() => projects.id, {
+      onDelete: 'set null',
+    }),
   },
   (t) => [
     index('discoveries_org').on(t.orgId, t.createdAt),
