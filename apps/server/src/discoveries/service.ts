@@ -1,6 +1,7 @@
 import {
   canAdministerOrg,
   isFullOrgRole,
+  redactText,
   type CreateDiscovery,
   type Discovery,
   type DiscoveryAccess,
@@ -301,6 +302,21 @@ ${proposals.length ? proposals.map((e) => line(e, e.hypothesis)).join('\n') : '_
           userId: message.userId,
           body: message.body,
           createdAt: message.createdAt,
+        });
+      for (const proposal of proposals.filter((proposal) =>
+        ['accepted', 'completed'].includes(proposal.status),
+      ))
+        await tx.insert(sessions).values({
+          workspaceId: project.workspaceId,
+          projectId: project.id,
+          title: proposal.title,
+          detail: redactText(`Seeded from discovery ${access.discovery.id} experiment proposal.
+
+Hypothesis: ${proposal.hypothesis || 'none'}
+
+Method: ${proposal.method || 'none'}`),
+          taskState: 'draft',
+          createdBy: userId,
         });
       for (const participant of participants)
         await tx

@@ -295,6 +295,10 @@ export function registerDiscoveryRoutes(app: FastifyInstance, ctx: AppContext): 
       projectId: project.id,
       revision: latestPlan?.revision ?? 0,
     });
+    ctx.hub.sendProject(project.workspaceId, project.id, {
+      type: 'project.tasks',
+      projectId: project.id,
+    });
     return { discovery, project };
   });
 

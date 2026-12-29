@@ -727,6 +727,19 @@ describe('discovery object and authorization', () => {
     await api(member.token, 'POST', `/api/discoveries/${id}/messages`, {
       body: 'This evidence should survive graduation.',
     });
+    const proposal = await api(alice.token, 'POST', `/api/discoveries/${id}/experiment-proposals`, {
+      title: 'Validate the result',
+      hypothesis: 'The graduated implementation can reproduce it.',
+      method: 'Repeat the smallest successful experiment.',
+    });
+    await api(
+      alice.token,
+      'POST',
+      `/api/discovery-experiment-proposals/${proposal.body.proposal.id}/accept`,
+      {
+        resolution: 'This should become implementation work.',
+      },
+    );
     const target = await api(alice.token, 'POST', '/api/workspaces', {
       orgId: alice.orgId,
       name: 'graduated product',
@@ -758,6 +771,9 @@ describe('discovery object and authorization', () => {
         (m: { body: string }) => m.body === 'This evidence should survive graduation.',
       ),
     ).toBe(true);
+    expect(home.body.tasks).toContainEqual(
+      expect.objectContaining({ title: 'Validate the result', taskState: 'draft' }),
+    );
     expect(
       (
         await api(alice.token, 'POST', `/api/discoveries/${id}/graduate`, {
