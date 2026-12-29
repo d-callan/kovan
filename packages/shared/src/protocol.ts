@@ -195,6 +195,8 @@ export const MachineRepoSchema = z.object({
   path: z.string().min(1).max(500),
 });
 
+const ConnectorInstanceIdSchema = z.string().trim().min(1).max(80);
+
 export const RegisterMachineSchema = z.object({
   name: z.string().trim().min(1).max(60),
   platform: z.string().trim().min(1).max(40),
@@ -204,6 +206,7 @@ export const RegisterMachineSchema = z.object({
   slots: z.number().int().min(1).max(32).default(2),
   agents: z.array(MachineAgentSchema).max(20).default([]),
   repos: z.array(MachineRepoSchema).max(50).default([]),
+  connectorInstanceId: ConnectorInstanceIdSchema.optional(),
 });
 
 /** A machine's report; what it leaves out stays as it was. */
@@ -216,6 +219,23 @@ export const MachineHeartbeatSchema = z.object({
   repos: z.array(MachineRepoSchema).max(50).optional(),
   /** Machine run assignments whose agent process is actively running on the machine right now. */
   activeRuns: z.array(z.string().uuid()).max(32).optional(),
+  connectorInstanceId: ConnectorInstanceIdSchema.optional(),
+});
+
+export const MachineRunClaimSchema = z.object({
+  connectorInstanceId: ConnectorInstanceIdSchema.optional(),
+});
+
+export const MachineRunReportSchema = z.object({
+  outcome: z.enum(['started', 'failed', 'cancelled']),
+  error: z.string().max(1000).optional(),
+  processId: z.string().max(200).nullable().optional(),
+  connectorInstanceId: ConnectorInstanceIdSchema.optional(),
+});
+
+export const MachineRunReplySchema = z.object({
+  text: z.string().trim().min(1).max(20000),
+  connectorInstanceId: ConnectorInstanceIdSchema.optional(),
 });
 
 export const MachineSchema = z.object({
@@ -239,6 +259,7 @@ export const MachineSchema = z.object({
   /** Personal machines are owner-only; shared machines will require explicit operator grants. */
   access: z.enum(['personal', 'shared']).default('personal'),
   connectorVersion: z.string().nullable().default(null),
+  activeConnectorInstanceId: z.string().nullable().default(null),
   /** Registered for one workspace, or for the whole organization (it serves them all). */
   scope: z.enum(['workspace', 'organization']).default('workspace'),
 });

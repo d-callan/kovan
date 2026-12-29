@@ -30,6 +30,7 @@ function makeRun(): MachineRun {
     status: 'queued',
     attempt: 1,
     processId: null,
+    claimedInstanceId: null,
     endReason: null,
     error: null,
     active: false,
@@ -54,7 +55,7 @@ function harness(
     if (method === 'POST' && path === '/api/machine-runs/r1/claim') {
       run.status = 'claimed';
       run.claimedAt = new Date().toISOString();
-      return { ...run } as T;
+      return { run: { ...run } } as T;
     }
     if (method === 'POST' && path === '/api/machine-runs/r1/report') {
       const outcome = (body as { outcome: MachineRun['status'] | 'started' }).outcome;
@@ -66,11 +67,13 @@ function harness(
       return {
         machine,
         runs: ((state as { runs?: MachineRun[] }).runs ?? [{ ...run }]) as MachineRun[],
+        connectorInstanceActive: (state as { active?: boolean }).active ?? true,
       } as T;
     if (method === 'POST' && path === '/api/machines/m1/heartbeat')
       return {
         machine,
         runs: ((state as { runs?: MachineRun[] }).runs ?? [{ ...run }]) as MachineRun[],
+        connectorInstanceActive: (state as { active?: boolean }).active ?? true,
       } as T;
     if (method === 'GET' && path === '/api/tasks/s1') return { task: session } as T;
     if (method === 'PUT' && path === '/api/tasks/s1/checkout') return {} as T;
@@ -104,6 +107,7 @@ function connector(
 ) {
   return new MachineConnector({
     signedIn: () => signedIn,
+    connectorInstanceId: async () => 'connector-instance-1',
     request: harness(requests, state, run),
     bindings: async () => ({ w1: '/tmp/shop' }),
     settings: async () => ({
@@ -142,6 +146,7 @@ describe('machine connector', () => {
     expect(registration?.body).toMatchObject({
       platform: `${process.platform}-${process.arch}`,
       connectorVersion: '0.10.0',
+      connectorInstanceId: 'connector-instance-1',
       repos: [{ remote: 'github.com/acme/shop', path: '/tmp/shop' }],
     });
     const agents = (registration?.body as { agents: { name: string; ready: boolean }[] }).agents;
@@ -170,11 +175,19 @@ describe('machine connector', () => {
         execution: { harness: 'claude-code', model: 'sonnet' },
       },
     ]);
-    expect(requests).toContainEqual({ method: 'POST', path: '/api/machine-runs/r1/claim' });
+    expect(requests).toContainEqual({
+      method: 'POST',
+      path: '/api/machine-runs/r1/claim',
+      body: { connectorInstanceId: 'connector-instance-1' },
+    });
     expect(requests).toContainEqual({
       method: 'POST',
       path: '/api/machine-runs/r1/report',
-      body: { outcome: 'started', processId: 'lane-1' },
+      body: {
+        outcome: 'started',
+        connectorInstanceId: 'connector-instance-1',
+        processId: 'lane-1',
+      },
     });
     expect(requests).toContainEqual({
       method: 'PUT',
@@ -273,6 +286,24 @@ describe('machine connector', () => {
     expect((state as { stops?: number }).stops).toBe(1);
   });
 
+  it('stops local lanes and ignores assignments after another connector instance wins', async () => {
+    const requests: { method: string; path: string; body?: unknown }[] = [];
+    const checkout = vi.fn(async (_session: Task) => '/tmp/session-checkout');
+    const prompts: { session: Task; text: string }[] = [];
+    const state = { running: false, active: true };
+    const c = connector(requests, checkout, true, prompts, state);
+    await c.tick();
+    expect(state.running).toBe(true);
+    expect(c.isAssigned('s1')).toBe(true);
+
+    state.active = false;
+    await c.tick();
+    expect(c.isAssigned('s1')).toBe(false);
+    expect(state.running).toBe(false);
+    expect((state as { stops?: number }).stops).toBe(1);
+    expect(prompts).toHaveLength(1);
+  });
+
   it('stops the old lane before prompting a retried attempt', async () => {
     const requests: { method: string; path: string; body?: unknown }[] = [];
     const checkout = vi.fn(async (_session: Task) => '/tmp/session-checkout');
@@ -306,7 +337,7 @@ describe('machine connector', () => {
     expect(requests).toContainEqual({
       method: 'POST',
       path: '/api/machine-runs/r1/report',
-      body: { outcome: 'cancelled', processId: null },
+      body: { outcome: 'cancelled', connectorInstanceId: 'connector-instance-1', processId: null },
     });
   });
 
@@ -335,7 +366,10 @@ describe('machine connector', () => {
       expect(requests).toContainEqual({
         method: 'POST',
         path: '/api/machine-runs/r1/reply',
-        body: { text: 'The plan should version the schema before the migration lands.' },
+        body: {
+          text: 'The plan should version the schema before the migration lands.',
+          connectorInstanceId: 'connector-instance-1',
+        },
       });
 
       // Posted once: later idle ticks do not repost.
@@ -374,7 +408,10 @@ describe('machine connector', () => {
       expect(requests).toContainEqual({
         method: 'POST',
         path: '/api/machine-runs/r1/reply',
-        body: { text: 'Recovered after the desktop restarted.' },
+        body: {
+          text: 'Recovered after the desktop restarted.',
+          connectorInstanceId: 'connector-instance-1',
+        },
       });
     } finally {
       kind.kind = 'task';

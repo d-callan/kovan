@@ -8,6 +8,7 @@ import type { ExternalAgent } from './harnesses/detect.js';
 
 export interface MachineConnectorDeps {
   signedIn(): boolean;
+  connectorInstanceId(): Promise<string>;
   request<T>(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown): Promise<T>;
   bindings(): Promise<Record<string, string>>;
   settings(): Promise<{ agentOrder: AgentOption[] }>;
@@ -34,7 +35,7 @@ export interface MachineConnectorDeps {
   intervalMs?: number;
 }
 
-type Registration = { machine: Machine; runs: MachineRun[] };
+type Registration = { machine: Machine; runs: MachineRun[]; connectorInstanceActive?: boolean };
 
 const machineName = () => (hostname().trim() || 'Kovan machine').slice(0, 60);
 
@@ -103,6 +104,7 @@ export class MachineConnector {
         this.assigned = new Set();
         return;
       }
+      const instanceId = await this.deps.connectorInstanceId();
       const [agents, repos] = await Promise.all([this.agents(), this.repos(workspaces)]);
       const orgIds = [...new Set(workspaces.map((w) => w.orgId))];
       const assigned = new Set<string>();
@@ -119,6 +121,7 @@ export class MachineConnector {
             slots: 2,
             agents,
             repos: orgRepos.map(({ remote, path }) => ({ remote, path })),
+            connectorInstanceId: instanceId,
             activeRuns: [...this.assigned]
               .map((taskId) => ({ taskId, runId: this.runIds.get(taskId) }))
               .filter(
@@ -136,16 +139,20 @@ export class MachineConnector {
               )
             : await this.deps.request<Registration>('POST', `/api/orgs/${orgId}/machines`, body);
           this.machineIds.set(orgId, response.machine.id);
-          for (const run of response.runs) assigned.add(run.taskId);
-          await Promise.all(response.runs.map((run) => this.prepare(run)));
+          if (response.connectorInstanceActive !== false) {
+            for (const run of response.runs) assigned.add(run.taskId);
+            await Promise.all(response.runs.map((run) => this.prepare(run, instanceId)));
+          }
         } catch (error) {
           healthy = false;
           if ((error as { status?: number }).status === 404) this.machineIds.delete(orgId);
           console.warn(`Machine connector (${orgId}):`, error);
         }
-      await this.captureReplies();
-      if (healthy) this.reconcile(assigned);
-      this.assigned = assigned;
+      if (healthy) {
+        this.reconcile(assigned);
+        this.assigned = assigned;
+        await this.captureReplies(instanceId);
+      } else this.assigned = assigned;
     } catch (error) {
       console.warn('Machine connector:', error);
     } finally {
@@ -167,14 +174,14 @@ export class MachineConnector {
   }
 
   /** Claims or maintains one assignment after materializing its checkout. */
-  private async prepare(run: MachineRun): Promise<void> {
+  private async prepare(run: MachineRun, instanceId: string): Promise<void> {
     this.runIds.set(run.taskId, run.id);
     const ready = await this.checkout(run.taskId);
     if (!ready) return;
 
     if (run.cancellationRequestedAt) {
       this.deps.stopLane(run.taskId);
-      await this.report(run, 'cancelled', { processId: this.deps.laneId(run.taskId) });
+      await this.report(run, 'cancelled', instanceId, { processId: this.deps.laneId(run.taskId) });
       this.launched.delete(run.id);
       return;
     }
@@ -200,7 +207,12 @@ export class MachineConnector {
     }
     if (run.status === 'queued') {
       try {
-        run = await this.deps.request<MachineRun>('POST', `/api/machine-runs/${run.id}/claim`);
+        const claimed = await this.deps.request<{ run: MachineRun }>(
+          'POST',
+          `/api/machine-runs/${run.id}/claim`,
+          { connectorInstanceId: instanceId },
+        );
+        run = claimed.run;
       } catch {
         return;
       }
@@ -215,11 +227,11 @@ export class MachineConnector {
       if (!(this.launched.has(run.id) && this.deps.laneRunning(run.taskId)))
         await this.deps.prompt(session, instructions, execution);
       this.launched.add(run.id);
-      await this.report(run, 'started', { processId: this.deps.laneId(run.taskId) });
+      await this.report(run, 'started', instanceId, { processId: this.deps.laneId(run.taskId) });
       if (session.kind === 'planning')
         this.awaitingReply.set(run.taskId, { runId: run.id, seenRunning: false });
     } catch (error) {
-      await this.report(run, 'failed', {
+      await this.report(run, 'failed', instanceId, {
         error: error instanceof Error ? error.message : String(error),
         processId: this.deps.laneId(run.taskId),
       });
@@ -249,10 +261,15 @@ export class MachineConnector {
   private async report(
     run: MachineRun,
     outcome: 'started' | 'failed' | 'cancelled',
+    instanceId: string,
     extra: { error?: string; processId?: string | null } = {},
   ): Promise<void> {
     await this.deps
-      .request('POST', `/api/machine-runs/${run.id}/report`, { outcome, ...extra })
+      .request('POST', `/api/machine-runs/${run.id}/report`, {
+        outcome,
+        connectorInstanceId: instanceId,
+        ...extra,
+      })
       .catch(() => undefined);
   }
 
@@ -309,7 +326,7 @@ export class MachineConnector {
    * the lane must have been seen running first, so an idle lane at launch time doesn't get
    * its stale tail posted as the answer.
    */
-  private async captureReplies(): Promise<void> {
+  private async captureReplies(instanceId: string): Promise<void> {
     for (const [taskId, pending] of [...this.awaitingReply]) {
       if (this.deps.laneRunning(taskId)) {
         pending.seenRunning = true;
@@ -322,6 +339,7 @@ export class MachineConnector {
       try {
         await this.deps.request('POST', `/api/machine-runs/${pending.runId}/reply`, {
           text: text.slice(0, 20000),
+          connectorInstanceId: instanceId,
         });
       } catch (error) {
         console.warn(`Machine run ${pending.runId} reply:`, error);

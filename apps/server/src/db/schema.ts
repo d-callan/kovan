@@ -1253,6 +1253,7 @@ export const machines = pgTable(
       .notNull()
       .default('personal'),
     connectorVersion: text('connector_version'),
+    activeConnectorInstanceId: text('active_connector_instance_id'),
     name: text('name').notNull(),
     platform: text('platform').notNull(),
     slots: integer('slots').notNull().default(2),
@@ -1279,6 +1280,22 @@ export const machines = pgTable(
   ],
 );
 
+export const machineConnectorInstances = pgTable(
+  'machine_connector_instances',
+  {
+    machineId: uuid('machine_id')
+      .notNull()
+      .references(() => machines.id, { onDelete: 'cascade' }),
+    instanceId: text('instance_id').notNull(),
+    firstSeenAt: timestamp('first_seen_at', { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.machineId, t.instanceId] }),
+    index('machine_connector_instances_machine_seen').on(t.machineId, t.lastSeenAt),
+  ],
+);
+
 /** One instruction run assigned to a machine connector. Retries increment the attempt in place. */
 export const machineRuns = pgTable(
   'machine_runs',
@@ -1301,6 +1318,7 @@ export const machineRuns = pgTable(
     attempt: integer('attempt').notNull().default(1),
     /** Connector-local conversation/process/run identity, when one exists. */
     processId: text('process_id'),
+    claimedInstanceId: text('claimed_instance_id'),
     endReason: text('end_reason'),
     error: text('error'),
     /** The agent persona this run speaks for, when a project mention dispatched it. */

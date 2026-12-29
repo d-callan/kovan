@@ -180,12 +180,15 @@ export function registerOrgIntegrationRoutes(app: FastifyInstance, ctx: AppConte
       if (person?.kind !== 'human' || !member)
         throw forbidden('Register with a machine key of this organization');
     }
-    const machine = await machines.register(
-      { orgId: id },
-      user.id,
-      RegisterMachineSchema.parse(req.body),
-    );
-    return { machine, runs: await machines.runs(machine.id) };
+    const input = RegisterMachineSchema.parse(req.body);
+    const registration = await machines.register({ orgId: id }, user.id, input);
+    return {
+      machine: registration.machine,
+      runs: registration.connectorInstanceActive
+        ? await machines.runs(registration.machine.id, input.connectorInstanceId ?? null)
+        : [],
+      connectorInstanceActive: registration.connectorInstanceActive,
+    };
   });
   app.delete('/api/orgs/:id/machines/:itemId', async (req) => {
     const user = await requireUser(ctx, req);

@@ -14,6 +14,7 @@ import { TeamTools, type TeamCaller } from './teamTools.js';
 import { Desk } from './desk.js';
 import { LaneFlow } from './laneFlow.js';
 import { MachineConnector } from './machineConnector.js';
+import { persistentConnectorInstanceId } from './connectorInstanceId.js';
 import { connectRepo, isConnected } from './repoSetup.js';
 import { GithubClient } from './github.js';
 import { SessionCheckouts } from '@kovan/runner';
@@ -296,8 +297,20 @@ const flow = new LaneFlow({
     ).root,
 });
 
+let connectorInstanceId: Promise<string> | null = null;
+function connectorInstance(): Promise<string> {
+  connectorInstanceId ??= persistentConnectorInstanceId(app.getPath('userData')).catch(
+    (error: unknown) => {
+      connectorInstanceId = null;
+      throw error;
+    },
+  );
+  return connectorInstanceId;
+}
+
 machineConnector = new MachineConnector({
   signedIn: () => brain.status().signedIn,
+  connectorInstanceId: connectorInstance,
   request: (method, path, body) => brain.request(method, path, body),
   bindings: () => bindings.all(),
   settings: () => settings.get(),

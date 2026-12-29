@@ -1,6 +1,9 @@
 import {
   DelegateMachineSchema,
   MachineHeartbeatSchema,
+  MachineRunClaimSchema,
+  MachineRunReplySchema,
+  MachineRunReportSchema,
   RegisterMachineSchema,
 } from '@kovan/shared';
 import type { FastifyInstance } from 'fastify';
@@ -28,43 +31,45 @@ export function registerMachineRoutes(app: FastifyInstance, ctx: AppContext): vo
     const user = await requireUser(ctx, req);
     const { id } = Ws.parse(req.params);
     await authorize(db, id, user.id, 'task.join');
-    const machine = await machines.register(
-      { workspaceId: id },
-      user.id,
-      RegisterMachineSchema.parse(req.body),
-    );
-    return { machine, runs: await machines.runs(machine.id) };
+    const input = RegisterMachineSchema.parse(req.body);
+    const registration = await machines.register({ workspaceId: id }, user.id, input);
+    return {
+      machine: registration.machine,
+      runs: registration.connectorInstanceActive
+        ? await machines.runs(registration.machine.id, input.connectorInstanceId ?? null)
+        : [],
+      connectorInstanceActive: registration.connectorInstanceActive,
+    };
   });
   app.post('/api/machines/:id/heartbeat', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = z.object({ id: z.string() }).parse(req.params);
-    const machine = await machines.heartbeat(
-      id,
-      user.id,
-      MachineHeartbeatSchema.parse(req.body ?? {}),
-    );
+    const input = MachineHeartbeatSchema.parse(req.body ?? {});
+    const heartbeat = await machines.heartbeat(id, user.id, input);
     // What it should be running: open assignments and cancellation requests.
-    return { machine, runs: await machines.runs(machine.id) };
+    return {
+      machine: heartbeat.machine,
+      runs: heartbeat.connectorInstanceActive
+        ? await machines.runs(heartbeat.machine.id, input.connectorInstanceId ?? null)
+        : [],
+      connectorInstanceActive: heartbeat.connectorInstanceActive,
+    };
   });
   app.post('/api/machine-runs/:id/claim', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
-    return { run: await machines.claim(id, user.id) };
+    const body = MachineRunClaimSchema.parse(req.body ?? {});
+    return { run: await machines.claim(id, user.id, body.connectorInstanceId ?? null) };
   });
 
   app.post('/api/machine-runs/:id/report', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
-    const body = z
-      .object({
-        outcome: z.enum(['started', 'failed', 'cancelled']),
-        error: z.string().max(1000).optional(),
-        processId: z.string().max(200).nullable().optional(),
-      })
-      .parse(req.body);
+    const body = MachineRunReportSchema.parse(req.body);
     const reported = await machines.reportRun(id, user.id, body.outcome, {
       ...(body.error !== undefined ? { error: body.error } : {}),
       ...(body.processId !== undefined ? { processId: body.processId } : {}),
+      connectorInstanceId: body.connectorInstanceId ?? null,
     });
     const run = reported.run;
     if (reported.changed && body.outcome === 'started') await sessions.executionStarted(run.taskId);
@@ -90,8 +95,8 @@ export function registerMachineRoutes(app: FastifyInstance, ctx: AppContext): vo
   app.post('/api/machine-runs/:id/reply', async (req, reply) => {
     const user = await requireUser(ctx, req);
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
-    const body = z.object({ text: z.string().trim().min(1).max(20000) }).parse(req.body);
-    const replied = await machines.replyToRun(id, user.id);
+    const body = MachineRunReplySchema.parse(req.body);
+    const replied = await machines.replyToRun(id, user.id, body.connectorInstanceId ?? null);
     if (!replied) return { run: null, message: null };
     const message = await ctx.projects.postMessage(
       replied.projectId,

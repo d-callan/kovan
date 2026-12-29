@@ -10,11 +10,12 @@ import {
   type RegisterMachineSchema,
   type DelegateMachine,
 } from '@kovan/shared';
-import { and, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { Db } from './db/client.js';
 import {
   apiKeys,
+  machineConnectorInstances,
   machineRuns,
   machines,
   orgMembers,
@@ -62,6 +63,7 @@ export function toMachineRun(row: MachineRunRow): MachineRun {
     status: row.status,
     attempt: row.attempt,
     processId: row.processId,
+    claimedInstanceId: row.claimedInstanceId,
     endReason: row.endReason,
     error: row.error,
     active: machineRunLeaseActive(row),
@@ -83,6 +85,11 @@ export interface MachineRunReport {
   agentUserId: string | null;
 }
 
+export interface MachineConnectorStatus {
+  machine: Machine;
+  connectorInstanceActive: boolean;
+}
+
 export interface MachineDelegation {
   run: MachineRun;
   /** Unfinished dependencies the person explicitly chose to start before. */
@@ -100,17 +107,18 @@ export class Machines {
   constructor(private readonly db: Db) {}
 
   /** Registers a personal machine, or updates it when the same connector credential reports again. */
-  async register(scope: Scope, userId: string, input: Register): Promise<Machine> {
+  async register(scope: Scope, userId: string, input: Register): Promise<MachineConnectorStatus> {
     const ownerId = await this.registrationOwner(userId);
     if (!ownerId)
       throw forbidden('Register machines as a person or with a machine API key a person created.');
+    const now = new Date();
     const values = {
       platform: input.platform,
       connectorVersion: input.connectorVersion,
       slots: input.slots,
       agents: input.agents,
       repos: input.repos.map((r) => ({ remote: repoKey(r.remote), path: r.path })),
-      lastSeenAt: new Date(),
+      lastSeenAt: now,
     };
     // Machine names are owner-scoped: two people may both have a personal "laptop" here.
     const [existing] = await this.db
@@ -121,9 +129,10 @@ export class Machines {
       );
     if (existing && existing.userId !== userId)
       throw conflict(`Another connector credential already registered "${input.name}".`);
-    const [row] = existing
-      ? await this.db.update(machines).set(values).where(eq(machines.id, existing.id)).returning()
-      : await this.db
+    let row = existing;
+    if (!row) {
+      try {
+        const [inserted] = await this.db
           .insert(machines)
           .values({
             ...(isOrg(scope) ? { orgId: scope.orgId } : { workspaceId: scope.workspaceId }),
@@ -134,40 +143,73 @@ export class Machines {
             ...values,
           })
           .returning();
-    return (await this.toMachines([row!]))[0]!;
+        row = inserted!;
+      } catch (error) {
+        const code = (error as { code?: string; cause?: { code?: string } }).code;
+        const cause = (error as { cause?: { code?: string } }).cause?.code;
+        if (code !== '23505' && cause !== '23505') throw error;
+        const [raced] = await this.db
+          .select()
+          .from(machines)
+          .where(
+            and(
+              inScope(machines, scope),
+              eq(machines.name, input.name),
+              eq(machines.ownerId, ownerId),
+            ),
+          );
+        if (!raced) throw error;
+        if (raced.userId !== userId)
+          throw conflict(`Another connector credential already registered "${input.name}".`);
+        row = raced;
+      }
+    }
+    const status = await this.connectorInstanceStatus(
+      row,
+      input.connectorInstanceId ?? null,
+      now,
+      values,
+    );
+    return {
+      machine: (await this.toMachines([status.machine]))[0]!,
+      connectorInstanceActive: status.active,
+    };
   }
 
   /** The machine's report: it is alive, and what it has now. */
-  async heartbeat(machineId: string, userId: string, input: Heartbeat): Promise<Machine> {
+  async heartbeat(
+    machineId: string,
+    userId: string,
+    input: Heartbeat,
+  ): Promise<MachineConnectorStatus> {
     const row = await this.own(machineId, userId);
     const seenAt = new Date();
-    const [updated] = await this.db
-      .update(machines)
-      .set({
-        lastSeenAt: seenAt,
-        ...(input.connectorVersion !== undefined
-          ? { connectorVersion: input.connectorVersion }
-          : {}),
-        ...(input.slots !== undefined ? { slots: input.slots } : {}),
-        ...(input.agents !== undefined ? { agents: input.agents } : {}),
-        ...(input.repos !== undefined
-          ? { repos: input.repos.map((r) => ({ remote: repoKey(r.remote), path: r.path })) }
-          : {}),
-      })
-      .where(eq(machines.id, row.id))
-      .returning();
-    if (input.activeRuns?.length)
-      await this.db
-        .update(machineRuns)
-        .set({ runHeartbeatAt: seenAt, updatedAt: seenAt })
-        .where(
-          and(
-            eq(machineRuns.machineId, row.id),
-            inArray(machineRuns.id, input.activeRuns),
-            inArray(machineRuns.status, LIVE_RUN_STATUSES),
-          ),
-        );
-    return (await this.toMachines([updated!]))[0]!;
+    const instanceId = input.connectorInstanceId ?? null;
+    const values = {
+      lastSeenAt: seenAt,
+      ...(input.connectorVersion !== undefined ? { connectorVersion: input.connectorVersion } : {}),
+      ...(input.slots !== undefined ? { slots: input.slots } : {}),
+      ...(input.agents !== undefined ? { agents: input.agents } : {}),
+      ...(input.repos !== undefined
+        ? { repos: input.repos.map((r) => ({ remote: repoKey(r.remote), path: r.path })) }
+        : {}),
+    };
+    const active = await this.connectorInstanceStatus(
+      row,
+      instanceId,
+      seenAt,
+      values,
+      input.activeRuns,
+    );
+    if (!active.active)
+      return {
+        machine: (await this.toMachines([active.machine]))[0]!,
+        connectorInstanceActive: false,
+      };
+    return {
+      machine: (await this.toMachines([active.machine]))[0]!,
+      connectorInstanceActive: true,
+    };
   }
 
   /** The machines this principal may use in a workspace: personal machines they own. */
@@ -265,7 +307,7 @@ export class Machines {
   }
 
   /** Open run assignments for a machine: queued work, live work, and cancellation requests. */
-  async runs(machineId: string): Promise<MachineRun[]> {
+  async runs(machineId: string, instanceId: string | null = null): Promise<MachineRun[]> {
     const rows = await this.db
       .select({ run: machineRuns })
       .from(machineRuns)
@@ -274,20 +316,43 @@ export class Machines {
         and(eq(machineRuns.machineId, machineId), inArray(machineRuns.status, OPEN_RUN_STATUSES)),
       )
       .orderBy(machineRuns.createdAt);
-    return rows.map((r) => toMachineRun(r.run));
+    return rows
+      .map((r) => r.run)
+      .filter(
+        (run) =>
+          run.status === 'queued' ||
+          (instanceId ? run.claimedInstanceId === instanceId : run.claimedInstanceId === null),
+      )
+      .map((run) => toMachineRun(run));
   }
 
   /** Atomically claims queued work for this connector credential. */
-  async claim(runId: string, userId: string): Promise<MachineRun> {
+  async claim(
+    runId: string,
+    userId: string,
+    instanceId: string | null = null,
+  ): Promise<MachineRun> {
     const [row] = await this.db.select().from(machineRuns).where(eq(machineRuns.id, runId));
     if (!row) throw notFound('Machine run not found');
-    await this.own(row.machineId, userId);
-    if (row.status === 'claimed' && row.claimedBy === userId) return toMachineRun(row);
+    const machine = await this.own(row.machineId, userId);
+    this.requireActiveInstance(machine, instanceId);
+    if (
+      row.status === 'claimed' &&
+      row.claimedBy === userId &&
+      row.claimedInstanceId === instanceId
+    )
+      return toMachineRun(row);
     if (row.status !== 'queued') throw conflict('This machine run has already been claimed.');
     const now = new Date();
     const [claimed] = await this.db
       .update(machineRuns)
-      .set({ status: 'claimed', claimedBy: userId, claimedAt: now, updatedAt: now })
+      .set({
+        status: 'claimed',
+        claimedBy: userId,
+        claimedInstanceId: instanceId,
+        claimedAt: now,
+        updatedAt: now,
+      })
       .where(and(eq(machineRuns.id, row.id), eq(machineRuns.status, 'queued')))
       .returning();
     if (!claimed) throw conflict('This machine run has already been claimed.');
@@ -299,11 +364,15 @@ export class Machines {
     runId: string,
     userId: string,
     outcome: 'started' | 'failed' | 'cancelled',
-    input: { error?: string; processId?: string | null } = {},
+    input: { error?: string; processId?: string | null; connectorInstanceId?: string | null } = {},
   ): Promise<MachineRunReport> {
     const [row] = await this.db.select().from(machineRuns).where(eq(machineRuns.id, runId));
     if (!row) throw notFound('Machine run not found');
-    await this.own(row.machineId, userId);
+    const machine = await this.own(row.machineId, userId);
+    const instanceId = input.connectorInstanceId ?? null;
+    this.requireActiveInstance(machine, instanceId);
+    if (row.claimedInstanceId && row.claimedInstanceId !== instanceId)
+      throw conflict('This machine run belongs to another connector instance.');
     if (!OPEN_RUN_STATUSES.includes(row.status as (typeof OPEN_RUN_STATUSES)[number]))
       return { run: toMachineRun(row), changed: false, agentUserId: row.agentUserId };
     const now = new Date();
@@ -314,6 +383,7 @@ export class Machines {
             startedAt: row.startedAt ?? now,
             runHeartbeatAt: now,
             processId: input.processId ?? row.processId,
+            claimedInstanceId: row.claimedInstanceId ?? instanceId,
             error: null,
             updatedAt: now,
           }
@@ -357,10 +427,14 @@ export class Machines {
   async replyToRun(
     runId: string,
     userId: string,
+    instanceId: string | null = null,
   ): Promise<{ run: MachineRun; projectId: string; agentUserId: string } | null> {
     const [row] = await this.db.select().from(machineRuns).where(eq(machineRuns.id, runId));
     if (!row) throw notFound('Machine run not found');
-    await this.own(row.machineId, userId);
+    const machine = await this.own(row.machineId, userId);
+    this.requireActiveInstance(machine, instanceId);
+    if (row.claimedInstanceId && row.claimedInstanceId !== instanceId)
+      throw conflict('This machine run belongs to another connector instance.');
     if (!row.agentUserId) return null;
     if (!OPEN_RUN_STATUSES.includes(row.status as (typeof OPEN_RUN_STATUSES)[number])) return null;
     const [session] = await this.db
@@ -489,6 +563,7 @@ export class Machines {
         endReason: null,
         error: null,
         claimedBy: null,
+        claimedInstanceId: null,
         claimedAt: null,
         startedAt: null,
         runHeartbeatAt: null,
@@ -564,6 +639,7 @@ export class Machines {
         endReason: null,
         error: null,
         claimedBy: null,
+        claimedInstanceId: null,
         claimedAt: null,
         startedAt: null,
         runHeartbeatAt: null,
@@ -740,6 +816,83 @@ export class Machines {
     return role !== null && can(role, 'workspace.manageSettings');
   }
 
+  private async connectorInstanceStatus(
+    machine: MachineRow,
+    instanceId: string | null,
+    seenAt: Date,
+    values?: Partial<typeof machines.$inferInsert>,
+    activeRuns?: string[],
+  ): Promise<{ machine: MachineRow; active: boolean }> {
+    return this.db.transaction(async (tx) => {
+      const lockKey = `machine-connector:${machine.id}`;
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${lockKey}))`);
+      const [fresh] = await tx.select().from(machines).where(eq(machines.id, machine.id));
+      const current = fresh ?? machine;
+      let active = current.activeConnectorInstanceId === null;
+      let winner = current.activeConnectorInstanceId;
+
+      if (instanceId) {
+        await tx
+          .insert(machineConnectorInstances)
+          .values({ machineId: machine.id, instanceId, lastSeenAt: seenAt })
+          .onConflictDoUpdate({
+            target: [machineConnectorInstances.machineId, machineConnectorInstances.instanceId],
+            set: { lastSeenAt: seenAt },
+          });
+        const rows = await tx
+          .select()
+          .from(machineConnectorInstances)
+          .where(eq(machineConnectorInstances.machineId, machine.id));
+        const healthy = rows.filter(
+          (row) => seenAt.getTime() - row.lastSeenAt.getTime() < ONLINE_MS,
+        );
+        healthy.sort(
+          (a, b) =>
+            b.firstSeenAt.getTime() - a.firstSeenAt.getTime() ||
+            b.instanceId.localeCompare(a.instanceId),
+        );
+        winner = healthy[0]?.instanceId ?? null;
+        active = winner === instanceId;
+      }
+
+      const updates = {
+        ...(current.activeConnectorInstanceId !== winner
+          ? { activeConnectorInstanceId: winner }
+          : {}),
+        ...(active ? values : {}),
+      };
+      let row = current;
+      if (Object.keys(updates).length > 0) {
+        const [updated] = await tx
+          .update(machines)
+          .set(updates)
+          .where(eq(machines.id, machine.id))
+          .returning();
+        row = updated!;
+      }
+      if (active && activeRuns?.length)
+        await tx
+          .update(machineRuns)
+          .set({ runHeartbeatAt: seenAt, updatedAt: seenAt })
+          .where(
+            and(
+              eq(machineRuns.machineId, machine.id),
+              inArray(machineRuns.id, activeRuns),
+              inArray(machineRuns.status, LIVE_RUN_STATUSES),
+              instanceId
+                ? eq(machineRuns.claimedInstanceId, instanceId)
+                : isNull(machineRuns.claimedInstanceId),
+            ),
+          );
+      return { machine: row, active };
+    });
+  }
+
+  private requireActiveInstance(machine: MachineRow, instanceId: string | null): void {
+    if ((machine.activeConnectorInstanceId ?? null) !== instanceId)
+      throw conflict('Another connector instance is active for this machine.');
+  }
+
   /** Direct connectors own their machines as the signed-in person; machine keys act for their creator. */
   private async registrationOwner(userId: string): Promise<string | null> {
     const [user] = await this.db
@@ -825,6 +978,7 @@ export class Machines {
       ownerName: owners.find((o) => o.id === r.ownerId)?.name ?? null,
       access: r.access,
       connectorVersion: r.connectorVersion,
+      activeConnectorInstanceId: r.activeConnectorInstanceId,
       scope: r.orgId ? 'organization' : 'workspace',
     }));
   }

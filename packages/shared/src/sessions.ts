@@ -91,6 +91,7 @@ export const MachineRunSchema = z.object({
   attempt: z.number().int(),
   /** The connector-local conversation/process/run id, when the harness exposes one. */
   processId: z.string().nullable(),
+  claimedInstanceId: z.string().nullable(),
   endReason: z.string().nullable(),
   error: z.string().nullable(),
   /** Whether the connector's active-run lease is still fresh. */

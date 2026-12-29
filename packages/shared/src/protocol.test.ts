@@ -45,6 +45,7 @@ describe('machineCapabilityProblem', () => {
       ownerName: 'alice',
       access: 'personal',
       connectorVersion: null,
+      activeConnectorInstanceId: null,
       scope: 'workspace',
     }) as Machine;
 

@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { machineRuns, machines, taskDependencies } from './db/schema.js';
+import { machineConnectorInstances, machineRuns, machines, taskDependencies } from './db/schema.js';
 import { ONLINE_MS } from './machines.js';
 import { auth, connect, oauthLogin, startHarness, type Harness } from './test/harness.js';
 
@@ -860,6 +860,148 @@ describe('machines', () => {
         await api(alice, 'POST', `/api/tasks/${session.id}/machine-reassign`, {
           machine: mac.id,
         })
+      ).status,
+    ).toBe(200);
+  });
+
+  it('lets the newest healthy duplicate connector instance win and rejects older run identity', async () => {
+    await endAll();
+    const duplicate = {
+      ...PI,
+      name: 'duplicate-laptop',
+      slots: 2,
+      repos: [],
+      agents: [{ name: 'kovan', version: '0.10.0', ready: true, works: true, models: ['auto'] }],
+    };
+    const first = await register(piKey, { ...duplicate, connectorInstanceId: 'instance-old' });
+    expect(first.status).toBe(200);
+    expect(first.body.connectorInstanceActive).toBe(true);
+    expect(first.body.machine.activeConnectorInstanceId).toBe('instance-old');
+    const machineId = first.body.machine.id as string;
+
+    const made = await start('Duplicate connector work', machineId);
+    expect(made.status).toBe(200);
+    const taskId = made.body.task.id as string;
+    const oldBeat = await api(piKey, 'POST', `/api/machines/${machineId}/heartbeat`, {
+      connectorInstanceId: 'instance-old',
+    });
+    expect(oldBeat.body.connectorInstanceActive).toBe(true);
+    expect(oldBeat.body.runs).toHaveLength(1);
+    const run = oldBeat.body.runs[0];
+
+    const newer = await register(piKey, { ...duplicate, connectorInstanceId: 'instance-new' });
+    expect(newer.body.connectorInstanceActive).toBe(true);
+    expect(newer.body.machine.activeConnectorInstanceId).toBe('instance-new');
+    const losing = await api(piKey, 'POST', `/api/machines/${machineId}/heartbeat`, {
+      connectorInstanceId: 'instance-old',
+    });
+    expect(losing.body.connectorInstanceActive).toBe(false);
+    expect(losing.body.runs).toEqual([]);
+    expect(
+      (
+        await api(piKey, 'POST', `/api/machine-runs/${run.id}/claim`, {
+          connectorInstanceId: 'instance-old',
+        })
+      ).status,
+    ).toBe(409);
+
+    const winning = await api(piKey, 'POST', `/api/machines/${machineId}/heartbeat`, {
+      connectorInstanceId: 'instance-new',
+    });
+    expect(winning.body.connectorInstanceActive).toBe(true);
+    expect(winning.body.runs.map((r: { taskId: string }) => r.taskId)).toEqual([taskId]);
+    const claimed = await api(piKey, 'POST', `/api/machine-runs/${run.id}/claim`, {
+      connectorInstanceId: 'instance-new',
+    });
+    expect(claimed.status).toBe(200);
+    expect(claimed.body.run.claimedInstanceId).toBe('instance-new');
+    const started = await api(piKey, 'POST', `/api/machine-runs/${run.id}/report`, {
+      outcome: 'started',
+      processId: 'lane-new',
+      connectorInstanceId: 'instance-new',
+    });
+    expect(started.status).toBe(200);
+
+    const newest = await register(piKey, { ...duplicate, connectorInstanceId: 'instance-newest' });
+    expect(newest.body.machine.activeConnectorInstanceId).toBe('instance-newest');
+    expect(newest.body.runs).toEqual([]);
+    expect(
+      (
+        await api(piKey, 'POST', `/api/machine-runs/${run.id}/report`, {
+          outcome: 'cancelled',
+          processId: 'lane-new',
+          connectorInstanceId: 'instance-new',
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      (
+        await api(piKey, 'POST', `/api/machine-runs/${run.id}/report`, {
+          outcome: 'failed',
+          error: 'wrong instance',
+          connectorInstanceId: 'instance-newest',
+        })
+      ).status,
+    ).toBe(409);
+
+    const expired = new Date(Date.now() - ONLINE_MS - 1000);
+    await h.ctx.db
+      .update(machineConnectorInstances)
+      .set({ lastSeenAt: expired })
+      .where(eq(machineConnectorInstances.instanceId, 'instance-newest'));
+    const fallback = await api(piKey, 'POST', `/api/machines/${machineId}/heartbeat`, {
+      connectorInstanceId: 'instance-new',
+    });
+    expect(fallback.body.connectorInstanceActive).toBe(true);
+    expect(fallback.body.machine.activeConnectorInstanceId).toBe('instance-new');
+
+    await api(alice, 'POST', `/api/tasks/${taskId}/end`, {});
+    expect(
+      (await api(alice, 'DELETE', `/api/workspaces/${workspaceId}/machines/${machineId}`)).status,
+    ).toBe(200);
+
+    const raced = { ...duplicate, name: 'race-laptop' };
+    const [raceOld, raceNew] = await Promise.all([
+      register(piKey, { ...raced, connectorInstanceId: 'instance-race-old' }),
+      register(piKey, { ...raced, connectorInstanceId: 'instance-race-new' }),
+    ]);
+    expect(raceOld.status).toBe(200);
+    expect(raceNew.status).toBe(200);
+    expect(raceOld.body.machine.id).toBe(raceNew.body.machine.id);
+    const raceOldBeat = await api(
+      piKey,
+      'POST',
+      `/api/machines/${raceOld.body.machine.id}/heartbeat`,
+      {
+        connectorInstanceId: 'instance-race-old',
+      },
+    );
+    const raceNewBeat = await api(
+      piKey,
+      'POST',
+      `/api/machines/${raceOld.body.machine.id}/heartbeat`,
+      {
+        connectorInstanceId: 'instance-race-new',
+      },
+    );
+    expect([
+      raceOldBeat.body.connectorInstanceActive,
+      raceNewBeat.body.connectorInstanceActive,
+    ]).toContain(true);
+    expect([
+      raceOldBeat.body.connectorInstanceActive,
+      raceNewBeat.body.connectorInstanceActive,
+    ]).toContain(false);
+    expect(raceOldBeat.body.machine.activeConnectorInstanceId).toBe(
+      raceNewBeat.body.machine.activeConnectorInstanceId,
+    );
+    expect(
+      (
+        await api(
+          alice,
+          'DELETE',
+          `/api/workspaces/${workspaceId}/machines/${raceOld.body.machine.id}`,
+        )
       ).status,
     ).toBe(200);
   });
