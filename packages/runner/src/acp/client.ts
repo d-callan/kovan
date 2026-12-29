@@ -18,7 +18,10 @@ export class AcpConnection {
   /** Resolves with an error message unless the process exits cleanly. */
   readonly exited: Promise<string | undefined>;
   private next = 0;
-  private readonly calls = new Map<number, { resolve: (r: Json) => void; reject: (e: Error) => void }>();
+  private readonly calls = new Map<
+    number,
+    { resolve: (r: Json) => void; reject: (e: Error) => void }
+  >();
   private notifyHandler: (method: string, params: Json) => void = () => undefined;
   private requestHandler: (method: string, params: Json) => Promise<unknown> = () => {
     throw new Error('no server-request handler');
@@ -39,7 +42,13 @@ export class AcpConnection {
     const run = runJsonLines(
       binary,
       args,
-      { cwd: options.cwd, pathEnv: options.pathEnv, name: options.name, input: true, env: options.env ?? {} },
+      {
+        cwd: options.cwd,
+        pathEnv: options.pathEnv,
+        name: options.name,
+        input: true,
+        env: options.env ?? {},
+      },
       (m) => void this.dispatch(m as Json),
     );
     this.child = run.child;

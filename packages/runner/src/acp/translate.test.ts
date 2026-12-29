@@ -2,7 +2,11 @@ import type { AgentEvent } from '@kovan/harness';
 import { describe, expect, it } from 'vitest';
 import { AcpUpdateTranslator } from './translate.js';
 
-function harness(): { events: AgentEvent[]; push: (u: Record<string, unknown>) => void; t: AcpUpdateTranslator } {
+function harness(): {
+  events: AgentEvent[];
+  push: (u: Record<string, unknown>) => void;
+  t: AcpUpdateTranslator;
+} {
   const events: AgentEvent[] = [];
   const t = new AcpUpdateTranslator('turn-1', '/repo', 'devin · default', (e) => events.push(e));
   return { events, t, push: (u) => t.push(u) };
@@ -14,10 +18,9 @@ describe('AcpUpdateTranslator', () => {
     push({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'hello' } });
     push({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'hmm' } });
     push({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ' world' } });
-    expect(events.filter((e) => e.type === 'text').map((e) => (e as { text: string }).text)).toEqual([
-      'hello',
-      ' world',
-    ]);
+    expect(
+      events.filter((e) => e.type === 'text').map((e) => (e as { text: string }).text),
+    ).toEqual(['hello', ' world']);
     expect(events.find((e) => e.type === 'reasoning')).toMatchObject({ text: 'hmm' });
     expect(events[0]).toMatchObject({ type: 'turn_start', model: 'devin · default' });
   });
@@ -43,7 +46,11 @@ describe('AcpUpdateTranslator', () => {
       name: 'shell',
       summary: 'Run pnpm test',
     });
-    expect(events.find((e) => e.type === 'tool_end')).toMatchObject({ id: 'tc1', ok: true, output: 'ok' });
+    expect(events.find((e) => e.type === 'tool_end')).toMatchObject({
+      id: 'tc1',
+      ok: true,
+      output: 'ok',
+    });
   });
 
   it('uses devin vendor metadata for MCP tool names when present', () => {
@@ -79,13 +86,25 @@ describe('AcpUpdateTranslator', () => {
     expect(events.find((e) => e.type === 'usage')).toMatchObject({
       model: 'devin · default',
       estimated: false,
-      usage: { promptTokens: 50, completionTokens: 10, cachedTokens: 5, reasoningTokens: 2, cost: null },
+      usage: {
+        promptTokens: 50,
+        completionTokens: 10,
+        cachedTokens: 5,
+        reasoningTokens: 2,
+        cost: null,
+      },
     });
   });
 
   it('finish closes open tools and is exactly-once', () => {
     const { events, push, t } = harness();
-    push({ sessionUpdate: 'tool_call', toolCallId: 'tc9', kind: 'execute', status: 'in_progress', title: 'x' });
+    push({
+      sessionUpdate: 'tool_call',
+      toolCallId: 'tc9',
+      kind: 'execute',
+      status: 'in_progress',
+      title: 'x',
+    });
     t.finish('error', 'died');
     t.finish('error', 'died again');
     const ends = events.filter((e) => e.type === 'turn_end');

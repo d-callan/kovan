@@ -176,6 +176,12 @@ export class AcpUpdateTranslator {
     if (!this.started) this.start();
     for (const id of this.open) this.emit({ type: 'tool_end', id, ok: false, output: '' });
     this.open.clear();
-    this.emit({ type: 'turn_end', turnId: this.turnId, reason, cost: 0, ...(error ? { error } : {}) });
+    this.emit({
+      type: 'turn_end',
+      turnId: this.turnId,
+      reason,
+      cost: 0,
+      ...(error ? { error } : {}),
+    });
   }
 }

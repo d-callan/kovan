@@ -55,8 +55,8 @@ Devin is an **ACP server** (`devin acp`). Doc-confirmed facts:
 
 ## Steering summary for both harnesses
 
-| path | steering mechanism | confidence |
-|---|---|---|
-| `devin acp` | `/btw` slash command or mid-turn `session/prompt` | doc-suggested, **[RUNTIME]** |
-| `agy acp` | mid-turn `session/prompt` | unknown, **[RUNTIME]** |
-| `agy --input-format stream-json` | none — docs say wait for `result` before next prompt | doc-confirmed absent |
+| path                             | steering mechanism                                   | confidence                   |
+| -------------------------------- | ---------------------------------------------------- | ---------------------------- |
+| `devin acp`                      | `/btw` slash command or mid-turn `session/prompt`    | doc-suggested, **[RUNTIME]** |
+| `agy acp`                        | mid-turn `session/prompt`                            | unknown, **[RUNTIME]**       |
+| `agy --input-format stream-json` | none — docs say wait for `result` before next prompt | doc-confirmed absent         |
