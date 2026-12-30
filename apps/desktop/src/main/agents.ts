@@ -73,6 +73,7 @@ import {
 } from '../shared/limits.js';
 import type { Settings } from '../shared/settings.js';
 import type { AgentLimits } from './agentLimits.js';
+import type { ExperimentPublishResult } from './experimentPublish.js';
 import { AcpRunner, AGY_SPEC, DEVIN_SPEC } from './harnesses/acp.js';
 import { ClaudeCodeRunner } from './harnesses/claudeCode.js';
 import { CodexRunner, type McpServerSpec } from './harnesses/codex.js';
@@ -200,6 +201,10 @@ interface Live {
   routingUsage?: Extract<AgentEvent, { type: 'usage' }>;
   /** Work this agent handed to subagents (delegate_task), and going on when it ends. */
   delegations?: Delegations;
+  /** A turn end already waiting on experiment publication; guards against re-entry. */
+  experimentPublishStarted?: boolean;
+  /** Publication is part of the turn: reply capture and new work must wait for it. */
+  experimentPublishing?: boolean;
 }
 
 /** Whose account a conversation's turns are billed to, in words for the turn's footer. */
@@ -248,6 +253,8 @@ export interface AgentHost {
   team: Pick<TeamTools, 'harnessTools' | 'turnNote'> & Partial<Pick<TeamTools, 'checkWrite'>>;
   /** Pushes a checkpoint snapshot of the checkout for a session lane (null without a remote). */
   snapshot(session: SessionLink, root: string): Promise<{ sha: string; ref: string } | null>;
+  /** Publishes an experiment lane's finished output before its turn end is announced. */
+  publishExperiment?(session: SessionLink, root: string): Promise<ExperimentPublishResult | null>;
   /** Sends a session lane's events to the team (Brain), with the files they changed. */
   mirror(
     session: SessionLink,
@@ -797,7 +804,9 @@ export class AgentManager {
   }
 
   private isRunning(live: Live): boolean {
-    return Boolean(live.agent?.running || live.external?.running || live.preparing);
+    return Boolean(
+      live.agent?.running || live.external?.running || live.preparing || live.experimentPublishing,
+    );
   }
 
   /** KOVAN.md's "Before Build" commands, when this conversation hasn't run them yet. */
@@ -1418,13 +1427,69 @@ export class AgentManager {
     };
   }
 
+  /**
+   * Experiment output must exist on the stable branch before the turn end reaches the server:
+   * that turn end is what closes the machine run and posts the agent's reply. Publication events
+   * are emitted first, so the server can include an honest warning when publishing failed.
+   */
+  private prepareExperimentPublish(
+    live: Live,
+    event: Extract<ConversationEvent, { type: 'turn_end' }>,
+  ): boolean {
+    const session = live.stored.session;
+    if (
+      !session?.experimentId ||
+      !session.branch ||
+      !this.host.publishExperiment ||
+      live.experimentPublishStarted
+    )
+      return false;
+    live.experimentPublishStarted = true;
+    live.experimentPublishing = true;
+    const root = live.stored.root;
+    const finish = (result: ExperimentPublishResult | null) => {
+      if (result) {
+        if (!result.ok)
+          this.onAgentEvent(live, {
+            type: 'notice',
+            tone: 'warn',
+            text: `Kovan could not publish the experiment files to ${result.branch}: ${result.error ?? 'unknown error'}`,
+          });
+        this.onAgentEvent(live, {
+          type: 'experiment_publish',
+          ok: result.ok,
+          branch: result.branch,
+          commit: result.commit,
+          error: result.error,
+        });
+      }
+      live.experimentPublishing = false;
+      this.onAgentEvent(live, event);
+    };
+    void this.host
+      .publishExperiment(session, root)
+      .then(finish)
+      .catch((error: unknown) =>
+        finish({
+          ok: false,
+          branch: session.branch!,
+          commit: null,
+          capturedWork: false,
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
+    return true;
+  }
+
   private onAgentEvent(live: Live, event: ConversationEvent): void {
     const s = live.stored;
+    if (event.type === 'turn_end' && this.prepareExperimentPublish(live, event)) return;
     // An edit being typed: shown live, not kept (the finished edit is in the tool row).
     if (event.type === 'tool_progress') {
       this.emit(live, event);
       return;
     }
+    if (event.type === 'turn_start') live.experimentPublishStarted = false;
     s.events.push(event);
     s.updatedAt = Date.now();
     // Auto's classifier call belongs to the turn it routed.
@@ -1922,6 +1987,17 @@ export class AgentManager {
       touchedFiles: [...touched].slice(0, 30),
       reason,
     };
+  }
+
+  /** The publication failure belonging to this lane's latest turn, for connector reply fallback. */
+  lanePublicationWarning(conversationId: string): string | null {
+    const events = this.live.get(conversationId)?.stored.events ?? [];
+    const turnStart = events.findLastIndex((e) => e.type === 'turn_start');
+    const publication = events
+      .slice(turnStart + 1)
+      .findLast((e) => e.type === 'experiment_publish');
+    if (!publication || publication.type !== 'experiment_publish' || publication.ok) return null;
+    return publication.error ?? 'unknown error';
   }
 
   /** Whether a conversation has a turn running now. */

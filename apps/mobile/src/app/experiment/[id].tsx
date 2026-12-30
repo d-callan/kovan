@@ -178,6 +178,9 @@ export default function ExperimentScreen() {
                   <T muted mono style={styles.directory}>
                     {experiment.directory}
                   </T>
+                  <T muted mono style={styles.directory}>
+                    {t('Branch')}: experiment/{experiment.directory}
+                  </T>
                   {participantNames ? (
                     <T muted style={styles.participants}>
                       {participantNames}
@@ -185,7 +188,7 @@ export default function ExperimentScreen() {
                   ) : null}
                   <T muted style={styles.explain}>
                     {t(
-                      'This directory is free-form. Ask an agent to write notes or scripts there, or to run them when that is useful.',
+                      'This directory is free-form. Agents can write notes, scripts, data, and results there and run them. Kovan publishes the experiment branch when an agent finishes; failed publication is reported in the conversation.',
                     )}
                   </T>
                 </View>

@@ -217,6 +217,8 @@ export class LaneFlow {
       id: session.id,
       workspaceId: session.workspaceId,
       title: session.title,
+      branch: session.branch,
+      experimentId: session.experimentId ?? null,
     };
     return (
       (await ctx.agents!.laneOf(root, session.id)) ??

@@ -659,8 +659,9 @@ export const tr: Readonly<Record<string, string>> = {
   Experiment: 'Deney',
   archived: 'arşivlendi',
   Archive: 'Arşivle',
-  'This directory is free-form. Ask an agent to write notes or scripts there, or to run them when that is useful.':
-    'Bu dizin serbest biçimlidir. Bir ajanstan oraya notlar ya da betikler yazmasını ya da yararlı olduğunda onları çalıştırmasını isteyin.',
+  'This directory is free-form. Agents can write notes, scripts, data, and results there and run them. Kovan publishes the experiment branch when an agent finishes; failed publication is reported in the conversation.':
+    'Bu dizin serbest biçimlidir. Ajanlar oraya notlar, betikler, veriler ve sonuçlar yazıp bunları çalıştırabilir. Kovan bir ajan bitirdiğinde deney dalını yayımlar; yayımlama başarısız olursa bu konuşmada bildirilir.',
+  Branch: 'Dal',
   '{name} asked to borrow {agent}': '{name}, {agent} ajanını ödünç almak istedi',
   'Experiment: {title}': 'Deney: {title}',
   'Approving lets your agent work in that experiment on your machine. You do not get access to the rest of the experiment.':
@@ -678,8 +679,8 @@ export const tr: Readonly<Record<string, string>> = {
   'Experiments are free-form spaces for trying ideas before they become projects.':
     'Deneyler, fikirlerin proje olmadan önce serbestçe denendiği alanlardır.',
   'Choose an experiments repository': 'Bir deney deposu seçin',
-  'Experiment directories live there. People and agents can shape each directory freely.':
-    'Deney dizinleri orada yaşar. İnsanlar ve ajanlar her dizini serbestçe şekillendirebilir.',
+  'Experiment directories live there on experiment branches. People and agents can shape each directory freely.':
+    'Deney dizinleri orada deney dallarında yaşar. İnsanlar ve ajanlar her dizini serbestçe şekillendirebilir.',
   'Ask an organization owner or admin to choose an experiments repository.':
     'Bir organizasyon sahibinden ya da yöneticisinden deney deposu seçmesini isteyin.',
   'New experiment': 'Yeni deney',

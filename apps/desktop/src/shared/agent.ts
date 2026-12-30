@@ -27,6 +27,14 @@ export type ConversationEvent =
   | { type: 'mode'; mode: PermissionMode }
   /** A checkpoint of the checkout, pushed to the person's remote for whoever takes over. */
   | { type: 'snapshot'; sha: string; ref: string }
+  /** Kovan published an experiment lane's output to its stable branch, or failed honestly. */
+  | {
+      type: 'experiment_publish';
+      ok: boolean;
+      branch: string;
+      commit: string | null;
+      error: string | null;
+    }
   /** The account ran out: the lane waits for someone to take over. */
   | { type: 'limit_hit'; reason: string }
   /** Another agent took the conversation over (its account ran out, or the person switched). */
@@ -146,6 +154,9 @@ export interface SessionLink {
   id: string;
   workspaceId: string;
   title: string;
+  /** Experiment execution metadata, when this lane is an experiment's internal presence. */
+  branch?: string | null;
+  experimentId?: string | null;
 }
 
 export interface Conversation extends ConversationSummary, ConversationConfig {

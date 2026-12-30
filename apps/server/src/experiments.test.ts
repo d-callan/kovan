@@ -535,7 +535,9 @@ describe('experiment agents', () => {
     });
     expect((await api(collaborator.token, 'GET', `/api/tasks/${session!.id}`)).status).toBe(404);
     expect((await api(member.token, 'GET', `/api/tasks/${session!.id}`)).status).toBe(404);
-    expect((await api(alice.token, 'GET', `/api/tasks/${session!.id}`)).status).toBe(404);
+    // The executor's owner can use execution transport while the run is active; other
+    // participants and unrelated credentials cannot widen into the internal room through it.
+    expect((await api(alice.token, 'GET', `/api/tasks/${session!.id}`)).status).toBe(200);
     expect((await api(machineKey, 'GET', `/api/tasks/${session!.id}`)).status).toBe(200);
     const readOnlyKey = (
       await api(alice.token, 'POST', `/api/workspaces/${experimentsWorkspaceId}/api-keys`, {
@@ -665,6 +667,132 @@ describe('experiment agents', () => {
       .select({ instructions: machineRuns.instructions })
       .from(machineRuns);
     expect(instructions.some((r) => r.instructions?.includes('review the result too?'))).toBe(true);
+  });
+
+  it('carries experiment publication failures into server-captured replies, even after restart', async () => {
+    const created = await api(alice.token, 'POST', `/api/orgs/${alice.orgId}/experiments`, {
+      title: 'Publication visibility',
+      summary: 'Prove output publication failure is visible.',
+    });
+    expect(created.status).toBe(201);
+    const experimentId = created.body.experiment.id as string;
+    const agent = await api(alice.token, 'POST', `/api/workspaces/${personaWorkspaceId}/agents`, {
+      name: 'Publish Witness',
+      model: 'default',
+      instructions: 'Report concrete output paths.',
+    });
+    expect(agent.status).toBeLessThan(300);
+    const machineKey = (
+      await api(alice.token, 'POST', `/api/workspaces/${experimentsWorkspaceId}/api-keys`, {
+        name: 'publication-laptop',
+        scopes: ['machine'],
+      })
+    ).body.token as string;
+    const machine = await api(
+      machineKey,
+      'POST',
+      `/api/workspaces/${experimentsWorkspaceId}/machines`,
+      {
+        name: 'publication-laptop',
+        platform: 'linux-x64',
+        slots: 2,
+        agents: [{ name: 'antigravity', version: '1.0.0', ready: true, works: true, resume: true }],
+        repos: [{ remote: 'github.com/acme/experiments', path: '/home/alice/experiments' }],
+      },
+    );
+    expect(machine.status).toBe(200);
+
+    const mentionText = '@Publish Witness write and run the publication probe.';
+    const mention = await api(alice.token, 'POST', `/api/experiments/${experimentId}/messages`, {
+      body: mentionText,
+    });
+    expect(mention.status).toBe(201);
+    await new Promise((r) => setTimeout(r, 400));
+    const heartbeat = await api(
+      machineKey,
+      'POST',
+      `/api/machines/${machine.body.machine.id}/heartbeat`,
+      { slots: 2 },
+    );
+    expect(heartbeat.status).toBe(200);
+    const handed = (heartbeat.body.runs as { id: string; instructions?: string }[]).find((r) =>
+      r.instructions?.includes('publication probe'),
+    );
+    expect(handed).toBeTruthy();
+    expect((await api(machineKey, 'POST', `/api/machine-runs/${handed!.id}/claim`)).status).toBe(
+      200,
+    );
+    expect(
+      (
+        await api(machineKey, 'POST', `/api/machine-runs/${handed!.id}/report`, {
+          outcome: 'started',
+          processId: 'publish-process',
+        })
+      ).status,
+    ).toBe(200);
+
+    const [runRow] = await h.ctx.db
+      .select()
+      .from(machineRuns)
+      .where(eq(machineRuns.id, handed!.id));
+    expect(
+      (await api(alice.token, 'POST', `/api/tasks/${runRow!.taskId}/join`, { mode: 'join' }))
+        .status,
+    ).toBe(200);
+    const laneSocket = await connect(h, alice.token);
+    await laneSocket.waitFor((m) => m.type === 'welcome');
+    laneSocket.send({ type: 'task.subscribe', taskId: runRow!.taskId });
+    await laneSocket.waitFor((m) => m.type === 'task.snapshot');
+    laneSocket.send({
+      type: 'lane.events',
+      taskId: runRow!.taskId,
+      events: [
+        {
+          type: 'turn_start',
+          turnId: 'publish-turn',
+          model: 'default',
+          processId: 'publish-process',
+        },
+        { type: 'text', text: 'I wrote probe.py and results.txt in the experiment directory.' },
+        {
+          type: 'experiment_publish',
+          ok: false,
+          branch: 'experiment/publication-visibility-test',
+          commit: null,
+          error: 'non-fast-forward; rebase conflicts in notes.md',
+        },
+      ],
+    });
+    await laneSocket.waitFor((m) => m.type === 'lane.events');
+    // Restart-style loss of in-memory lane state: the stored publication event must still make
+    // the warning part of the experiment reply when the later turn end closes the machine run.
+    await h.ctx.sessions.flushAll();
+    (h.ctx.sessions as unknown as { lanes: Map<string, Map<string, unknown>> }).lanes.clear();
+    laneSocket.send({
+      type: 'lane.events',
+      taskId: runRow!.taskId,
+      events: [
+        { type: 'turn_end', turnId: 'publish-turn', reason: 'done', processId: 'publish-process' },
+      ],
+    });
+    let answer: { body: string; userId: string } | undefined;
+    for (let i = 0; i < 20 && !answer; i++) {
+      const messages = await api(alice.token, 'GET', `/api/experiments/${experimentId}/messages`);
+      answer = (messages.body.messages as { body: string; userId: string }[]).find((m) =>
+        m.body.includes('results.txt'),
+      );
+      if (!answer) await new Promise((r) => setTimeout(r, 100));
+    }
+    expect(answer).toBeTruthy();
+    expect(answer!.userId).toBe(agent.body.agent.id);
+    expect(answer!.body).toContain('Kovan could not publish the experiment files');
+    expect(answer!.body).toContain('non-fast-forward; rebase conflicts in notes.md');
+    const [closed] = await h.ctx.db
+      .select()
+      .from(machineRuns)
+      .where(eq(machineRuns.id, handed!.id));
+    expect(closed).toMatchObject({ status: 'succeeded', endReason: 'replied' });
+    laneSocket.close();
   });
 
   it('does not delete the experiments workspace out from under experiment history', async () => {

@@ -125,6 +125,7 @@ function connector(
     },
     laneRunning: () => state.running,
     laneReply: () => (state as { reply?: string | null }).reply ?? null,
+    lanePublishWarning: () => (state as { publishWarning?: string | null }).publishWarning ?? null,
     laneId: () => (state.running ? 'lane-1' : null),
     stopLane: () => {
       (state as { stops?: number }).stops = ((state as { stops?: number }).stops ?? 0) + 1;
@@ -524,6 +525,35 @@ describe('machine connector', () => {
       // Posted once: later idle ticks do not repost.
       await c.tick();
       expect(requests.filter((r) => r.path === '/api/machine-runs/r1/reply')).toHaveLength(1);
+    } finally {
+      kind.kind = 'task';
+    }
+  });
+
+  it('includes experiment publication failure in the connector fallback reply', async () => {
+    const requests: { method: string; path: string; body?: unknown }[] = [];
+    const checkout = vi.fn(async (_session: Task) => '/tmp/session-checkout');
+    const state = {
+      running: false,
+      reply: null as string | null,
+      publishWarning: null as string | null,
+    };
+    const c = connector(requests, checkout, true, [], state);
+    const kind = session as { kind?: string };
+    kind.kind = 'planning';
+    try {
+      await c.tick();
+      state.running = false;
+      state.reply = 'I wrote results.txt in the experiment directory.';
+      state.publishWarning = 'non-fast-forward; rebase conflicts in notes.md';
+      await c.tick();
+      const reply = requests.find((r) => r.path === '/api/machine-runs/r1/reply');
+      expect((reply?.body as { text?: string } | undefined)?.text).toContain(
+        'I wrote results.txt in the experiment directory.',
+      );
+      expect((reply?.body as { text?: string } | undefined)?.text).toContain(
+        'Kovan could not publish the experiment files: non-fast-forward; rebase conflicts in notes.md',
+      );
     } finally {
       kind.kind = 'task';
     }

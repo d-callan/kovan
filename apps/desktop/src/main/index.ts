@@ -17,6 +17,7 @@ import { MachineConnector } from './machineConnector.js';
 import { persistentConnectorInstanceId } from './connectorInstanceId.js';
 import { connectRepo, isConnected } from './repoSetup.js';
 import { GithubClient } from './github.js';
+import { publishExperimentWork } from './experimentPublish.js';
 import { SessionCheckouts } from '@kovan/runner';
 import { SessionSync } from './sessionSync.js';
 import { SubagentRunner } from '@kovan/runner';
@@ -334,6 +335,13 @@ machineConnector = new MachineConnector({
     }
     return null;
   },
+  lanePublishWarning: (taskId) => {
+    for (const ctx of contexts.values()) {
+      const id = ctx.agents?.laneConversation(taskId);
+      if (id) return ctx.agents!.lanePublicationWarning(id);
+    }
+    return null;
+  },
   laneId: (taskId) => flow.laneId(taskId),
   stopLane: (taskId) => flow.stop(taskId),
   appVersion: app.getVersion(),
@@ -646,6 +654,10 @@ async function createWindow(folder: string | null = null): Promise<BrowserWindow
         snapshotRef(session.id, me.id),
         `Kovan snapshot: ${me.name} in "${session.title}"`,
       );
+    },
+    publishExperiment: async (session, root) => {
+      if (!session.experimentId || !session.branch) return null;
+      return publishExperimentWork(root, session.branch);
     },
     mirror: (session, event, touched, root, conversationId) => {
       if (brain.status().signedIn) {

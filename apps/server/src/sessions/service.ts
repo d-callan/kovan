@@ -90,6 +90,8 @@ interface LaneLive {
   buffer: LaneEvent[];
   /** The agent text accumulated in the current turn, for server-side planning replies. */
   replyText: string;
+  /** The experiment publication failure reported before the current turn ended, if any. */
+  publishWarning: string | null;
   /** The next chunk number; loaded from the database on first use. */
   nextSeq: number | null;
 }
@@ -217,7 +219,14 @@ export class TaskService {
     if (!lane)
       byUser.set(
         userId,
-        (lane = { state: 'idle', model: null, buffer: [], replyText: '', nextSeq: null }),
+        (lane = {
+          state: 'idle',
+          model: null,
+          buffer: [],
+          replyText: '',
+          publishWarning: null,
+          nextSeq: null,
+        }),
       );
     return lane;
   }
@@ -239,7 +248,7 @@ export class TaskService {
     return user?.kind === 'service';
   }
 
-  /** Machine connectors may read experiment execution tasks only for work actually assigned to their machine credential. */
+  /** Execution transport may read experiment tasks only while work is actively assigned to their machine. */
   private async experimentExecutionAccess(taskId: string, userId: string): Promise<boolean> {
     const [row] = await this.db
       .select({ id: machineRuns.id })
@@ -248,7 +257,7 @@ export class TaskService {
       .where(
         and(
           eq(machineRuns.taskId, taskId),
-          eq(machines.userId, userId),
+          or(eq(machines.userId, userId), eq(machines.ownerId, userId)),
           inArray(machineRuns.status, ['queued', 'claimed', 'running']),
         ),
       )
@@ -592,6 +601,7 @@ export class TaskService {
         id: r.id,
         workspaceId: r.workspaceId,
         projectId: r.projectId,
+        experimentId: r.experimentId,
         kind: r.kind,
         title: r.title,
         detail: r.detail,
@@ -1627,6 +1637,7 @@ export class TaskService {
     reason: string,
     replyText: string,
     errorText: string | null,
+    publishWarning: string | null,
     processId: string | null,
     turnId: string | null,
   ): Promise<void> {
@@ -1656,6 +1667,7 @@ export class TaskService {
     // The live lane normally has the whole turn in memory. After a server restart it does not,
     // so fall back to the encrypted transcript chunks already flushed for that lane.
     let text = replyText;
+    let publicationFailure = publishWarning;
     if (!text) {
       const stored = await this.readChunks(row.id);
       const events = stored.get(laneUserId) ?? [];
@@ -1664,11 +1676,15 @@ export class TaskService {
       );
       // If the restart lost even this turn's start event, do not mistake the previous turn's
       // reply for this answer: close visibly as reply-less instead.
-      text = events
-        .slice(turnStart < 0 ? events.length : turnStart + 1)
+      const turnEvents = events.slice(turnStart < 0 ? events.length : turnStart + 1);
+      text = turnEvents
         .flatMap((e) => (e.type === 'text' && typeof e['text'] === 'string' ? [e['text']] : []))
         .join('')
         .slice(0, 20_000);
+      const publication = turnEvents.findLast((e) => e.type === 'experiment_publish');
+      if (!publicationFailure && publication?.['ok'] === false)
+        publicationFailure =
+          typeof publication['error'] === 'string' ? publication['error'].slice(0, 1000) : null;
     }
     const reply = text.trim();
     const cancelled = Boolean(run.cancellationRequestedAt) || reason === 'stopped';
@@ -1705,9 +1721,13 @@ export class TaskService {
         projectId: row.projectId,
         experimentId: row.experimentId,
         agentUserId: run.agentUserId,
-        body: failed
-          ? `Kovan could not complete this planning run: ${failure}`
-          : reply.slice(0, 20_000),
+        body:
+          (failed
+            ? `Kovan could not complete this planning run: ${failure}`
+            : reply.slice(0, 20_000)) +
+          (publicationFailure
+            ? `\n\nKovan could not publish the experiment files: ${publicationFailure}`
+            : ''),
       });
     } catch (error) {
       this.log(`planning run ${run.id} notice: ${String(error)}`);
@@ -1752,6 +1772,7 @@ export class TaskService {
           lane.state = 'running';
           lane.model = typeof e['model'] === 'string' ? e['model'] : lane.model;
           lane.replyText = '';
+          lane.publishWarning = null;
           changed = true;
           await this.executionStarted(taskId);
           // A new turn in the lane: whatever it was waiting for is over.
@@ -1985,6 +2006,11 @@ export class TaskService {
             );
           break;
         }
+        case 'experiment_publish': {
+          lane.publishWarning =
+            e['ok'] === false && typeof e['error'] === 'string' ? e['error'].slice(0, 1000) : null;
+          break;
+        }
         case 'turn_end': {
           lane.state = 'idle';
           changed = true;
@@ -1997,6 +2023,7 @@ export class TaskService {
             reason,
             lane.replyText,
             typeof e['error'] === 'string' ? e['error'] : null,
+            lane.publishWarning,
             typeof e['processId'] === 'string' ? e['processId'] : null,
             typeof e['turnId'] === 'string' ? e['turnId'] : null,
           );

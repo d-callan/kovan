@@ -26,6 +26,8 @@ export interface MachineConnectorDeps {
   laneRunning(taskId: string): boolean;
   /** The lane's latest complete agent text for a session, when one is live here. */
   laneReply(taskId: string): string | null;
+  /** The experiment publication failure for the lane's latest turn, when one is live here. */
+  lanePublishWarning?(taskId: string): string | null;
   /** The local lane process/conversation id for a session, when it is live here. */
   laneId(taskId: string): string | null;
   /** Stops the local lane process for a session, when it is live here. */
@@ -372,9 +374,13 @@ export class MachineConnector {
       this.awaitingReply.delete(taskId);
       const text = this.deps.laneReply(taskId)?.trim();
       if (!text) continue;
+      const publishWarning = this.deps.lanePublishWarning?.(taskId);
+      const reply = publishWarning
+        ? `${text}\n\nKovan could not publish the experiment files: ${publishWarning}`
+        : text;
       try {
         await this.deps.request('POST', `/api/machine-runs/${pending.runId}/reply`, {
-          text: text.slice(0, 20000),
+          text: reply.slice(0, 20000),
           connectorInstanceId: instanceId,
         });
       } catch (error) {

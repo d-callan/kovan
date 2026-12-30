@@ -110,6 +110,8 @@ export const TaskSchema = z.object({
   id: z.string(),
   workspaceId: z.string(),
   projectId: z.string().nullable().default(null),
+  /** Organization-scoped experiment this internal execution belongs to, when it does. */
+  experimentId: z.string().nullable().optional(),
   /** task: implementation work; planning: a project's continuous planning presence. */
   kind: z.enum(['task', 'planning']).default('task'),
   title: z.string(),

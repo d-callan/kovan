@@ -130,7 +130,7 @@ export default function ExperimentsScreen() {
                 <T style={styles.cardTitle}>{t('Choose an experiments repository')}</T>
                 <T muted style={styles.cardText}>
                   {t(
-                    'Experiment directories live there. People and agents can shape each directory freely.',
+                    'Experiment directories live there on experiment branches. People and agents can shape each directory freely.',
                   )}
                 </T>
                 {canAdministerOrg(org.role) ? (
