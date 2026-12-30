@@ -401,6 +401,9 @@ export const projectAgentRequests = pgTable(
   (t) => [
     index('project_agent_requests_owner').on(t.ownerId, t.status),
     index('project_agent_requests_project').on(t.projectId, t.createdAt),
+    uniqueIndex('project_agent_requests_pending_agent')
+      .on(t.projectId, t.agentUserId)
+      .where(sql`status = 'pending'`),
   ],
 );
 
@@ -546,6 +549,9 @@ export const experimentAgentRequests = pgTable(
   (t) => [
     index('experiment_agent_requests_owner').on(t.ownerId, t.status),
     index('experiment_agent_requests_experiment').on(t.experimentId, t.createdAt),
+    uniqueIndex('experiment_agent_requests_pending_agent')
+      .on(t.experimentId, t.agentUserId)
+      .where(sql`status = 'pending'`),
   ],
 );
 
@@ -1456,5 +1462,36 @@ export const machineRuns = pgTable(
       .on(t.taskId)
       .where(sql`status in ('queued', 'claimed', 'running')`),
     index('machine_runs_machine_status').on(t.machineId, t.status, t.updatedAt),
+  ],
+);
+
+/**
+ * Mentions that arrive while a continuous planning presence already has an open run. These are
+ * deliberately not merged into the live run's instructions: every mention is preserved in order
+ * and promoted into its own machine run after the current execution closes.
+ */
+export const machineRunQueue = pgTable(
+  'machine_run_queue',
+  {
+    id: id(),
+    taskId: uuid('task_id')
+      .notNull()
+      .references(() => tasks.id, { onDelete: 'cascade' }),
+    machineId: uuid('machine_id')
+      .notNull()
+      .references(() => machines.id, { onDelete: 'cascade' }),
+    instructions: text('instructions').notNull(),
+    harness: text('harness'),
+    model: text('model'),
+    agentUserId: uuid('agent_user_id').references(() => users.id, { onDelete: 'set null' }),
+    // Sequence order is assigned at insertion time. Timestamp order is not sufficient here:
+    // concurrent transactions can wait on the advisory lock and still carry their original
+    // transaction-start timestamps, which is not necessarily the order they acquired the lock.
+    position: bigserial('position', { mode: 'number' }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('machine_run_queue_task_position').on(t.taskId, t.position),
+    index('machine_run_queue_machine_position').on(t.machineId, t.position),
   ],
 );

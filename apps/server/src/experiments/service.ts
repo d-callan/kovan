@@ -386,13 +386,16 @@ export class Experiments {
         )
         .limit(1);
       if (existing) continue;
-      await this.db.insert(experimentAgentRequests).values({
-        experimentId,
-        messageId,
-        requesterId,
-        agentUserId: agent.id,
-        ownerId: agent.ownerId,
-      });
+      await this.db
+        .insert(experimentAgentRequests)
+        .values({
+          experimentId,
+          messageId,
+          requesterId,
+          agentUserId: agent.id,
+          ownerId: agent.ownerId,
+        })
+        .onConflictDoNothing();
     }
   }
 

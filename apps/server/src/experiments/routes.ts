@@ -6,10 +6,11 @@ import {
 } from '@kovan/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { requireUser } from '../auth/guard.js';
 import type { AppContext } from '../context.js';
-import { aiAgents, machineRuns, taskParticipants, users, workspaces } from '../db/schema.js';
+import { enqueueOrStartMachineRun } from '../machineRunQueue.js';
+import { aiAgents, taskParticipants, users, workspaces } from '../db/schema.js';
 
 const OrgParams = z.object({ id: z.string().uuid() });
 const ExperimentParams = z.object({ id: z.string().uuid() });
@@ -71,13 +72,6 @@ async function dispatchOne(
       .select({ repoUrl: workspaces.repoUrl })
       .from(workspaces)
       .where(eq(workspaces.id, experiment.experimentsWorkspaceId));
-    const machineId = await ctx.machines.chooseOrg(
-      experiment.orgId,
-      sponsor.id,
-      'auto',
-      { resume: true },
-      workspace?.repoUrl ?? null,
-    );
     const context = await ctx.experiments.planningContext(experimentId);
     const persona = agent.instructions ? `\n\n## Your role\n\n${agent.instructions}` : '';
     const instructions = [
@@ -89,26 +83,19 @@ async function dispatchOne(
     ]
       .filter(Boolean)
       .join('\n\n---\n\n');
-    const [open] = await ctx.db
-      .select()
-      .from(machineRuns)
-      .where(
-        and(
-          eq(machineRuns.taskId, taskId),
-          inArray(machineRuns.status, ['queued', 'claimed', 'running']),
+    await enqueueOrStartMachineRun(ctx.db, {
+      taskId,
+      instructions,
+      agentUserId: agent.id,
+      chooseMachine: () =>
+        ctx.machines.chooseOrg(
+          experiment.orgId,
+          sponsor.id,
+          'auto',
+          { resume: true },
+          workspace?.repoUrl ?? null,
         ),
-      )
-      .limit(1);
-    if (open) {
-      await ctx.db
-        .update(machineRuns)
-        .set({ instructions, agentUserId: agent.id, updatedAt: new Date() })
-        .where(eq(machineRuns.id, open.id));
-    } else {
-      await ctx.db
-        .insert(machineRuns)
-        .values({ taskId, machineId, instructions, agentUserId: agent.id });
-    }
+    });
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     console.error(`experiment mention dispatch for ${agent.name}: ${reason}`);

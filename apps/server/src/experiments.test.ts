@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import {
   machineRuns,
+  machineRunQueue,
   orgMembers,
   projects,
   tasks as sessionRows,
@@ -494,7 +495,7 @@ describe('experiment agents', () => {
       body: '@Experiment Skeptic please write a small probe script in this experiment and run it.',
     });
     expect(mention.status).toBe(201);
-    await new Promise((r) => setTimeout(r, 400));
+    await new Promise((r) => setTimeout(r, 500));
 
     const heartbeat = await api(
       machineKey,
@@ -666,7 +667,150 @@ describe('experiment agents', () => {
     const instructions = await h.ctx.db
       .select({ instructions: machineRuns.instructions })
       .from(machineRuns);
-    expect(instructions.some((r) => r.instructions?.includes('review the result too?'))).toBe(true);
+    const queuedInstructions = await h.ctx.db
+      .select({ instructions: machineRunQueue.instructions })
+      .from(machineRunQueue);
+    expect(
+      [...instructions, ...queuedInstructions].some((r) =>
+        r.instructions?.includes('review the result too?'),
+      ),
+    ).toBe(true);
+  });
+
+  it('queues mentions for a busy agent in FIFO order instead of overwriting them', async () => {
+    const experiments = await api(alice.token, 'GET', `/api/orgs/${alice.orgId}/experiments`);
+    const experimentId = experiments.body.experiments.find(
+      (x: { title: string }) => x.title === 'Detecting selection',
+    ).id as string;
+    const agent = await api(alice.token, 'POST', `/api/workspaces/${personaWorkspaceId}/agents`, {
+      name: 'Queue Bot',
+      model: 'default',
+      instructions: 'Investigate one request at a time.',
+    });
+    expect(agent.status).toBeLessThan(300);
+    const machineKey = (
+      await api(alice.token, 'POST', `/api/workspaces/${experimentsWorkspaceId}/api-keys`, {
+        name: 'queue-laptop',
+        scopes: ['machine'],
+      })
+    ).body.token as string;
+    const machine = await api(
+      machineKey,
+      'POST',
+      `/api/workspaces/${experimentsWorkspaceId}/machines`,
+      {
+        name: 'queue-laptop',
+        platform: 'linux-x64',
+        slots: 1,
+        agents: [{ name: 'antigravity', version: '1.0.0', ready: true, works: true, resume: true }],
+        repos: [{ remote: 'github.com/acme/experiments', path: '/home/alice/experiments' }],
+      },
+    );
+    expect(machine.status).toBe(200);
+
+    const mention = async (text: string) => {
+      const posted = await api(alice.token, 'POST', `/api/experiments/${experimentId}/messages`, {
+        body: `@Queue Bot ${text}`,
+      });
+      expect(posted.status).toBe(201);
+      await new Promise((r) => setTimeout(r, 150));
+    };
+    const fifoRuns = async () =>
+      (await h.ctx.db.select().from(machineRuns)).filter(
+        (r) =>
+          r.instructions?.includes('fifo-probe') &&
+          ['queued', 'claimed', 'running'].includes(r.status),
+      );
+    const fifoQueued = async () =>
+      (await h.ctx.db.select().from(machineRunQueue)).filter((r) =>
+        r.instructions.includes('fifo-probe'),
+      );
+    const finishRun = async (runId: string, text: string) => {
+      expect((await api(machineKey, 'POST', `/api/machine-runs/${runId}/claim`)).status).toBe(200);
+      expect(
+        (
+          await api(machineKey, 'POST', `/api/machine-runs/${runId}/report`, {
+            outcome: 'started',
+            processId: `fifo-${runId}`,
+          })
+        ).status,
+      ).toBe(200);
+      expect(
+        (await api(machineKey, 'POST', `/api/machine-runs/${runId}/reply`, { text })).status,
+      ).toBe(201);
+    };
+
+    await mention('fifo-probe alpha.');
+    await mention('fifo-probe beta.');
+    await mention('fifo-probe gamma.');
+    await new Promise((r) => setTimeout(r, 300));
+
+    let open = await fifoRuns();
+    expect(open).toHaveLength(1);
+    expect(open[0]!.instructions).toContain('fifo-probe alpha');
+    expect(open[0]!.instructions).not.toContain('fifo-probe beta');
+    expect(open[0]!.instructions).not.toContain('fifo-probe gamma');
+    expect(await fifoQueued()).toHaveLength(2);
+
+    await finishRun(open[0]!.id, 'alpha finished');
+    open = await fifoRuns();
+    expect(open).toHaveLength(1);
+    expect(open[0]!.instructions).toContain('fifo-probe beta');
+    expect((await fifoQueued()).map((r) => r.instructions).join('\n')).toContain(
+      'fifo-probe gamma',
+    );
+
+    const heartbeat = await api(
+      machineKey,
+      'POST',
+      `/api/machines/${machine.body.machine.id}/heartbeat`,
+      { slots: 1 },
+    );
+    expect(heartbeat.status).toBe(200);
+    expect((heartbeat.body.runs as { id: string }[]).some((r) => r.id === open[0]!.id)).toBe(true);
+
+    await finishRun(open[0]!.id, 'beta finished');
+    open = await fifoRuns();
+    expect(open).toHaveLength(1);
+    expect(open[0]!.instructions).toContain('fifo-probe gamma');
+    expect(await fifoQueued()).toHaveLength(0);
+
+    await finishRun(open[0]!.id, 'gamma finished');
+    expect(await fifoRuns()).toHaveLength(0);
+    expect(await fifoQueued()).toHaveLength(0);
+
+    // Cancelling the active continuous presence also discards mentions that have not started;
+    // otherwise cancellation would merely advance the queue and keep executing anyway.
+    const cancelMention = async (text: string) => {
+      const posted = await api(alice.token, 'POST', `/api/experiments/${experimentId}/messages`, {
+        body: `@Queue Bot ${text}`,
+      });
+      expect(posted.status).toBe(201);
+      await new Promise((r) => setTimeout(r, 150));
+    };
+    await cancelMention('cancel-probe active.');
+    await cancelMention('cancel-probe pending.');
+    await new Promise((r) => setTimeout(r, 300));
+    const [cancelRun] = (await h.ctx.db.select().from(machineRuns)).filter((r) =>
+      r.instructions?.includes('cancel-probe active'),
+    );
+    expect(cancelRun).toBeTruthy();
+    expect(
+      (await h.ctx.db.select().from(machineRunQueue)).filter((r) =>
+        r.instructions.includes('cancel-probe pending'),
+      ),
+    ).toHaveLength(1);
+    const cancelled = await api(
+      alice.token,
+      'POST',
+      `/api/tasks/${cancelRun!.taskId}/machine-cancel`,
+    );
+    expect(cancelled.status).toBe(200);
+    expect(
+      (await h.ctx.db.select().from(machineRunQueue)).filter((r) =>
+        r.instructions.includes('cancel-probe'),
+      ),
+    ).toHaveLength(0);
   });
 
   it('carries experiment publication failures into server-captured replies, even after restart', async () => {

@@ -64,6 +64,7 @@ import { actingPrincipal } from '../scope.js';
 import { redact, redactText } from './redact.js';
 import { ONLINE_MS, toMachineRun } from '../machines.js';
 import { requireTaskDependenciesFinished } from '../taskDependencies.js';
+import { clearQueuedMachineRuns, promoteQueuedMachineRun } from '../machineRunQueue.js';
 
 /** Flush a lane's buffered events to the database after this many, or on a timer. */
 const FLUSH_EVENTS = 200;
@@ -1571,6 +1572,7 @@ export class TaskService {
       .where(
         and(eq(machineRuns.taskId, taskId), inArray(machineRuns.status, ['claimed', 'running'])),
       );
+    await clearQueuedMachineRuns(this.db, taskId);
     this.lanes.delete(taskId);
     const ended = await this.announce(taskId);
     this.events.task(taskId, 'task.finished', { endedBy: await this.nameOf(userId) });
@@ -1715,6 +1717,7 @@ export class TaskService {
       )
       .returning();
     if (!closed) return;
+    await promoteQueuedMachineRun(this.db, row.id);
     if (cancelled) return;
     try {
       await this.planningNotice({

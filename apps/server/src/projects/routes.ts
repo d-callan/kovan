@@ -13,15 +13,15 @@ import {
 } from '@kovan/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { and, eq, inArray } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { requireUser } from '../auth/guard.js';
 import type { AppContext } from '../context.js';
+import { enqueueOrStartMachineRun } from '../machineRunQueue.js';
 import { badRequest } from '../errors.js';
 import { t } from '../i18n/index.js';
 import { actionMail } from '../mail.js';
 import {
   aiAgents,
-  machineRuns,
   taskParticipants,
   taskDependencies,
   tasks as sessionRows,
@@ -83,9 +83,6 @@ async function dispatchOne(
         set: { mode: 'join', hostId: sponsor.id, leftAt: null },
       });
     const access = await ctx.projects.require(projectId, sponsor.id);
-    const machineId = await ctx.machines.choose(access.project.workspaceId, sponsor.id, 'auto', {
-      resume: true,
-    });
     const context = await ctx.projects.planningContext(projectId);
     const persona = agent.instructions ? `\n\n## Your role\n\n${agent.instructions}` : '';
     const instructions = [
@@ -96,30 +93,15 @@ async function dispatchOne(
     ]
       .filter(Boolean)
       .join('\n\n---\n\n');
-    // The execution lease allows one OPEN run per session. An open run means the agent's
-    // lane is already at work: the mention joins it as refreshed instructions for the same
-    // execution. No open run means a new execution with its own attribution, reply and
-    // lifecycle — history stays intact.
-    const [open] = await ctx.db
-      .select()
-      .from(machineRuns)
-      .where(
-        and(
-          eq(machineRuns.taskId, taskId),
-          inArray(machineRuns.status, ['queued', 'claimed', 'running']),
-        ),
-      )
-      .limit(1);
-    if (open) {
-      await ctx.db
-        .update(machineRuns)
-        .set({ instructions, agentUserId: agent.id, updatedAt: new Date() })
-        .where(eq(machineRuns.id, open.id));
-    } else {
-      await ctx.db
-        .insert(machineRuns)
-        .values({ taskId, machineId, instructions, agentUserId: agent.id });
-    }
+    // Mentions are FIFO work for the continuous planning presence. A busy run is never
+    // overwritten: each mention is preserved and promoted into its own execution in order.
+    await enqueueOrStartMachineRun(ctx.db, {
+      taskId,
+      instructions,
+      agentUserId: agent.id,
+      chooseMachine: () =>
+        ctx.machines.choose(access.project.workspaceId, sponsor.id, 'auto', { resume: true }),
+    });
   } catch (error) {
     // A missing/busy machine or any dispatch failure must not eat the conversation message
     // itself; the mention simply doesn't execute this time.

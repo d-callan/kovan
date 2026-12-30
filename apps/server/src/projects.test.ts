@@ -2,6 +2,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   machineRuns,
+  machineRunQueue,
   orgMembers,
   taskDependencies,
   projectInvites,
@@ -797,13 +798,19 @@ describe('project collaborator invitations', () => {
     expect(planningTasks.length).toBe(1);
 
     // And the second mention genuinely dispatched — the silent-failure hole this test once
-    // had: the session's open run carries the new instructions.
-    const redispatched = await h.ctx.db
+    // had. Because the first execution is still open, it is preserved as queued FIFO work
+    // rather than overwriting the active run's instructions.
+    const redispatchedRuns = await h.ctx.db
       .select({ instructions: machineRuns.instructions })
       .from(machineRuns);
-    expect(redispatched.some((r) => r.instructions?.includes('what about the timeline?'))).toBe(
-      true,
-    );
+    const redispatchedQueue = await h.ctx.db
+      .select({ instructions: machineRunQueue.instructions })
+      .from(machineRunQueue);
+    expect(
+      [...redispatchedRuns, ...redispatchedQueue].some((r) =>
+        r.instructions?.includes('what about the timeline?'),
+      ),
+    ).toBe(true);
 
     // Messages without mentions, and mentions of nobody the author owns, dispatch nothing new.
     const before = (
@@ -868,6 +875,33 @@ describe('project collaborator invitations', () => {
     expect(dupe.status).toBeLessThan(300);
     const stream2 = await api(alice.token, 'GET', `/api/projects/${projectId}/messages`);
     expect((stream2.body.messages as unknown[]).length).toBe(countBefore);
+
+    // The timeline mention was queued behind that first execution. Finish it now so the
+    // following reply-path exercises start with an empty FIFO rather than accidentally
+    // executing the wrong mention.
+    const timelineRun = (await h.ctx.db.select().from(machineRuns)).find(
+      (r) =>
+        r.instructions?.includes('what about the timeline?') &&
+        ['queued', 'claimed', 'running'].includes(r.status),
+    );
+    expect(timelineRun).toBeTruthy();
+    expect(
+      (await api(machineKey, 'POST', `/api/machine-runs/${timelineRun!.id}/claim`)).status,
+    ).toBe(200);
+    expect(
+      (
+        await api(machineKey, 'POST', `/api/machine-runs/${timelineRun!.id}/report`, {
+          outcome: 'started',
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await api(machineKey, 'POST', `/api/machine-runs/${timelineRun!.id}/reply`, {
+          text: 'The timeline needs an explicit rollback rehearsal.',
+        })
+      ).status,
+    ).toBe(201);
 
     // Server-side capture is the durable path: once the machine reports the run started,
     // the lane's own turn events close it and post the reply even if the connector process

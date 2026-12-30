@@ -363,20 +363,23 @@ export class Projects {
         .from(projectAgentRequests)
         .where(
           and(
-            eq(projectAgentRequests.messageId, messageId),
+            eq(projectAgentRequests.projectId, projectId),
             eq(projectAgentRequests.agentUserId, agent.id),
             eq(projectAgentRequests.status, 'pending'),
           ),
         )
         .limit(1);
       if (existing) continue;
-      await this.db.insert(projectAgentRequests).values({
-        projectId,
-        messageId,
-        requesterId,
-        agentUserId: agent.id,
-        ownerId: agent.ownerId,
-      });
+      await this.db
+        .insert(projectAgentRequests)
+        .values({
+          projectId,
+          messageId,
+          requesterId,
+          agentUserId: agent.id,
+          ownerId: agent.ownerId,
+        })
+        .onConflictDoNothing();
     }
   }
 

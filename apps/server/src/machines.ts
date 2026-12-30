@@ -17,6 +17,7 @@ import {
   apiKeys,
   machineConnectorInstances,
   machineRuns,
+  machineRunQueue,
   machines,
   orgMembers,
   tasks as sessions,
@@ -24,6 +25,7 @@ import {
   workspaces,
 } from './db/schema.js';
 import { conflict, forbidden, machineUnavailable, notFound } from './errors.js';
+import { clearQueuedMachineRuns, promoteQueuedMachineRun } from './machineRunQueue.js';
 import { getRole } from './authz.js';
 import { inScope, isOrg, orgOfWorkspace, orgWorkspaceIds, type Scope } from './scope.js';
 import { requireTaskDependenciesFinished } from './taskDependencies.js';
@@ -350,6 +352,14 @@ export class Machines {
 
   /** Open run assignments for a machine: queued work, live work, and cancellation requests. */
   async runs(machineId: string, instanceId: string | null = null): Promise<MachineRun[]> {
+    // A closed continuous planning presence promotes its next queued mention lazily here, so
+    // every close path eventually continues the FIFO without depending on one exact hook.
+    const queuedTasks = await this.db
+      .select({ taskId: machineRunQueue.taskId })
+      .from(machineRunQueue)
+      .where(eq(machineRunQueue.machineId, machineId));
+    for (const taskId of new Set(queuedTasks.map((r) => r.taskId)))
+      await promoteQueuedMachineRun(this.db, taskId);
     const rows = await this.db
       .select({ run: machineRuns })
       .from(machineRuns)
@@ -470,6 +480,7 @@ export class Machines {
       )
       .returning();
     if (!updated) return { run: toMachineRun(row), changed: false, agentUserId: row.agentUserId };
+    if (outcome !== 'started') await promoteQueuedMachineRun(this.db, updated.taskId);
     return { run: toMachineRun(updated), changed: true, agentUserId: row.agentUserId };
   }
 
@@ -517,6 +528,7 @@ export class Machines {
       .where(and(eq(machineRuns.id, row.id), inArray(machineRuns.status, ['claimed', 'running'])))
       .returning();
     if (!updated) return null;
+    await promoteQueuedMachineRun(this.db, updated.taskId);
     return {
       run: toMachineRun(updated),
       projectId: session.projectId,
@@ -742,6 +754,9 @@ export class Machines {
     if (!OPEN_RUN_STATUSES.includes(row.status as (typeof OPEN_RUN_STATUSES)[number]))
       throw conflict('This machine run has already ended.');
     if (row.cancellationRequestedAt) return toMachineRun(row);
+    // Cancellation is a deliberate stop for the continuous presence, including mentions that
+    // have not started yet; otherwise cancelling the current turn would merely advance the FIFO.
+    await clearQueuedMachineRuns(this.db, taskId);
     const now = new Date();
     const active = machineRunLeaseActive(row);
     const values =
@@ -778,6 +793,14 @@ export class Machines {
       if (machineRunLeaseActive(row)) continue;
       const now = new Date();
       const cancelled = Boolean(row.cancellationRequestedAt);
+      const queuedBehind = await this.db
+        .select({ id: machineRunQueue.id })
+        .from(machineRunQueue)
+        .where(eq(machineRunQueue.taskId, row.taskId));
+      const baseError =
+        row.status === 'claimed'
+          ? 'The machine claimed this work but stopped reporting before it started.'
+          : 'The machine stopped reporting while this work was running.';
       const [updated] = await this.db
         .update(machineRuns)
         .set({
@@ -785,15 +808,18 @@ export class Machines {
           endReason: cancelled ? 'cancelled' : 'lease_expired',
           error: cancelled
             ? null
-            : row.status === 'claimed'
-              ? 'The machine claimed this work but stopped reporting before it started.'
-              : 'The machine stopped reporting while this work was running.',
+            : queuedBehind.length > 0
+              ? `${baseError} Kovan did not start ${queuedBehind.length} queued mention${queuedBehind.length === 1 ? '' : 's'} because the lost lane may still exist.`
+              : baseError,
           endedAt: now,
           updatedAt: now,
         })
         .where(and(eq(machineRuns.id, row.id), inArray(machineRuns.status, ['claimed', 'running'])))
         .returning();
-      if (updated) expired.push(updated);
+      if (updated) {
+        if (queuedBehind.length > 0) await clearQueuedMachineRuns(this.db, row.taskId);
+        expired.push(updated);
+      }
     }
     return expired;
   }

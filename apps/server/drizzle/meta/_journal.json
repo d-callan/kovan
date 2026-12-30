@@ -547,6 +547,13 @@
       "when": 1798594260683,
       "tag": "0077_nasty_norman_osborn",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1798639582650,
+      "tag": "0078_easy_fantastic_four",
+      "breakpoints": true
     }
   ]
 }
