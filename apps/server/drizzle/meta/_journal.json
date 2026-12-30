@@ -533,6 +533,20 @@
       "when": 1798575200000,
       "tag": "0075_freeform_experiments",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1798594137937,
+      "tag": "0076_jazzy_titanium_man",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1798594260683,
+      "tag": "0077_nasty_norman_osborn",
+      "breakpoints": true
     }
   ]
 }

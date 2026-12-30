@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "projects_one_system_per_workspace" ON "projects" USING btree ("workspace_id") WHERE "projects"."is_system";

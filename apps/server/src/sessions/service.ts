@@ -231,9 +231,41 @@ export class TaskService {
     return row;
   }
 
+  private async isServiceCredential(userId: string): Promise<boolean> {
+    const [user] = await this.db
+      .select({ kind: users.kind })
+      .from(users)
+      .where(eq(users.id, userId));
+    return user?.kind === 'service';
+  }
+
+  /** Machine connectors may read experiment execution tasks only for work actually assigned to their machine credential. */
+  private async experimentExecutionAccess(taskId: string, userId: string): Promise<boolean> {
+    const [row] = await this.db
+      .select({ id: machineRuns.id })
+      .from(machineRuns)
+      .innerJoin(machines, eq(machines.id, machineRuns.machineId))
+      .where(
+        and(
+          eq(machineRuns.taskId, taskId),
+          eq(machines.userId, userId),
+          inArray(machineRuns.status, ['queued', 'claimed', 'running']),
+        ),
+      )
+      .limit(1);
+    return Boolean(row);
+  }
+
   /** The session, if the person may see it (404 otherwise, so ids don't leak). */
   async visible(taskId: string, userId: string): Promise<TaskRow> {
     const row = await this.row(taskId);
+    // Experiment execution is organization-scoped work, not project work. The only ordinary
+    // task-surface reader today is the machine credential explicitly assigned to execute it;
+    // experiment-facing observability must be authorized through the experiment itself.
+    if (row.experimentId) {
+      if (!(await this.experimentExecutionAccess(taskId, userId))) throw notFound('Task not found');
+      return row;
+    }
     if (row.projectId) {
       if (!(await this.projectAccess(row.projectId, userId))) throw notFound('Task not found');
       return row;
@@ -289,7 +321,7 @@ export class TaskService {
     const principal = await this.projectPrincipal(userId);
     if (!principal) return null;
     const [project] = await this.db.select().from(projects).where(eq(projects.id, projectId));
-    if (!project) return null;
+    if (!project || project.isSystem) return null;
     if (principal.workspaceId && principal.workspaceId !== project.workspaceId) return null;
     if (principal.orgId && principal.orgId !== project.orgId) return null;
     const [membership] = await this.db
@@ -337,6 +369,10 @@ export class TaskService {
     userId: string,
     action: Parameters<typeof can>[1],
   ): Promise<Role> {
+    if (row.experimentId) {
+      if (!(await this.experimentExecutionAccess(row.id, userId))) throw notFound('Task not found');
+      return 'owner';
+    }
     const role = await this.projectRole(row.projectId, userId);
     if (!role) throw notFound('Task not found');
     if (!can(role, action)) throw forbidden();
@@ -639,11 +675,12 @@ export class TaskService {
       .orderBy(desc(sessions.updatedAt))
       .limit(status === 'active' ? 200 : 100);
     const { legacy } = await this.workspaceAccess(workspaceId, userId);
+    const service = await this.isServiceCredential(userId);
     const visibleRows = (
       await Promise.all(
         rows.map(async (row) =>
           row.projectId
-            ? (await this.projectAccess(row.projectId, userId))
+            ? (await this.projectAccess(row.projectId, userId)) && !(service && row.experimentId)
               ? row
               : null
             : legacy
@@ -664,6 +701,8 @@ export class TaskService {
       .where(and(eq(sessions.projectId, projectId), ne(sessions.taskState, 'archived')))
       .orderBy(desc(sessions.updatedAt))
       .limit(200);
+    if (await this.isServiceCredential(userId))
+      return this.views(rows.filter((row) => !row.experimentId));
     return this.views(rows);
   }
 
@@ -671,23 +710,26 @@ export class TaskService {
   async listProjectActivity(projectId: string, userId: string, limit = 50): Promise<Activity[]> {
     if (!(await this.projectAccess(projectId, userId))) throw notFound('Project not found');
     const rows = await this.db
-      .select({ a: activities, name: users.name })
+      .select({ a: activities, name: users.name, experimentId: sessions.experimentId })
       .from(activities)
       .innerJoin(sessions, eq(sessions.id, activities.taskId))
       .leftJoin(users, eq(users.id, activities.actorId))
       .where(eq(sessions.projectId, projectId))
       .orderBy(desc(activities.createdAt))
       .limit(limit);
-    return rows.map(({ a, name }) => ({
-      id: a.id,
-      taskId: a.taskId,
-      actorId: a.actorId,
-      actorName: name,
-      kind: a.kind as ActivityKind,
-      text: a.text,
-      detail: a.detail,
-      createdAt: a.createdAt.toISOString(),
-    }));
+    const service = await this.isServiceCredential(userId);
+    return rows
+      .filter((row) => !(service && row.experimentId))
+      .map(({ a, name }) => ({
+        id: a.id,
+        taskId: a.taskId,
+        actorId: a.actorId,
+        actorName: name,
+        kind: a.kind as ActivityKind,
+        text: a.text,
+        detail: a.detail,
+        createdAt: a.createdAt.toISOString(),
+      }));
   }
 
   private toApproval(row: typeof taskApprovals.$inferSelect): TaskApproval {
@@ -718,7 +760,11 @@ export class TaskService {
   async pendingApprovals(workspaceId: string, userId: string): Promise<TaskApproval[]> {
     await this.workspaceAccess(workspaceId, userId);
     const rows = await this.db
-      .select({ a: taskApprovals, projectId: sessions.projectId })
+      .select({
+        a: taskApprovals,
+        projectId: sessions.projectId,
+        experimentId: sessions.experimentId,
+      })
       .from(taskApprovals)
       .innerJoin(sessions, eq(sessions.id, taskApprovals.taskId))
       .where(
@@ -729,8 +775,11 @@ export class TaskService {
         ),
       )
       .orderBy(asc(taskApprovals.createdAt));
+    const service = await this.isServiceCredential(userId);
     const visible = [];
-    for (const row of rows) if (await this.projectAccess(row.projectId, userId)) visible.push(row);
+    for (const row of rows)
+      if (!(service && row.experimentId) && (await this.projectAccess(row.projectId, userId)))
+        visible.push(row);
     return visible.map((r) => this.toApproval(r.a));
   }
 

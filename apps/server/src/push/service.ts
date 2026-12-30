@@ -163,12 +163,13 @@ export class PushService {
       .select({
         workspaceId: sessions.workspaceId,
         projectId: sessions.projectId,
+        experimentId: sessions.experimentId,
         othersAgents: workspaces.othersAgents,
       })
       .from(sessions)
       .innerJoin(workspaces, eq(workspaces.id, sessions.workspaceId))
       .where(eq(sessions.id, event.taskId));
-    if (!row) return null;
+    if (!row || row.experimentId) return null;
     let members: { userId: string; role: Role }[];
     if (row.projectId) {
       const [project] = await this.db

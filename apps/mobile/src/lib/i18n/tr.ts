@@ -662,6 +662,9 @@ export const tr: Readonly<Record<string, string>> = {
   'This directory is free-form. Ask an agent to write notes or scripts there, or to run them when that is useful.':
     'Bu dizin serbest biçimlidir. Bir ajanstan oraya notlar ya da betikler yazmasını ya da yararlı olduğunda onları çalıştırmasını isteyin.',
   '{name} asked to borrow {agent}': '{name}, {agent} ajanını ödünç almak istedi',
+  'Experiment: {title}': 'Deney: {title}',
+  'Approving lets your agent work in that experiment on your machine. You do not get access to the rest of the experiment.':
+    'Onaylamak ajanınızın o deneyde sizin makinenizde çalışmasına izin verir. Deneyin geri kalanına erişim elde etmezsiniz.',
   'Waiting for {agent}’s owner': '{agent} ajanının sahibi bekleniyor',
   pending: 'beklemede',
   approved: 'onaylandı',

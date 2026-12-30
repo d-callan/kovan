@@ -42,6 +42,25 @@ export function useLive(): LiveState {
   return value;
 }
 
+/**
+ * Reloads screen-owned REST data after the socket truly reconnects. The board already reloads
+ * itself in LiveProvider; screens with their own resources (experiments, inboxes) use this so
+ * live-only invalidations missed while offline cannot leave them stale.
+ */
+export function useReloadOnReconnect(connection: Connection, reload: () => Promise<void>): void {
+  const wasOffline = useRef(connection === 'offline');
+  useEffect(() => {
+    if (connection === 'offline') {
+      wasOffline.current = true;
+      return;
+    }
+    if (connection === 'online' && wasOffline.current) {
+      wasOffline.current = false;
+      void reload();
+    }
+  }, [connection, reload]);
+}
+
 type Action = { type: 'set'; board: Board } | { type: 'message'; message: ServerMessage };
 
 const reduce = (board: Board, action: Action): Board =>

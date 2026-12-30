@@ -237,6 +237,37 @@ describe('machine connector', () => {
     ).toHaveLength(2);
   });
 
+  it('steers changed instructions into the same running planning lane exactly once', async () => {
+    const requests: { method: string; path: string; body?: unknown }[] = [];
+    const checkout = vi.fn(async (_session: Task) => '/tmp/session-checkout');
+    const prompts: { session: Task; text: string; execution?: unknown }[] = [];
+    const state = { running: false };
+    const run = makeRun();
+    const c = connector(requests, checkout, true, prompts, state, run);
+    await c.tick();
+    expect(prompts).toHaveLength(1);
+
+    run.status = 'running';
+    run.instructions = 'Fix the cart total, then explain the tax edge case';
+    state.running = true;
+    await c.tick();
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toMatchObject({
+      session,
+      text: 'Fix the cart total, then explain the tax edge case',
+      execution: { harness: 'claude-code', model: 'sonnet' },
+    });
+
+    await c.tick();
+    expect(prompts).toHaveLength(2);
+    const startedReports = requests.filter(
+      (r) =>
+        r.path === '/api/machine-runs/r1/report' &&
+        (r.body as { outcome?: string }).outcome === 'started',
+    );
+    expect(startedReports).toHaveLength(1);
+  });
+
   it('reports an already-running lane instead of prompting it twice', async () => {
     const requests: { method: string; path: string; body?: unknown }[] = [];
     const checkout = vi.fn(async (_session: Task) => '/tmp/session-checkout');

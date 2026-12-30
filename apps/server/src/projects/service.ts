@@ -103,7 +103,7 @@ export class Projects {
     const [project] = /^[0-9a-f-]{36}$/i.test(projectId)
       ? await this.db.select().from(projects).where(eq(projects.id, projectId))
       : [];
-    if (!project) return null;
+    if (!project || project.isSystem) return null;
     const principal = await this.projectPrincipal(userId);
     if (!principal) return null;
     if (principal.workspaceId && principal.workspaceId !== project.workspaceId) return null;
@@ -588,7 +588,7 @@ export class Projects {
     const rows = await this.db
       .select()
       .from(projects)
-      .where(eq(projects.orgId, orgId))
+      .where(and(eq(projects.orgId, orgId), eq(projects.isSystem, false)))
       .orderBy(projects.name);
     const mine = await this.db
       .select()
@@ -621,7 +621,7 @@ export class Projects {
     const rows = await this.db
       .select()
       .from(projects)
-      .where(eq(projects.workspaceId, workspace.id))
+      .where(and(eq(projects.workspaceId, workspace.id), eq(projects.isSystem, false)))
       .orderBy(projects.name);
     const mine = await this.db
       .select()

@@ -3,6 +3,7 @@ import { ChevronRight } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 import { Alerts } from '../components/Alerts';
+import { ExperimentAgentInbox } from '../components/ExperimentAgentInbox';
 import { NotifyPrompt } from '../components/NotifyPrompt';
 import { UpdateBanner } from '../components/UpdateBanner';
 import { Avatar, Chip, ConnectionBar, T } from '../components/ui';
@@ -63,6 +64,7 @@ export default function Workspaces() {
                 <T style={{ color: colors.danger }}>{error}</T>
               </View>
             )}
+            <ExperimentAgentInbox />
             {alerts.length > 0 && (
               <>
                 <T style={s.section}>{t('NEEDS YOU · {n}', { n: alerts.length })}</T>

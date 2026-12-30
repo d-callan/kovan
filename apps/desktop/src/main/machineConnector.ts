@@ -43,6 +43,11 @@ type Registration = {
 
 const machineName = () => (hostname().trim() || 'Kovan machine').slice(0, 60);
 
+/** What exactly was sent for one attempt; retries may repeat text, steers may not repeat a turn. */
+function launchFingerprint(run: MachineRun, instructions: string): string {
+  return `${run.attempt}:${instructions.length}:${instructions}`;
+}
+
 /**
  * This desktop as the person's outbound machine connector. It registers once per organization,
  * reports the machine's repositories and runnable harnesses, claims first-class run assignments,
@@ -55,8 +60,8 @@ export class MachineConnector {
   private again = false;
   private readonly machineIds = new Map<string, string>();
   private readonly prepared = new Set<string>();
-  /** Run ids whose current instructions were already sent into a lane by this connector. */
-  private readonly launched = new Set<string>();
+  /** Run id → the attempt/instructions most recently sent into a lane by this connector. */
+  private readonly launched = new Map<string, string>();
 
   /**
    * Planning-dispatched runs awaiting their reply capture: session id → the run and whether
@@ -216,7 +221,9 @@ export class MachineConnector {
     if (run.status === 'running') {
       // After a desktop restart the connector can still answer for a run already in flight:
       // restore its reply capture without starting duplicate work. Server-side lane capture
-      // now normally wins this race; this remains the connector-side fallback.
+      // now normally wins this race; this remains the connector-side fallback. A mention that
+      // changed the run's instructions is a steer into the same live lane, not a fresh run;
+      // exact redelivery is suppressed by the launch fingerprint.
       try {
         const session = await this.session(run.taskId);
         if (session.kind === 'planning') {
@@ -225,6 +232,17 @@ export class MachineConnector {
             runId: run.id,
             seenRunning: existing?.seenRunning || this.deps.laneRunning(run.taskId),
           });
+        }
+        const fingerprint = instructions ? launchFingerprint(run, instructions) : null;
+        if (
+          instructions &&
+          fingerprint &&
+          this.launched.has(run.id) &&
+          this.launched.get(run.id) !== fingerprint
+        ) {
+          const execution = run.harness ? { harness: run.harness, model: run.model } : undefined;
+          await this.deps.prompt(session, instructions, execution);
+          this.launched.set(run.id, fingerprint);
         }
       } catch (error) {
         console.warn(`Machine run ${run.id} restore:`, error);
@@ -239,9 +257,10 @@ export class MachineConnector {
       if (run.attempt > 1 && this.deps.laneRunning(run.taskId)) this.deps.stopLane(run.taskId);
       // Instructions can be steered into an already-running lane, but a lane this connector
       // launched must not receive the same assignment repeatedly.
-      if (!(this.launched.has(run.id) && this.deps.laneRunning(run.taskId)))
+      const fingerprint = launchFingerprint(run, instructions);
+      if (!(this.launched.get(run.id) === fingerprint && this.deps.laneRunning(run.taskId)))
         await this.deps.prompt(session, instructions, execution);
-      this.launched.add(run.id);
+      this.launched.set(run.id, fingerprint);
       await this.report(run, 'started', instanceId, { processId: this.deps.laneId(run.taskId) });
       if (session.kind === 'planning')
         this.awaitingReply.set(run.taskId, { runId: run.id, seenRunning: false });

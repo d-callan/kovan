@@ -23,7 +23,7 @@ import {
 } from '@kovan/shared';
 import { currentLocale, t, tFor } from '../i18n/index.js';
 import type { FastifyInstance } from 'fastify';
-import { and, count, eq, gte, isNull, ne, sql } from 'drizzle-orm';
+import { and, count, eq, gte, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { deleteAccount, planDeletion } from '../account.js';
 import { requireUser } from '../auth/guard.js';
@@ -390,7 +390,35 @@ export function registerApiRoutes(app: FastifyInstance, ctx: AppContext): void {
         ),
       )
       .orderBy(workspaces.name);
-    return { workspaces: rows.map((r) => toWorkspace(r.w, r.role)) };
+    const visible = new Map(rows.map((r) => [r.w.id, toWorkspace(r.w, r.role)]));
+    // Organization-scoped work (projects, experiments and machine scheduling) must not depend on
+    // legacy workspace membership merely to discover repository metadata. Full members see their
+    // organizations' workspaces here as viewers unless an explicit legacy role says more; workspace
+    // administration and legacy lane permissions still use the explicit membership.
+    const fullMemberships = await db
+      .select({ orgId: orgMembers.orgId })
+      .from(orgMembers)
+      .where(
+        and(eq(orgMembers.userId, user.id), inArray(orgMembers.role, ['member', 'admin', 'owner'])),
+      );
+    const orgIds = fullMemberships.map((row) => row.orgId);
+    if (orgIds.length > 0) {
+      const orgRows = await db
+        .select()
+        .from(workspaces)
+        .where(
+          and(
+            inArray(workspaces.orgId, orgIds),
+            repoUrl ? eq(workspaces.repoUrl, repoUrl) : undefined,
+          ),
+        )
+        .orderBy(workspaces.name);
+      for (const row of orgRows)
+        if (!visible.has(row.id)) visible.set(row.id, toWorkspace(row, 'viewer'));
+    }
+    return {
+      workspaces: [...visible.values()].sort((a, b) => a.name.localeCompare(b.name)),
+    };
   });
 
   app.post('/api/workspaces', async (req, reply) => {

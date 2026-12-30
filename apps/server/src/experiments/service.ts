@@ -5,12 +5,13 @@ import {
   type Experiment,
   type ExperimentAccess,
   type ExperimentAgentRequest,
+  type ExperimentAgentRequestInboxItem,
   type ExperimentMessage,
   type ExperimentParticipant,
   type OrgRole,
   type UpdateExperiment,
 } from '@kovan/shared';
-import { and, desc, eq, isNull, ne, or } from 'drizzle-orm';
+import { and, desc, eq, isNull, ne, or, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Db } from '../db/client.js';
@@ -25,6 +26,7 @@ import {
   projects,
   tasks as sessions,
   users,
+  workspaces,
 } from '../db/schema.js';
 import { conflict, forbidden, notFound } from '../errors.js';
 import { actingPrincipal } from '../scope.js';
@@ -359,12 +361,8 @@ export class Experiments {
       })
       .from(aiAgents)
       .innerJoin(users, eq(users.id, aiAgents.userId))
-      .where(
-        and(
-          eq(aiAgents.workspaceId, access.experiment.experimentsWorkspaceId),
-          isNull(aiAgents.archivedAt),
-        ),
-      );
+      .innerJoin(workspaces, eq(workspaces.id, aiAgents.workspaceId))
+      .where(and(eq(workspaces.orgId, access.experiment.orgId), isNull(aiAgents.archivedAt)));
     return rows.flatMap((r) => (r.ownerId ? [{ ...r, ownerId: r.ownerId }] : []));
   }
 
@@ -381,7 +379,7 @@ export class Experiments {
         .from(experimentAgentRequests)
         .where(
           and(
-            eq(experimentAgentRequests.messageId, messageId),
+            eq(experimentAgentRequests.experimentId, experimentId),
             eq(experimentAgentRequests.agentUserId, agent.id),
             eq(experimentAgentRequests.status, 'pending'),
           ),
@@ -396,6 +394,48 @@ export class Experiments {
         ownerId: agent.ownerId,
       });
     }
+  }
+
+  /** Pending requests owned by this person across experiments, even where they cannot read the experiment. */
+  async inboxAgentRequests(userId: string): Promise<ExperimentAgentRequestInboxItem[]> {
+    const requesters = alias(users, 'requesters');
+    const rows = await this.db
+      .select({
+        id: experimentAgentRequests.id,
+        experimentId: experimentAgentRequests.experimentId,
+        status: experimentAgentRequests.status,
+        createdAt: experimentAgentRequests.createdAt,
+        agentName: users.name,
+        requesterName: requesters.name,
+        orgId: experiments.orgId,
+        experimentTitle: experiments.title,
+        mentionText: experimentMessages.body,
+      })
+      .from(experimentAgentRequests)
+      .innerJoin(experiments, eq(experiments.id, experimentAgentRequests.experimentId))
+      .innerJoin(users, eq(users.id, experimentAgentRequests.agentUserId))
+      .innerJoin(requesters, eq(requesters.id, experimentAgentRequests.requesterId))
+      .innerJoin(experimentMessages, eq(experimentMessages.id, experimentAgentRequests.messageId))
+      .where(
+        and(
+          eq(experimentAgentRequests.ownerId, userId),
+          eq(experimentAgentRequests.status, 'pending'),
+        ),
+      )
+      .orderBy(desc(experimentAgentRequests.createdAt))
+      .limit(50);
+    return rows.map((r) => ({
+      id: r.id,
+      experimentId: r.experimentId,
+      status: r.status as ExperimentAgentRequest['status'],
+      agentName: r.agentName,
+      requesterName: r.requesterName,
+      mine: true,
+      createdAt: r.createdAt!.toISOString(),
+      orgId: r.orgId,
+      experimentTitle: r.experimentTitle,
+      mentionText: r.mentionText,
+    }));
   }
 
   /** Requests the caller must answer (owns the teammate) or is waiting on (asked). */
@@ -452,6 +492,17 @@ export class Experiments {
       .from(experimentAgentRequests)
       .where(eq(experimentAgentRequests.id, requestId));
     if (!row || row.ownerId !== ownerId) throw notFound('Request not found');
+    const [experiment] = await this.db
+      .select({ orgId: experiments.orgId })
+      .from(experiments)
+      .where(eq(experiments.id, row.experimentId));
+    const [membership] = experiment
+      ? await this.db
+          .select({ role: orgMembers.role })
+          .from(orgMembers)
+          .where(and(eq(orgMembers.orgId, experiment.orgId), eq(orgMembers.userId, ownerId)))
+      : [];
+    if (!membership) throw notFound('Request not found');
     if (row.status !== 'pending') throw conflict('This request was already answered.');
     await this.db
       .update(experimentAgentRequests)
@@ -507,17 +558,40 @@ export class Experiments {
       )
       .limit(1);
     if (existing) return existing.id;
-    const [project] = await this.db
-      .select({ id: projects.id })
-      .from(projects)
-      .where(
-        and(
-          eq(projects.workspaceId, experiment.experimentsWorkspaceId),
-          eq(projects.isDefault, true),
-        ),
-      )
-      .limit(1);
-    if (!project) throw notFound('The experiments workspace has no default project.');
+    // Execution containment is deliberately not the workspace's default project: that project
+    // is the legacy workspace surface, while experiment access is organization-scoped.
+    const internalName = 'Experiment execution (internal)';
+    const project = await this.db.transaction(async (tx) => {
+      // Concurrent mentions serialize creation of the workspace's one internal system project.
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtext(${`experiment-system-project:${experiment.experimentsWorkspaceId}`}))`,
+      );
+      const [existingProject] = await tx
+        .select({ id: projects.id })
+        .from(projects)
+        .where(
+          and(
+            eq(projects.workspaceId, experiment.experimentsWorkspaceId),
+            eq(projects.isSystem, true),
+          ),
+        )
+        .limit(1);
+      if (existingProject) return existingProject;
+      const [created] = await tx
+        .insert(projects)
+        .values({
+          workspaceId: experiment.experimentsWorkspaceId,
+          orgId: experiment.orgId,
+          name: internalName,
+          summary: 'Internal execution containment for free-form experiments.',
+          mode: 'implementation',
+          isDefault: false,
+          isSystem: true,
+          createdBy: sponsorId,
+        })
+        .returning({ id: projects.id });
+      return created!;
+    });
     const [row] = await this.db
       .insert(sessions)
       .values({

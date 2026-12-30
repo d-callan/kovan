@@ -110,9 +110,21 @@ async function dispatchOne(
         .values({ taskId, machineId, instructions, agentUserId: agent.id });
     }
   } catch (error) {
-    console.error(
-      `experiment mention dispatch for ${agent.name}: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    const reason = error instanceof Error ? error.message : String(error);
+    console.error(`experiment mention dispatch for ${agent.name}: ${reason}`);
+    try {
+      const message = await ctx.experiments.postMessage(
+        experimentId,
+        agent.id,
+        `Kovan could not start this experiment work: ${reason}`,
+        { skipAccessCheck: true },
+      );
+      ctx.hub.sendExperiment(experimentId, { type: 'experiment.message', message });
+    } catch (noticeError) {
+      console.error(
+        `experiment dispatch failure notice for ${agent.name}: ${noticeError instanceof Error ? noticeError.message : String(noticeError)}`,
+      );
+    }
   }
 }
 
@@ -215,6 +227,13 @@ export function registerExperimentRoutes(app: FastifyInstance, ctx: AppContext):
       ctx.experiments.agentRequests(id, user.id),
     ]);
     return { experiment, participants, messages, agentRequests };
+  });
+
+  // The owner's experiment-agent approval inbox: discovering a request must not itself require
+  // experiment access, since collaborators can own agents without being participants.
+  app.get('/api/me/experiment-agent-requests', async (req) => {
+    const user = await requireUser(ctx, req);
+    return { requests: await ctx.experiments.inboxAgentRequests(user.id) };
   });
 
   app.get('/api/experiments/:id/agent-requests', async (req) => {

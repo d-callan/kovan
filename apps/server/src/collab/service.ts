@@ -671,6 +671,7 @@ export class CollabService {
   private async mentioned(comment: Comment, authorId: string): Promise<void> {
     if (!comment.taskId || !comment.body.includes('@')) return;
     const session = await this.sessions.row(comment.taskId);
+    if (session.experimentId) return;
     let people: { id: string; name: string; kind: (typeof users.$inferSelect)['kind'] }[];
     {
       const [project] = await this.db

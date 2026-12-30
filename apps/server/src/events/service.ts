@@ -85,7 +85,7 @@ export class WorkspaceEvents implements EventSink {
     extra: Record<string, unknown> = {},
   ): Promise<void> {
     const [row] = await this.db.select().from(sessions).where(eq(sessions.id, taskId));
-    if (!row) return;
+    if (!row || row.experimentId) return;
     await this.emit(row.workspaceId, type, {
       taskId,
       title: row.title,
@@ -144,10 +144,10 @@ export class WorkspaceEvents implements EventSink {
   ): Promise<boolean> {
     if (!createdBy) return false;
     const [project] = await this.db
-      .select({ orgId: projects.orgId })
+      .select({ orgId: projects.orgId, isSystem: projects.isSystem })
       .from(projects)
       .where(eq(projects.id, projectId));
-    if (!project) return false;
+    if (!project || project.isSystem) return false;
     const [membership] = await this.db
       .select({ role: orgMembers.role })
       .from(orgMembers)

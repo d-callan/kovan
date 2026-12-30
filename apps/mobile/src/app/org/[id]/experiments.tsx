@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, TextInput, View } from 'react-native';
 import { Button, Chip, ConnectionBar, T } from '../../../components/ui';
 import { t, useLocale } from '../../../lib/i18n';
-import { useLive } from '../../../lib/live';
+import { useLive, useReloadOnReconnect } from '../../../lib/live';
 import { useSession } from '../../../lib/session';
 import { colors, radius } from '../../../lib/theme';
 
@@ -47,6 +47,8 @@ export default function ExperimentsScreen() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useReloadOnReconnect(connection, load);
 
   useEffect(
     () =>

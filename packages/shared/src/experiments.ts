@@ -85,3 +85,10 @@ export interface ExperimentAgentRequest {
   mine: boolean;
   createdAt: string;
 }
+
+/** A pending request in the owner's inbox, with only the mentioning message as approval context. */
+export interface ExperimentAgentRequestInboxItem extends ExperimentAgentRequest {
+  orgId: string;
+  experimentTitle: string;
+  mentionText: string;
+}

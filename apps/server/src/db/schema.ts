@@ -305,11 +305,19 @@ export const projects = pgTable(
       .default('planning'),
     /** The workspace's zero-friction bucket: legacy work lives here; exactly one per workspace. */
     isDefault: boolean('is_default').notNull().default(false),
+    /** Internal system containment. Hidden from project surfaces; server internals bypass with explicit authorization. */
+    isSystem: boolean('is_system').notNull().default(false),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     createdAt: createdAt(),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
   },
-  (t) => [index('projects_workspace').on(t.workspaceId), index('projects_org').on(t.orgId)],
+  (t) => [
+    index('projects_workspace').on(t.workspaceId),
+    index('projects_org').on(t.orgId),
+    uniqueIndex('projects_one_system_per_workspace')
+      .on(t.workspaceId)
+      .where(sql`${t.isSystem}`),
+  ],
 );
 
 /** Explicit project owners and invited project participants. Full org members are implicit and do not get rows. */

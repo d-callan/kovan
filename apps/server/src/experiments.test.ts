@@ -1,6 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { machineRuns, orgMembers, tasks as sessionRows } from './db/schema.js';
+import {
+  machineRuns,
+  orgMembers,
+  projects,
+  tasks as sessionRows,
+  workspaceMembers,
+} from './db/schema.js';
 import { auth, connect, oauthLogin, startHarness, type Harness } from './test/harness.js';
 
 let h: Harness;
@@ -8,7 +14,9 @@ let alice: { token: string; id: string; orgId: string };
 let member: { token: string; id: string };
 let collaborator: { token: string; id: string };
 let outsider: { token: string; id: string };
+let agentOwner: { token: string; id: string };
 let experimentsWorkspaceId: string;
+let personaWorkspaceId: string;
 let otherWorkspaceId: string;
 
 async function api(token: string, method: string, url: string, payload?: object) {
@@ -43,10 +51,13 @@ beforeAll(async () => {
   collaborator = { token: c.token, id: c.user.id };
   const o = await login('outsider', '4', 'outsider@example.com');
   outsider = { token: o.token, id: o.user.id };
+  const ao = await login('agentowner', '5', 'agentowner@example.com');
+  agentOwner = { token: ao.token, id: ao.user.id };
 
   await h.ctx.db.insert(orgMembers).values([
     { orgId: alice.orgId, userId: member.id, role: 'member' },
     { orgId: alice.orgId, userId: collaborator.id, role: 'collaborator' },
+    { orgId: alice.orgId, userId: agentOwner.id, role: 'collaborator' },
   ]);
 
   const experimentsRepo = await api(alice.token, 'POST', '/api/workspaces', {
@@ -56,6 +67,19 @@ beforeAll(async () => {
   });
   expect(experimentsRepo.status).toBe(201);
   experimentsWorkspaceId = experimentsRepo.body.workspace.id;
+
+  const personaRepo = await api(alice.token, 'POST', '/api/workspaces', {
+    orgId: alice.orgId,
+    name: 'personas',
+    repoUrl: 'github.com/acme/personas',
+  });
+  expect(personaRepo.status).toBe(201);
+  personaWorkspaceId = personaRepo.body.workspace.id;
+  await h.ctx.db.insert(workspaceMembers).values({
+    workspaceId: personaWorkspaceId,
+    userId: agentOwner.id,
+    role: 'editor',
+  });
 
   const otherOrg = await api(outsider.token, 'POST', '/api/orgs', { name: 'Other lab' });
   expect(otherOrg.status).toBe(200);
@@ -179,6 +203,14 @@ describe('experiment object, access, and conversation', () => {
 
     const list = await api(collaborator.token, 'GET', `/api/orgs/${alice.orgId}/experiments`);
     expect(list.body.experiments.map((d: { id: string }) => d.id)).toEqual([experimentId]);
+
+    // Repository discovery for machine connectors is organization-scoped even while legacy
+    // workspace membership remains narrow: a full member can find and bind the experiments repo.
+    const memberWorkspaces = await api(member.token, 'GET', '/api/workspaces');
+    expect(memberWorkspaces.status).toBe(200);
+    expect(memberWorkspaces.body.workspaces).toContainEqual(
+      expect.objectContaining({ id: experimentsWorkspaceId, role: 'viewer' }),
+    );
   });
 
   it('hides experiments outside the organization and constrains participant management', async () => {
@@ -401,17 +433,30 @@ describe('experiment agents', () => {
     const experimentId = experiments.body.experiments.find(
       (x: { title: string }) => x.title === 'Detecting selection',
     ).id as string;
-    const agent = await api(
-      alice.token,
-      'POST',
-      `/api/workspaces/${experimentsWorkspaceId}/agents`,
-      {
-        name: 'Experiment Skeptic',
-        model: 'default',
-        instructions: 'Attack weak research assumptions.',
-      },
-    );
+    // The persona is configured in another repository workspace of the same organization:
+    // experiment discovery must not be confined to whichever workspace currently hosts the repo.
+    const agent = await api(alice.token, 'POST', `/api/workspaces/${personaWorkspaceId}/agents`, {
+      name: 'Experiment Skeptic',
+      model: 'default',
+      instructions: 'Attack weak research assumptions.',
+    });
     expect(agent.status).toBeLessThan(300);
+    const impossible = await api(alice.token, 'POST', `/api/experiments/${experimentId}/messages`, {
+      body: '@Experiment Skeptic try before any machine is ready.',
+    });
+    expect(impossible.status).toBe(201);
+    await new Promise((r) => setTimeout(r, 400));
+    const failureMessages = await api(
+      alice.token,
+      'GET',
+      `/api/experiments/${experimentId}/messages`,
+    );
+    expect(
+      failureMessages.body.messages.some((m: { body: string }) =>
+        m.body.includes('Kovan could not start this experiment work'),
+      ),
+    ).toBe(true);
+
     const machineKey = (
       await api(alice.token, 'POST', `/api/workspaces/${experimentsWorkspaceId}/api-keys`, {
         name: 'experiment-laptop',
@@ -479,6 +524,62 @@ describe('experiment agents', () => {
     expect(session).toMatchObject({ experimentId, kind: 'planning' });
     expect(session).toBeDefined();
     expect(session!.branch).toMatch(/^experiment\/can-we-detect-selection-/);
+    const [containment] = await h.ctx.db
+      .select()
+      .from(projects)
+      .where(eq(projects.id, session!.projectId));
+    expect(containment).toMatchObject({
+      isDefault: false,
+      isSystem: true,
+      name: 'Experiment execution (internal)',
+    });
+    expect((await api(collaborator.token, 'GET', `/api/tasks/${session!.id}`)).status).toBe(404);
+    expect((await api(member.token, 'GET', `/api/tasks/${session!.id}`)).status).toBe(404);
+    expect((await api(alice.token, 'GET', `/api/tasks/${session!.id}`)).status).toBe(404);
+    expect((await api(machineKey, 'GET', `/api/tasks/${session!.id}`)).status).toBe(200);
+    const readOnlyKey = (
+      await api(alice.token, 'POST', `/api/workspaces/${experimentsWorkspaceId}/api-keys`, {
+        name: 'read-only-containment-probe',
+        scopes: ['read'],
+      })
+    ).body.token as string;
+    expect((await api(readOnlyKey, 'GET', `/api/tasks/${session!.id}`)).status).toBe(404);
+
+    // The internal system project is not merely renamed: it is absent from project and
+    // workspace task surfaces, even for people who can otherwise see that workspace.
+    const projectList = await api(
+      alice.token,
+      'GET',
+      `/api/workspaces/${experimentsWorkspaceId}/projects`,
+    );
+    expect(projectList.status).toBe(200);
+    expect(projectList.body.projects.map((x: { id: string }) => x.id)).not.toContain(
+      session!.projectId,
+    );
+    expect((await api(alice.token, 'GET', `/api/projects/${session!.projectId}`)).status).toBe(404);
+    const workspaceTasks = await api(
+      alice.token,
+      'GET',
+      `/api/workspaces/${experimentsWorkspaceId}/tasks`,
+    );
+    expect(workspaceTasks.body.tasks.map((x: { id: string }) => x.id)).not.toContain(session!.id);
+    const serviceWorkspaceTasks = await api(
+      readOnlyKey,
+      'GET',
+      `/api/workspaces/${experimentsWorkspaceId}/tasks`,
+    );
+    expect(serviceWorkspaceTasks.body.tasks.map((x: { id: string }) => x.id)).not.toContain(
+      session!.id,
+    );
+
+    // A workspace subscriber must not receive execution room events merely because the
+    // execution lease needs workspace/machine transport internally.
+    const roomListener = await connect(h, member.token);
+    await roomListener.waitFor((m) => m.type === 'welcome');
+    roomListener.send({ type: 'subscribe', workspaceId: experimentsWorkspaceId });
+    await roomListener.waitFor(
+      (m) => m.type === 'subscribed' && m['workspaceId'] === experimentsWorkspaceId,
+    );
 
     await api(alice.token, 'POST', `/api/experiments/${experimentId}/messages`, {
       body: '@Experiment Skeptic add a README explaining how to reproduce it.',
@@ -514,11 +615,26 @@ describe('experiment agents', () => {
     expect(
       messages.body.messages.some((m: { body: string }) => m.body.includes('results.txt')),
     ).toBe(true);
+    await new Promise((r) => setTimeout(r, 400));
+    expect(
+      roomListener.messages.some(
+        (m) =>
+          m.type === 'task' &&
+          typeof m['task'] === 'object' &&
+          m['task'] !== null &&
+          (m['task'] as { id?: string }).id === session!.id,
+      ),
+    ).toBe(false);
+    roomListener.close();
 
     const foreign = await api(member.token, 'POST', `/api/experiments/${experimentId}/messages`, {
       body: '@Experiment Skeptic can you review the result too?',
     });
     expect(foreign.status).toBe(201);
+    const duplicate = await api(member.token, 'POST', `/api/experiments/${experimentId}/messages`, {
+      body: '@Experiment Skeptic and please keep the criticism concrete.',
+    });
+    expect(duplicate.status).toBe(201);
     await new Promise((r) => setTimeout(r, 400));
     const requests = await api(
       alice.token,
@@ -529,6 +645,12 @@ describe('experiment agents', () => {
       (r: { status: string; mine: boolean }) => r.status === 'pending' && r.mine,
     );
     expect(pending).toBeTruthy();
+    expect(
+      requests.body.requests.filter(
+        (r: { status: string; agentName: string }) =>
+          r.status === 'pending' && r.agentName === 'Experiment Skeptic',
+      ),
+    ).toHaveLength(1);
     expect(
       (await api(outsider.token, 'GET', `/api/experiments/${experimentId}/agent-requests`)).status,
     ).toBe(404);
@@ -549,5 +671,63 @@ describe('experiment agents', () => {
     expect(
       (await api(alice.token, 'DELETE', `/api/workspaces/${experimentsWorkspaceId}`)).status,
     ).toBe(409);
+  });
+
+  it('lets an owner discover and answer a foreign-agent request without experiment access', async () => {
+    const experiments = await api(alice.token, 'GET', `/api/orgs/${alice.orgId}/experiments`);
+    const experimentId = experiments.body.experiments.find(
+      (x: { title: string }) => x.title === 'Detecting selection',
+    ).id as string;
+    const agent = await api(
+      agentOwner.token,
+      'POST',
+      `/api/workspaces/${personaWorkspaceId}/agents`,
+      {
+        name: 'Outside Lens',
+        model: 'default',
+        instructions: 'Look for missing evidence.',
+      },
+    );
+    expect(agent.status).toBeLessThan(300);
+    expect((await api(agentOwner.token, 'GET', `/api/experiments/${experimentId}`)).status).toBe(
+      404,
+    );
+
+    const mention = await api(alice.token, 'POST', `/api/experiments/${experimentId}/messages`, {
+      body: '@Outside Lens please challenge the interpretation of this experiment.',
+    });
+    expect(mention.status).toBe(201);
+    await new Promise((r) => setTimeout(r, 400));
+
+    expect(
+      (await api(agentOwner.token, 'GET', `/api/experiments/${experimentId}/agent-requests`))
+        .status,
+    ).toBe(404);
+    const inbox = await api(agentOwner.token, 'GET', '/api/me/experiment-agent-requests');
+    expect(inbox.status).toBe(200);
+    const pending = inbox.body.requests.find(
+      (r: { experimentId: string; status: string }) =>
+        r.experimentId === experimentId && r.status === 'pending',
+    );
+    expect(pending).toMatchObject({
+      orgId: alice.orgId,
+      experimentTitle: 'Detecting selection',
+      agentName: 'Outside Lens',
+      requesterName: 'Alice',
+      mine: true,
+    });
+    expect(pending.mentionText).toContain('challenge the interpretation');
+
+    const answered = await api(
+      agentOwner.token,
+      'POST',
+      `/api/experiment-agent-requests/${pending.id}/answer`,
+      { approve: true },
+    );
+    expect(answered.status).toBe(200);
+    const after = await api(agentOwner.token, 'GET', '/api/me/experiment-agent-requests');
+    expect(
+      after.body.requests.some((r: { id: string; status: string }) => r.id === pending.id),
+    ).toBe(false);
   });
 });
