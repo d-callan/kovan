@@ -4,11 +4,13 @@ import type {
   ExperimentExecutionStatus,
   ExperimentMessage,
   ExperimentParticipant,
+  ExperimentRepositoryView,
 } from '@kovan/shared';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
   FlatList,
+  Linking,
   KeyboardAvoidingView,
   Platform,
   RefreshControl,
@@ -28,6 +30,7 @@ interface HomeResponse {
   messages: ExperimentMessage[];
   agentRequests: ExperimentAgentRequest[];
   execution: ExperimentExecutionStatus;
+  repository: ExperimentRepositoryView | null;
 }
 
 /** One free-form experiment: durable conversation plus the directory people and agents shape however they need. */
@@ -41,6 +44,7 @@ export default function ExperimentScreen() {
   const [messages, setMessages] = useState<ExperimentMessage[]>([]);
   const [requests, setRequests] = useState<ExperimentAgentRequest[]>([]);
   const [execution, setExecution] = useState<ExperimentExecutionStatus | null>(null);
+  const [repository, setRepository] = useState<ExperimentRepositoryView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [draft, setDraft] = useState('');
@@ -55,6 +59,7 @@ export default function ExperimentScreen() {
       setMessages(home.messages);
       setRequests(home.agentRequests);
       setExecution(home.execution);
+      setRepository(home.repository);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -185,6 +190,26 @@ export default function ExperimentScreen() {
                   <T muted mono style={styles.directory}>
                     {t('Branch')}: experiment/{experiment.directory}
                   </T>
+                  {repository ? (
+                    <View style={styles.actions}>
+                      {repository.branchUrl ? (
+                        <Button
+                          small
+                          kind="secondary"
+                          title={t('Inspect branch')}
+                          onPress={() => void Linking.openURL(repository.branchUrl!)}
+                        />
+                      ) : null}
+                      {repository.compareUrl ? (
+                        <Button
+                          small
+                          kind="secondary"
+                          title={t('Compare or merge')}
+                          onPress={() => void Linking.openURL(repository.compareUrl!)}
+                        />
+                      ) : null}
+                    </View>
+                  ) : null}
                   {participantNames ? (
                     <T muted style={styles.participants}>
                       {participantNames}

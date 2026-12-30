@@ -115,3 +115,29 @@ export interface ExperimentExecutionStatus {
   state: 'idle' | 'queued' | 'running';
   agents: ExperimentExecutionAgentStatus[];
 }
+
+/** Repository inspection links for the free-form experiment branch. Null when the host has no known web compare/tree format. */
+export interface ExperimentRepositoryView {
+  repoUrl: string;
+  defaultBranch: string;
+  branch: string;
+  branchUrl: string | null;
+  compareUrl: string | null;
+}
+
+/** Best-effort hosted-repository links. Currently GitHub's tree/compare format is the only one Kovan understands. */
+export function experimentRepositoryView(
+  repoUrl: string,
+  defaultBranch: string,
+  directory: string,
+): ExperimentRepositoryView {
+  const branch = `experiment/${directory}`;
+  const github = repoUrl.startsWith('github.com/') ? `https://${repoUrl}` : null;
+  return {
+    repoUrl,
+    defaultBranch,
+    branch,
+    branchUrl: github ? `${github}/tree/${branch}` : null,
+    compareUrl: github ? `${github}/compare/${defaultBranch}...${branch}` : null,
+  };
+}

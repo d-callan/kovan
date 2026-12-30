@@ -319,6 +319,13 @@ describe('experiment object, access, and conversation', () => {
     expect(home.body.participants.length).toBeGreaterThan(0);
     expect(home.body.messages).toHaveLength(2);
     expect(home.body.agentRequests).toEqual([]);
+    expect(home.body.repository).toMatchObject({
+      repoUrl: 'github.com/acme/experiments',
+      defaultBranch: 'main',
+      branch: `experiment/${home.body.experiment.directory}`,
+      branchUrl: `https://github.com/acme/experiments/tree/experiment/${home.body.experiment.directory}`,
+      compareUrl: `https://github.com/acme/experiments/compare/main...experiment/${home.body.experiment.directory}`,
+    });
     expect(home.body.note).toBeUndefined();
     expect(home.body.questions).toBeUndefined();
     expect(home.body.decisions).toBeUndefined();

@@ -7,6 +7,8 @@ import {
   type ExperimentAgentRequest,
   type ExperimentAgentRequestInboxItem,
   type ExperimentExecutionStatus,
+  type ExperimentRepositoryView,
+  experimentRepositoryView,
   type ExperimentMessage,
   type ExperimentParticipant,
   type OrgRole,
@@ -401,6 +403,24 @@ export class Experiments {
         })
         .onConflictDoNothing();
     }
+  }
+
+  /** Repository/branch inspection coordinates for the experiment's output. */
+  async repositoryView(
+    experimentId: string,
+    userId: string,
+  ): Promise<ExperimentRepositoryView | null> {
+    const access = await this.require(experimentId, userId);
+    const [workspace] = await this.db
+      .select({ repoUrl: workspaces.repoUrl, defaultBranch: workspaces.defaultBranch })
+      .from(workspaces)
+      .where(eq(workspaces.id, access.experiment.experimentsWorkspaceId));
+    if (!workspace?.repoUrl) return null;
+    return experimentRepositoryView(
+      workspace.repoUrl,
+      workspace.defaultBranch,
+      access.experiment.directory,
+    );
   }
 
   /** Safe execution metadata for participants: run/queue/publication state without opening the contained task. */

@@ -662,6 +662,8 @@ export const tr: Readonly<Record<string, string>> = {
   'This directory is free-form. Agents can write notes, scripts, data, and results there and run them. Kovan publishes the experiment branch when an agent finishes; failed publication is reported in the conversation.':
     'Bu dizin serbest biçimlidir. Ajanlar oraya notlar, betikler, veriler ve sonuçlar yazıp bunları çalıştırabilir. Kovan bir ajan bitirdiğinde deney dalını yayımlar; yayımlama başarısız olursa bu konuşmada bildirilir.',
   Branch: 'Dal',
+  'Inspect branch': 'Dalı incele',
+  'Compare or merge': 'Karşılaştır veya birleştir',
   'Agent execution': 'Ajan yürütmesi',
   '{count} queued': '{count} sırada',
   'branch published': 'dal yayınlandı',

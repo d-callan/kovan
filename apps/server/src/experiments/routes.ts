@@ -207,14 +207,16 @@ export function registerExperimentRoutes(app: FastifyInstance, ctx: AppContext):
   app.get('/api/experiments/:id/home', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = ExperimentParams.parse(req.params);
-    const [experiment, participants, messages, agentRequests, execution] = await Promise.all([
-      ctx.experiments.get(id, user.id),
-      ctx.experiments.participants(id, user.id),
-      ctx.experiments.listMessages(id, user.id, 100),
-      ctx.experiments.agentRequests(id, user.id),
-      ctx.experiments.executionStatus(id, user.id),
-    ]);
-    return { experiment, participants, messages, agentRequests, execution };
+    const [experiment, participants, messages, agentRequests, execution, repository] =
+      await Promise.all([
+        ctx.experiments.get(id, user.id),
+        ctx.experiments.participants(id, user.id),
+        ctx.experiments.listMessages(id, user.id, 100),
+        ctx.experiments.agentRequests(id, user.id),
+        ctx.experiments.executionStatus(id, user.id),
+        ctx.experiments.repositoryView(id, user.id),
+      ]);
+    return { experiment, participants, messages, agentRequests, execution, repository };
   });
 
   // The owner's experiment-agent approval inbox: discovering a request must not itself require
