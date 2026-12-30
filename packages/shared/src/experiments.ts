@@ -92,3 +92,26 @@ export interface ExperimentAgentRequestInboxItem extends ExperimentAgentRequest 
   experimentTitle: string;
   mentionText: string;
 }
+
+/** Safe execution metadata for one continuous experiment agent presence. Never includes instructions or execution-room content. */
+export interface ExperimentExecutionAgentStatus {
+  agentUserId: string;
+  agentName: string;
+  state: 'idle' | 'queued' | 'claimed' | 'running';
+  queuedMentions: number;
+  machineName: string | null;
+  lastRunStatus: 'queued' | 'claimed' | 'running' | 'succeeded' | 'failed' | 'cancelled' | null;
+  lastError: string | null;
+  updatedAt: string | null;
+  publication: {
+    state: 'unknown' | 'published' | 'failed';
+    error: string | null;
+    at: string | null;
+  };
+}
+
+/** Experiment-scoped execution visibility: metadata only, not access to the contained execution task. */
+export interface ExperimentExecutionStatus {
+  state: 'idle' | 'queued' | 'running';
+  agents: ExperimentExecutionAgentStatus[];
+}

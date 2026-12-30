@@ -125,6 +125,8 @@ export interface TaskBroadcast {
     alsoUserId?: string,
     projectId?: string | null,
   ): void;
+  /** Organization-scoped experiment invalidation, when the broadcast hub supports it. */
+  sendExperiment?(experimentId: string, message: ServerMessage): void;
 }
 
 function clip(value: unknown): unknown {
@@ -956,6 +958,12 @@ export class TaskService {
       undefined,
       session.projectId,
     );
+    if (session.experimentId)
+      this.out.sendExperiment?.(session.experimentId, {
+        type: 'experiment.changed',
+        experimentId: session.experimentId,
+        artifact: 'execution',
+      });
     return session;
   }
 
@@ -2012,6 +2020,17 @@ export class TaskService {
         case 'experiment_publish': {
           lane.publishWarning =
             e['ok'] === false && typeof e['error'] === 'string' ? e['error'].slice(0, 1000) : null;
+          await this.db
+            .update(sessions)
+            .set({
+              experimentPublicationState: e['ok'] === false ? 'failed' : 'published',
+              experimentPublicationError:
+                e['ok'] === false && typeof e['error'] === 'string'
+                  ? e['error'].slice(0, 1000)
+                  : null,
+              experimentPublicationAt: new Date(),
+            })
+            .where(eq(sessions.id, taskId));
           break;
         }
         case 'turn_end': {

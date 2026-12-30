@@ -119,7 +119,7 @@ export function registerExperimentRoutes(app: FastifyInstance, ctx: AppContext):
   const { audit } = ctx;
   const changed = (
     experimentId: string,
-    artifact: 'experiment' | 'participants' | 'agent-requests',
+    artifact: 'experiment' | 'participants' | 'agent-requests' | 'execution',
   ) => {
     ctx.hub.sendExperiment(experimentId, { type: 'experiment.changed', experimentId, artifact });
   };
@@ -207,13 +207,14 @@ export function registerExperimentRoutes(app: FastifyInstance, ctx: AppContext):
   app.get('/api/experiments/:id/home', async (req) => {
     const user = await requireUser(ctx, req);
     const { id } = ExperimentParams.parse(req.params);
-    const [experiment, participants, messages, agentRequests] = await Promise.all([
+    const [experiment, participants, messages, agentRequests, execution] = await Promise.all([
       ctx.experiments.get(id, user.id),
       ctx.experiments.participants(id, user.id),
       ctx.experiments.listMessages(id, user.id, 100),
       ctx.experiments.agentRequests(id, user.id),
+      ctx.experiments.executionStatus(id, user.id),
     ]);
-    return { experiment, participants, messages, agentRequests };
+    return { experiment, participants, messages, agentRequests, execution };
   });
 
   // The owner's experiment-agent approval inbox: discovering a request must not itself require

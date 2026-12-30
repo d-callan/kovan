@@ -1,6 +1,7 @@
 import type {
   Experiment,
   ExperimentAgentRequest,
+  ExperimentExecutionStatus,
   ExperimentMessage,
   ExperimentParticipant,
 } from '@kovan/shared';
@@ -26,6 +27,7 @@ interface HomeResponse {
   participants: ExperimentParticipant[];
   messages: ExperimentMessage[];
   agentRequests: ExperimentAgentRequest[];
+  execution: ExperimentExecutionStatus;
 }
 
 /** One free-form experiment: durable conversation plus the directory people and agents shape however they need. */
@@ -38,6 +40,7 @@ export default function ExperimentScreen() {
   const [participants, setParticipants] = useState<ExperimentParticipant[]>([]);
   const [messages, setMessages] = useState<ExperimentMessage[]>([]);
   const [requests, setRequests] = useState<ExperimentAgentRequest[]>([]);
+  const [execution, setExecution] = useState<ExperimentExecutionStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [draft, setDraft] = useState('');
@@ -51,6 +54,7 @@ export default function ExperimentScreen() {
       setParticipants(home.participants);
       setMessages(home.messages);
       setRequests(home.agentRequests);
+      setExecution(home.execution);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -193,6 +197,44 @@ export default function ExperimentScreen() {
                   </T>
                 </View>
               ) : null}
+              {execution && execution.agents.length > 0 ? (
+                <View style={styles.card}>
+                  <T style={styles.cardTitle}>{t('Agent execution')}</T>
+                  {execution.agents.map((agent) => (
+                    <View key={agent.agentUserId} style={styles.executionRow}>
+                      <T style={styles.executionTitle}>
+                        {agent.agentName} · {t(agent.state)}
+                        {agent.queuedMentions > 0
+                          ? ` · ${t('{count} queued', { count: agent.queuedMentions })}`
+                          : ''}
+                      </T>
+                      <T muted style={styles.smallMuted}>
+                        {[
+                          agent.machineName,
+                          agent.lastRunStatus ? t(agent.lastRunStatus) : null,
+                          agent.publication.state === 'published'
+                            ? t('branch published')
+                            : agent.publication.state === 'failed'
+                              ? t('publication failed')
+                              : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </T>
+                      {agent.lastError ? (
+                        <T muted style={styles.smallMuted}>
+                          {agent.lastError}
+                        </T>
+                      ) : null}
+                      {agent.publication.state === 'failed' && agent.publication.error ? (
+                        <T muted style={styles.smallMuted}>
+                          {agent.publication.error}
+                        </T>
+                      ) : null}
+                    </View>
+                  ))}
+                </View>
+              ) : null}
               {requests.map((request) => (
                 <View key={request.id} style={styles.card}>
                   <T style={styles.cardTitle}>
@@ -290,6 +332,8 @@ const styles = StyleSheet.create({
   explain: { fontSize: 13, lineHeight: 19 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4 },
   smallMuted: { fontSize: 12 },
+  executionRow: { marginTop: 8, gap: 2 },
+  executionTitle: { fontSize: 13, fontWeight: '600' },
   empty: { marginTop: 8 },
   error: { color: colors.danger },
   message: {

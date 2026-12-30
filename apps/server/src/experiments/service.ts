@@ -6,6 +6,7 @@ import {
   type ExperimentAccess,
   type ExperimentAgentRequest,
   type ExperimentAgentRequestInboxItem,
+  type ExperimentExecutionStatus,
   type ExperimentMessage,
   type ExperimentParticipant,
   type OrgRole,
@@ -17,6 +18,9 @@ import { alias } from 'drizzle-orm/pg-core';
 import type { Db } from '../db/client.js';
 import {
   aiAgents,
+  machineRunQueue,
+  machineRuns,
+  machines,
   experimentAgentRequests,
   experimentMessages,
   experimentParticipants,
@@ -397,6 +401,77 @@ export class Experiments {
         })
         .onConflictDoNothing();
     }
+  }
+
+  /** Safe execution metadata for participants: run/queue/publication state without opening the contained task. */
+  async executionStatus(experimentId: string, userId: string): Promise<ExperimentExecutionStatus> {
+    await this.require(experimentId, userId);
+    const rows = await this.db
+      .select({
+        taskId: sessions.id,
+        agentUserId: sessions.agentUserId,
+        agentName: users.name,
+        publicationState: sessions.experimentPublicationState,
+        publicationError: sessions.experimentPublicationError,
+        publicationAt: sessions.experimentPublicationAt,
+      })
+      .from(sessions)
+      .innerJoin(users, eq(users.id, sessions.agentUserId))
+      .where(
+        and(
+          eq(sessions.experimentId, experimentId),
+          eq(sessions.kind, 'planning'),
+          eq(sessions.status, 'active'),
+        ),
+      )
+      .orderBy(users.name);
+    const agents = [] as ExperimentExecutionStatus['agents'];
+    for (const row of rows) {
+      if (!row.agentUserId) continue;
+      const runs = await this.db
+        .select()
+        .from(machineRuns)
+        .where(eq(machineRuns.taskId, row.taskId))
+        .orderBy(desc(machineRuns.createdAt))
+        .limit(5);
+      const open = runs.find((run) => ['queued', 'claimed', 'running'].includes(run.status));
+      const latest = runs[0] ?? null;
+      const queued = await this.db
+        .select({ id: machineRunQueue.id })
+        .from(machineRunQueue)
+        .where(eq(machineRunQueue.taskId, row.taskId));
+      let machineName: string | null = null;
+      if (open) {
+        const [machine] = await this.db
+          .select({ name: machines.name })
+          .from(machines)
+          .where(eq(machines.id, open.machineId));
+        machineName = machine?.name ?? null;
+      }
+      agents.push({
+        agentUserId: row.agentUserId,
+        agentName: row.agentName,
+        state: open ? (open.status as 'queued' | 'claimed' | 'running') : 'idle',
+        queuedMentions: queued.length,
+        machineName,
+        lastRunStatus: latest?.status ?? null,
+        lastError: latest?.error ? latest.error.slice(0, 300) : null,
+        updatedAt: (open ?? latest)?.updatedAt?.toISOString() ?? null,
+        publication: {
+          state: row.publicationState ?? 'unknown',
+          error: row.publicationError,
+          at: row.publicationAt?.toISOString() ?? null,
+        },
+      });
+    }
+    return {
+      state: agents.some((a) => a.state === 'running' || a.state === 'claimed')
+        ? 'running'
+        : agents.some((a) => a.state === 'queued' || a.queuedMentions > 0)
+          ? 'queued'
+          : 'idle',
+      agents,
+    };
   }
 
   /** Pending requests owned by this person across experiments, even where they cannot read the experiment. */

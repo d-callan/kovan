@@ -751,6 +751,17 @@ describe('experiment agents', () => {
     expect(open[0]!.instructions).not.toContain('fifo-probe beta');
     expect(open[0]!.instructions).not.toContain('fifo-probe gamma');
     expect(await fifoQueued()).toHaveLength(2);
+    const home = await api(alice.token, 'GET', `/api/experiments/${experimentId}/home`);
+    const queueStatus = home.body.execution.agents.find(
+      (x: { agentName: string }) => x.agentName === 'Queue Bot',
+    );
+    expect(queueStatus).toMatchObject({
+      state: 'queued',
+      queuedMentions: 2,
+      machineName: 'queue-laptop',
+      publication: { state: 'unknown' },
+    });
+    expect(home.body.execution.state).toBe('queued');
 
     await finishRun(open[0]!.id, 'alpha finished');
     open = await fifoRuns();
@@ -936,6 +947,18 @@ describe('experiment agents', () => {
       .from(machineRuns)
       .where(eq(machineRuns.id, handed!.id));
     expect(closed).toMatchObject({ status: 'succeeded', endReason: 'replied' });
+    const home = await api(alice.token, 'GET', `/api/experiments/${experimentId}/home`);
+    const publicationStatus = home.body.execution.agents.find(
+      (x: { agentName: string }) => x.agentName === 'Publish Witness',
+    );
+    expect(publicationStatus).toMatchObject({
+      state: 'idle',
+      lastRunStatus: 'succeeded',
+      publication: {
+        state: 'failed',
+        error: 'non-fast-forward; rebase conflicts in notes.md',
+      },
+    });
     laneSocket.close();
   });
 

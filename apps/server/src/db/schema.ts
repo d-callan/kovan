@@ -662,6 +662,12 @@ export const tasks = pgTable(
     experimentId: uuid('experiment_id').references((): AnyPgColumn => experiments.id, {
       onDelete: 'cascade',
     }),
+    /** Latest experiment-branch publication outcome reported by the lane, when this is experiment execution. */
+    experimentPublicationState: text('experiment_publication_state', {
+      enum: ['published', 'failed'],
+    }),
+    experimentPublicationError: text('experiment_publication_error'),
+    experimentPublicationAt: timestamp('experiment_publication_at', { withTimezone: true }),
     /** task: implementation work; planning: the project's continuous planning presence. */
     kind: text('kind', { enum: ['task', 'planning'] })
       .notNull()

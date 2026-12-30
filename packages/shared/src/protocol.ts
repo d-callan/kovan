@@ -585,7 +585,7 @@ export type ServerMessage =
   | {
       type: 'experiment.changed';
       experimentId: string;
-      artifact: 'experiment' | 'participants' | 'agent-requests';
+      artifact: 'experiment' | 'participants' | 'agent-requests' | 'execution';
     }
   | { type: 'project.agent-request'; projectId: string }
   /** The project's plan document gained a revision. */
