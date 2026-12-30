@@ -325,7 +325,6 @@ machineConnector = new MachineConnector({
         branch: session.branch,
       })
     ).root,
-  experimentRoot: (runId) => join(app.getPath('userData'), 'discovery-experiments', runId),
   prompt: (session, text, execution) => flow.prompt(session, text, execution),
   laneRunning: (taskId) => flow.running(taskId),
   laneReply: (taskId) => {

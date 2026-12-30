@@ -96,7 +96,7 @@ interface LaneLive {
 
 export interface PlanningNotice {
   projectId: string;
-  discoveryId: string | null;
+  experimentId: string | null;
   agentUserId: string;
   body: string;
 }
@@ -1654,7 +1654,7 @@ export class TaskService {
     try {
       await this.planningNotice({
         projectId: row.projectId,
-        discoveryId: row.discoveryId,
+        experimentId: row.experimentId,
         agentUserId: run.agentUserId,
         body: failed
           ? `Kovan could not complete this planning run: ${failure}`

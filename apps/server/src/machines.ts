@@ -15,7 +15,6 @@ import type { z } from 'zod';
 import type { Db } from './db/client.js';
 import {
   apiKeys,
-  discoveryExperimentRuns,
   machineConnectorInstances,
   machineRuns,
   machines,
@@ -308,18 +307,20 @@ export class Machines {
   }
 
   /**
-   * Where organization-scoped work runs when no repository checkout is required. Unlike
-   * workspace execution, discovery critique only needs a capable personal machine in the org.
+   * Where organization-scoped experiment work runs. Unlike workspace execution the org is the
+   * product boundary, but the machine still must hold the experiments repository when one is required.
    */
   async chooseOrg(
     orgId: string,
     userId: string,
     choice: string,
     requirements: MachineRunRequirements = {},
+    repoUrl: string | null = null,
   ): Promise<string> {
     const list = await this.listOrg(orgId, userId);
+    const holding = repoUrl ? list.filter((m) => m.repos.some((r) => r.remote === repoUrl)) : list;
     if (choice !== 'auto') {
-      const m = list.find((x) => x.id === choice);
+      const m = holding.find((x) => x.id === choice);
       if (!m) throw notFound('Machine not found');
       if (m.running >= m.slots)
         throw machineUnavailable(`${m.name} is busy (${m.running} of ${m.slots} slots in use).`);
@@ -327,15 +328,17 @@ export class Machines {
       if (incapable) throw machineUnavailable(incapable);
       return m.id;
     }
-    const capable = list.filter((m) => !machineCapabilityProblem(m, requirements));
+    const capable = holding.filter((m) => !machineCapabilityProblem(m, requirements));
     const free = capable.filter((m) => m.online && m.running < m.slots);
     const queueable = capable.filter((m) => m.running < m.slots);
     const pool = free.length > 0 ? free : queueable;
     if (pool.length === 0)
       throw machineUnavailable(
-        capable.length === 0
-          ? 'No registered machine can run the requested work.'
-          : 'Every capable machine is busy.',
+        holding.length === 0
+          ? `No registered machine holds ${repoUrl ?? 'the requested repository'}.`
+          : capable.length === 0
+            ? 'No machine that holds the repository can run the requested work.'
+            : 'Every capable machine that holds the repository is busy.',
       );
     pool.sort(
       (a, b) =>
@@ -483,7 +486,7 @@ export class Machines {
   ): Promise<{
     run: MachineRun;
     projectId: string;
-    discoveryId: string | null;
+    experimentId: string | null;
     agentUserId: string;
   } | null> {
     const [row] = await this.db.select().from(machineRuns).where(eq(machineRuns.id, runId));
@@ -497,7 +500,7 @@ export class Machines {
     if (!row.agentUserId) return null;
     if (!OPEN_RUN_STATUSES.includes(row.status as (typeof OPEN_RUN_STATUSES)[number])) return null;
     const [session] = await this.db
-      .select({ projectId: sessions.projectId, discoveryId: sessions.discoveryId })
+      .select({ projectId: sessions.projectId, experimentId: sessions.experimentId })
       .from(sessions)
       .where(eq(sessions.id, row.taskId));
     if (!session?.projectId) return null;
@@ -517,7 +520,7 @@ export class Machines {
     return {
       run: toMachineRun(updated),
       projectId: session.projectId,
-      discoveryId: session.discoveryId,
+      experimentId: session.experimentId,
       agentUserId: row.agentUserId,
     };
   }
@@ -996,16 +999,6 @@ export class Machines {
         ),
       )
       .groupBy(machineRuns.machineId);
-    const experimentBusy = await this.db
-      .select({ machineId: discoveryExperimentRuns.machineId, n: sql<number>`count(*)::int` })
-      .from(discoveryExperimentRuns)
-      .where(
-        and(
-          inArray(discoveryExperimentRuns.machineId, ids),
-          inArray(discoveryExperimentRuns.status, OPEN_RUN_STATUSES),
-        ),
-      )
-      .groupBy(discoveryExperimentRuns.machineId);
     const keys = await this.db
       .select({ userId: apiKeys.userId, name: apiKeys.name })
       .from(apiKeys)
@@ -1030,9 +1023,7 @@ export class Machines {
       name: r.name,
       platform: r.platform,
       slots: r.slots,
-      running:
-        (busy.find((b) => b.machineId === r.id)?.n ?? 0) +
-        (experimentBusy.find((b) => b.machineId === r.id)?.n ?? 0),
+      running: busy.find((b) => b.machineId === r.id)?.n ?? 0,
       // Older agentd versions don't say which agent works.
       agents: r.agents.map((a) => ({
         ...a,

@@ -116,11 +116,11 @@ export default function WorkspaceBoard() {
               </>
             )}
             {tab === 'live' && workspace && (
-              <Link href={`/org/${workspace.orgId}/discoveries`} asChild>
+              <Link href={`/org/${workspace.orgId}/experiments`} asChild>
                 <Pressable style={s.projectRow} accessibilityRole="button">
-                  <T style={s.projectName}>{t('Organization discoveries')}</T>
+                  <T style={s.projectName}>{t('Organization experiments')}</T>
                   <T muted numberOfLines={2} style={s.projectSummary}>
-                    {t('Ideas gathering evidence before they become projects')}
+                    {t('Free-form experiments before they become projects')}
                   </T>
                 </Pressable>
               </Link>

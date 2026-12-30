@@ -64,7 +64,6 @@ export async function startHarness(env: Record<string, string> = {}): Promise<Ha
     AUTH_RATE_LIMIT: '100000',
     API_RATE_LIMIT: '100000',
     ACCESS_MODE: 'open',
-    DISCOVERY_FILE_SYNC_ENABLED: 'false',
     ...env,
   } as NodeJS.ProcessEnv);
   const { app, ctx, close } = await createContext(config, {

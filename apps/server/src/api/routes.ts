@@ -31,7 +31,7 @@ import { authorize, getRole } from '../authz.js';
 import type { AppContext } from '../context.js';
 import { randomToken, sha256 } from '../crypto.js';
 import {
-  discoveries,
+  experiments,
   projects,
   emailTokens,
   errorReports,
@@ -287,7 +287,7 @@ export function registerApiRoutes(app: FastifyInstance, ctx: AppContext): void {
       name: row.o.name,
       role: row.role,
       transcriptRetentionDays: row.o.transcriptRetentionDays,
-      brainwavesWorkspaceId: row.o.brainwavesWorkspaceId,
+      experimentsWorkspaceId: row.o.experimentsWorkspaceId,
     };
   }
 
@@ -302,16 +302,16 @@ export function registerApiRoutes(app: FastifyInstance, ctx: AppContext): void {
     if (!canAdministerOrg(before.role))
       throw forbidden('Only an organization owner or admin can change this');
     const patch = UpdateOrgSchema.parse(req.body);
-    if (patch.brainwavesWorkspaceId) {
-      const [brainwaves] = await db
+    if (patch.experimentsWorkspaceId) {
+      const [experimentsRepo] = await db
         .select({ id: workspaces.id, repoUrl: workspaces.repoUrl })
         .from(workspaces)
         .where(
-          and(eq(workspaces.id, patch.brainwavesWorkspaceId), eq(workspaces.orgId, before.id)),
+          and(eq(workspaces.id, patch.experimentsWorkspaceId), eq(workspaces.orgId, before.id)),
         );
-      if (!brainwaves?.repoUrl)
+      if (!experimentsRepo?.repoUrl)
         throw badRequest(
-          'The brainwaves repository must be a repository-backed workspace in this organization.',
+          'The experiments repository must be a repository-backed workspace in this organization.',
         );
     }
     await db.update(orgs).set(patch).where(eq(orgs.id, before.id));
@@ -325,16 +325,16 @@ export function registerApiRoutes(app: FastifyInstance, ctx: AppContext): void {
         req,
       });
     if (
-      patch.brainwavesWorkspaceId !== undefined &&
-      patch.brainwavesWorkspaceId !== before.brainwavesWorkspaceId
+      patch.experimentsWorkspaceId !== undefined &&
+      patch.experimentsWorkspaceId !== before.experimentsWorkspaceId
     )
       await audit.record({
         orgId: before.id,
         actor: user,
-        action: 'org.brainwaves_changed',
+        action: 'org.experiments_changed',
         meta: {
-          from: before.brainwavesWorkspaceId,
-          to: patch.brainwavesWorkspaceId,
+          from: before.experimentsWorkspaceId,
+          to: patch.experimentsWorkspaceId,
         },
       });
     if (
@@ -534,14 +534,14 @@ export function registerApiRoutes(app: FastifyInstance, ctx: AppContext): void {
       .from(workspaceMembers)
       .where(eq(workspaceMembers.workspaceId, id));
     const gone = await workspaceFor(user.id, id);
-    const [discoveryUse] = await db
-      .select({ id: discoveries.id })
-      .from(discoveries)
-      .where(eq(discoveries.brainwavesWorkspaceId, id))
+    const [experimentUse] = await db
+      .select({ id: experiments.id })
+      .from(experiments)
+      .where(eq(experiments.experimentsWorkspaceId, id))
       .limit(1);
-    if (discoveryUse)
+    if (experimentUse)
       throw conflict(
-        'This workspace stores discovery history in its brainwaves repository and cannot be deleted yet.',
+        'This workspace stores experiment history in its repository and cannot be deleted yet.',
       );
     await db.delete(workspaces).where(eq(workspaces.id, id));
     await audit.record({

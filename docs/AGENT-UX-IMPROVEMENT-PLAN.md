@@ -45,27 +45,27 @@ Important product decisions now fixed:
 
 The UI and docs should consistently use these target definitions. Some require refactoring; do not pretend the current implementation already matches them.
 
-| Concept              | Meaning                                                                                                                                                       | Examples                                                              |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| Organization / lab   | The hosted tenancy and membership boundary. In the initial deployment this is the academic lab                                                                | `walker-lab`                                                          |
-| Organization member  | A full member of the lab/org who can access every project                                                                                                     | a lab student, postdoc, or staff member                               |
-| Collaborator / guest | An external person with access only to explicitly invited projects                                                                                            | a collaborator at another university                                  |
-| Workspace            | A multi-repository working environment: related repos plus machines, integrations, credential references, tools, and shared context                           | “vertebrate evolution workspace”                                      |
-| Discovery            | A lightweight pre-repository exploration workstream: an idea/question, discussion, notes, experiments, and evidence before a real repo/workspace is warranted | “can we detect selection from this alignment?”                        |
-| Repository           | One Git repository. A repository may belong to many workspaces and can be context and/or a write target                                                       | `acme/web`, `acme/api`                                                |
-| Project              | A durable collaborative workstream inside a workspace: discussion, spec/plan, people, agent contributors, and tasks                                           | “mobile checkout redesign”                                            |
-| Project participant  | A person or collaborator with an explicit relationship to a project. Full org members have implicit visibility; guests need this or an accepted invitation    | Dana as owner, Maya as collaborator                                   |
-| Task                 | A durable unit of work in a project. This replaces “session” as the primary user-facing work object                                                           | “implement OAuth login”                                               |
-| Run / agent session  | Internal execution/resume state for an agent working on a task. External CLI/ACP sessions belong here, not in the primary product vocabulary                  | Devin ACP session, Claude transcript                                  |
-| Host machine         | A computer registered by a person or lab that can execute agent configurations through Kovan desktop or an agent connector                                    | Dana’s laptop, shared lab workstation                                 |
-| Agent harness        | The executable program that can perform work                                                                                                                  | Kovan built-in agent, Claude Code, Codex, Devin, Antigravity          |
-| Agent account        | The authenticated identity/configuration a harness runs under                                                                                                 | “This computer’s Devin”, “Work Claude”                                |
-| Model                | The model or model choice used by a harness/provider                                                                                                          | Devin default, a pinned Devin model, Claude Sonnet through OpenRouter |
-| Agent configuration  | A host-scoped runnable combination of machine + harness install + account/key reference + model + permission defaults. It is not portable to another machine  | “Devin / This computer / default”                                     |
-| AI teammate          | A reusable persona/contributor with instructions and permissions. It may advise during planning and/or execute tasks when bound to a runnable configuration   | “Maya, full-stack developer”                                          |
-| Lane                 | One participant’s live execution stream inside a task                                                                                                         | Dana’s lane, Maya’s lane                                              |
-| Plan step / subtask  | One owned, ordered unit of work inside a task or project plan                                                                                                 | “Implement the API endpoint”                                          |
-| Harness subagent     | An implementation detail inside a particular harness/run. Kovan does not currently orchestrate its own swarm                                                  | a Devin-internal subtask                                              |
+| Concept              | Meaning                                                                                                                                                                | Examples                                                              |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Organization / lab   | The hosted tenancy and membership boundary. In the initial deployment this is the academic lab                                                                         | `walker-lab`                                                          |
+| Organization member  | A full member of the lab/org who can access every project                                                                                                              | a lab student, postdoc, or staff member                               |
+| Collaborator / guest | An external person with access only to explicitly invited projects                                                                                                     | a collaborator at another university                                  |
+| Workspace            | A multi-repository working environment: related repos plus machines, integrations, credential references, tools, and shared context                                    | “vertebrate evolution workspace”                                      |
+| Experiment           | A lightweight pre-project exploration: an organization-scoped conversation plus a free-form directory in the experiments repository before a real project is warranted | “can we detect selection from this alignment?”                        |
+| Repository           | One Git repository. A repository may belong to many workspaces and can be context and/or a write target                                                                | `acme/web`, `acme/api`                                                |
+| Project              | A durable collaborative workstream inside a workspace: discussion, spec/plan, people, agent contributors, and tasks                                                    | “mobile checkout redesign”                                            |
+| Project participant  | A person or collaborator with an explicit relationship to a project. Full org members have implicit visibility; guests need this or an accepted invitation             | Dana as owner, Maya as collaborator                                   |
+| Task                 | A durable unit of work in a project. This replaces “session” as the primary user-facing work object                                                                    | “implement OAuth login”                                               |
+| Run / agent session  | Internal execution/resume state for an agent working on a task. External CLI/ACP sessions belong here, not in the primary product vocabulary                           | Devin ACP session, Claude transcript                                  |
+| Host machine         | A computer registered by a person or lab that can execute agent configurations through Kovan desktop or an agent connector                                             | Dana’s laptop, shared lab workstation                                 |
+| Agent harness        | The executable program that can perform work                                                                                                                           | Kovan built-in agent, Claude Code, Codex, Devin, Antigravity          |
+| Agent account        | The authenticated identity/configuration a harness runs under                                                                                                          | “This computer’s Devin”, “Work Claude”                                |
+| Model                | The model or model choice used by a harness/provider                                                                                                                   | Devin default, a pinned Devin model, Claude Sonnet through OpenRouter |
+| Agent configuration  | A host-scoped runnable combination of machine + harness install + account/key reference + model + permission defaults. It is not portable to another machine           | “Devin / This computer / default”                                     |
+| AI teammate          | A reusable persona/contributor with instructions and permissions. It may advise during planning and/or execute tasks when bound to a runnable configuration            | “Maya, full-stack developer”                                          |
+| Lane                 | One participant’s live execution stream inside a task                                                                                                                  | Dana’s lane, Maya’s lane                                              |
+| Plan step / subtask  | One owned, ordered unit of work inside a task or project plan                                                                                                          | “Implement the API endpoint”                                          |
+| Harness subagent     | An implementation detail inside a particular harness/run. Kovan does not currently orchestrate its own swarm                                                           | a Devin-internal subtask                                              |
 
 A useful diagram or compact explanatory card should appear in Getting Started, the Agents settings empty state, project creation, and the first task creation flow.
 
@@ -503,22 +503,21 @@ This satisfies the core requirement: people and agents can chat, produce a Markd
 
 Because multiple people may edit/comment concurrently, the first version needs explicit authorship, revision history, and predictable conflict behavior. A full collaborative editor/CRDT is not required initially, but silent last-write-wins loss of a spec is not acceptable. A simple revision/conflict flow is sufficient for the prototype.
 
-### Early discovery and exploration workstreams
+### Early experiment workstreams
 
-A common lab workflow does **not** begin with a repository. Someone has an idea or research question, needs to discuss it, inspect or collect data, sketch an approach, and perhaps build/run a few scripts before knowing whether a repository is warranted at all. The project/task model should support this as a close follow-up rather than forcing people to create a fake workspace, fake repository, or implementation task merely to start thinking.
+A common lab workflow does **not** begin with an implementation project. Someone has an idea or research question, needs to discuss it, inspect or collect data, sketch an approach, and perhaps write/run a few scripts before knowing whether a project is warranted at all.
 
-The likely target is a lightweight **discovery** or **exploration** workstream, organization-scoped and independent of workspaces initially. It should support:
+Slice 5's target is therefore a lightweight **experiment**, organization-scoped and independent of implementation projects initially. It deliberately provides only:
 
-- an idea/question/title and evolving Markdown notes or spec fragments;
-- discussion involving people and agents;
-- open questions, decisions, experiment proposals, and links to evidence;
-- small experiment tasks that run scripts/notebooks in scratch directories on an explicit machine without requiring a repository checkout;
-- durable capture of inputs, outputs, generated files, logs, and agent/harness provenance where practical;
-- abandonment when the idea does not pan out, without polluting workspace/repository structure.
+- an idea/title/summary and simple active/archived lifecycle;
+- a stable directory in the organization's experiments repository;
+- durable discussion involving people and agents;
+- agent help with feedback, notes, scripts, data, or execution inside that directory;
+- owner approval before someone else's agent or machine is borrowed.
 
-If the idea pans out, it should be able to **graduate** into a normal project/workspace flow: create or attach the real repository, choose the workspace, carry forward the conversation/spec/decisions/proposed tasks, and preserve links back to the experiments that motivated it. Graduation must be an explicit provenance-preserving operation, not copy/paste into a new empty project.
+The directory is free-form. Kovan must not impose note formats, questions, decisions, proposal taxonomies, scratch-run schemas, or generated canonical files until real usage proves that structure is useful. If an idea eventually deserves implementation work, promotion should likewise be designed from evidence rather than carried over as speculative workflow machinery.
 
-The first object-shape decision is now settled: discovery is a separate organization-scoped object backed by a configured brainwaves repository, not a project with a nullable workspace. Initial file provenance is also settled as server-generated commits to the brainwaves default branch using that workspace's git credential; canonical organization repositories in Slice 6 may revisit credential ownership and batching, but not the durable directory/provenance model. Remaining design choices include whether external collaborators need invitation flows beyond explicit organization-collaborator participation and how scratch experiment artifacts are stored/expired. Do not block the core project/task refactor on it, but keep authorization, artifact linkage, machine execution, and migration shape compatible with adding it soon afterward.
+Do not block the core project/task refactor on experiments, but keep authorization, machine execution, and repository containment compatible with them.
 
 ### Multi-repo direction
 
@@ -729,9 +728,9 @@ workspace_repo_credentials       scoped credential references
 machines                         personal/shared ownership, connector identity, online state
 machine_repositories             host repo availability and checkout metadata
 machine_agent_capabilities       host-scoped harness/config capability metadata
-discoveries                      lightweight pre-repository explorations, if the follow-up design confirms them
-discovery_participants / invitations
-discovery_documents / experiment_runs
+experiments                      lightweight pre-repository explorations, if the follow-up design confirms them
+experiment_participants / invitations
+experiment_documents / experiment_runs
 projects
 project_participants             explicit participants, including collaborators
 project_invitations
@@ -796,7 +795,7 @@ The following slices have landed and should be treated as constraints on subsequ
 - **Initial organization/project access:** organization membership classes, project participation/invitations, recipient-bound collaborator access, desktop organization/project management surfaces, and project-linked sessions are implemented. Project-linked session authorization is now centralized across lifecycle operations, transcripts/diffs/changes/replay/activity, lanes/steering/approvals, plans, subagents, locks/handoffs/outcomes, comments, machine retry/cancel/checkout, direct realtime subscriptions, push recipient selection, and user-visible event-stream filtering. Legacy workspace membership alone no longer opens those project-linked surfaces. Workspace-wide realtime fanout is now project-aware per recipient: authorized full organization members and explicit project participants receive project-linked session events through workspace subscriptions and reconnect journals, while legacy-only workspace members and outsiders do not. Desktop reconnects subscribe both legacy-member workspaces and workspaces containing visible projects. Unlinked legacy workspace artifacts and presence remain restricted to legacy workspace members during the bridge period. Project-linked memory entries are filtered and session-scoped, while the broader project memory/spec/chat model remains future work.
 - **First-class machine assignments:** the desktop connector registers, heartbeats, advertises capabilities, materializes assigned checkouts, executes requested harness/model instructions, reports start/failure, tracks completion from lane outcomes, maintains active-run leases, distinguishes stalled harnesses, supports owner-initiated retry and reassignment to another machine (desktop and phone both expose the recovery controls), and queues work for offline machines rather than refusing it. Server session columns no longer carry this lifecycle state.
 
-Validation snapshots: the machine-assignment slice passed server/desktop typechecks, server suite (205 tests), desktop suite (197 tests), shared tests (39), and machine/org integration tests. After the project-session authorization slice, the full server suite passed 39 files / 209 tests. The project-aware realtime fanout slice additionally covers desktop subscription discovery, filtered reconnect cursors, workspace-artifact isolation, presence isolation, and legacy-seat removal for project participants.
+Validation snapshots: the machine-assignment slice passed server/desktop typechecks, server suite (205 tests), desktop suite (197 tests), shared tests (39), and machine/org integration tests. After the project-session authorization slice, the full server suite passed 39 files / 209 tests. The project-aware realtime fanout slice additionally covers desktop subscription experiment, filtered reconnect cursors, workspace-artifact isolation, presence isolation, and legacy-seat removal for project participants.
 
 ### Phase 5 — implement organization/project access first
 
@@ -870,16 +869,16 @@ Because current data is disposable, avoid compatibility adapters. Start this onl
 - Link accepted tasks back to the proposal/spec revision/discussion that created them.
 - Implement predictable conflict behavior for concurrent editing.
 
-### Phase 9 — design early discovery/exploration workstreams
+### Phase 9 — design early experiment/exploration workstreams
 
 This should be a close follow-up to the project/task planning work, not a distant reinvention.
 
-- Decide whether discovery is a separate organization-scoped object or a project variant that can exist without a workspace/repository.
-- Support discussion, Markdown notes/spec fragments, questions, decisions, agent critique, and experiment proposals before implementation tasks exist.
-- Support scratch experiment execution on an explicit personal machine without requiring a repository checkout; capture provenance and outputs honestly.
-- Define durable artifact retention/expiry for scratch files and logs.
-- Define collaborator invitation/visibility rules rather than assuming workspace membership.
-- Implement explicit graduation into a workspace/project/repository while preserving links to the original discussion, decisions, experiments, and proposed tasks.
+- Experiment is a separate organization-scoped object with a stable free-form directory in the experiments repository.
+- Support durable discussion and agent feedback/work before implementation tasks exist, without imposing note, question, decision, proposal, or run taxonomies.
+- Let agents edit and run files in the real experiments-repository checkout through ordinary machine/harness machinery.
+- Require owner approval before someone else's agent and machine are borrowed.
+- Define collaborator invitation UX as a follow-up; backend participation is explicit.
+- Design any promotion/graduation flow only after free-form usage demonstrates what evidence and handoff shape are useful.
 
 ### Phase 10 — build the multi-repo foundation and observability
 
@@ -1038,8 +1037,8 @@ The progress so far is coherent: the highest-risk architectural conflicts were r
 - A user can understand that a workspace is a working environment containing repositories, not necessarily a conceptual project.
 - One repository can belong to multiple workspaces.
 - A project can exist before implementation tasks and supports discussion/spec/planning.
-- A discovery/exploration can exist before any repository or workspace exists and supports discussion, notes, agent critique, and scratch experiments without fake repository metadata.
-- A successful discovery can graduate into a workspace/project/repository while preserving provenance links to its discussion, decisions, experiments, and proposed tasks.
+- An experiment can exist before implementation work and supports discussion plus agent feedback/file/script/run help in a free-form experiments-repository directory.
+- No promotion/graduation workflow is imposed until free-form usage proves what evidence and handoff shape are actually useful.
 - Project chat, Markdown plan/spec revisions, decisions, and accepted tasks remain linked, durable, and reviewable; they do not silently expire with raw execution logs.
 - Agents can critique plans and propose tasks without being incorrectly represented as ready autonomous executors.
 - The primary work object is presented as a task, not as a confusing long-lived “session”.
@@ -1078,9 +1077,9 @@ The progress so far is coherent: the highest-risk architectural conflicts were r
 11. Beyond owner-only personal machines, how should shared lab machines, machine-sharing grants, and unattended-machine dispatch policies be modeled?
 12. Should machine/dispatch API keys remain broad owner credentials, or should connectors use narrower machine-scoped credentials minted/revoked separately?
 13. How should repository credentials be represented when one repository belongs to multiple workspaces with different projects, especially when some credentials are local-only and others are relay/shared?
-14. Should early discovery be a separate organization-scoped object, or a project state/type that simply has no workspace or repository yet?
-15. What is the graduation operation exactly: does discovery become the project, spawn one or more projects, or remain a linked prequel artifact?
-16. How long should scratch experiment files/logs live, and what storage/retention cost is acceptable before an idea becomes a repository-backed project?
+14. What free-form experiment usage emerges first, and does it justify any lightweight structure or promotion flow?
+15. How much repository/run visibility should the experiment home expose without turning the directory into a rigid artifact system?
+16. How long should experiment conversation and repository history live, and should retention differ before an idea becomes implementation work?
 
 ### Deferred product/platform questions
 
@@ -1122,7 +1121,7 @@ First-class `machine_runs` records, atomic claiming, connector execution, lease 
 
 **Required credentialed smoke matrix — recorded, not yet run.** This environment has no `claude`, `codex`, `agy`, or `devin` binary on `PATH`, so the matrix cannot be executed here and fake ACP/unit coverage remains non-authoritative. Before hosted-pilot claims, run every external harness (Claude Code, Codex, Antigravity, Devin) through both entry points on a machine with real accounts: (a) a direct interactive desktop lane and (b) an unattended machine-assigned run. Use a small real edit prompt, then record results in `HARNESSES` and this plan. Common assertions: correct binary/account resolution; no fallback to the wrong harness; correct actual harness/model metadata; first prompt executes in the lane worktree; transcript/tool activity streams; one real file edit reaches the diff; stop/cancel is honored; failures are visibly attributed; informational usage is reported when the harness exposes it; secrets do not enter transcripts; and phone/desktop "needs you" surfaces reflect any approval request. Harness-specific assertions: Claude Code mediates interactive request-mode prompts and uses the unattended policy bridge without bypass; Codex honestly behaves as read-only in request mode because `codex exec` cannot pause mid-run; Antigravity mediates shell/network actions while file writes remain free, uses dynamic model catalog data, and resumes through ACP `resume`; Devin mediates non-whitelisted shell/network/MCP actions while file writes remain free, has no verified autonomous mode, uses `load` rather than `resume`, and loads coordination MCP through the lane-local config workaround. Any capability not proven in this matrix remains false or uncorroborated in copy.
 
-Current priority: after Slice 4 migration discipline, finish this Slice 3 cleanup before starting Slice 5 discovery workstreams.
+Current priority: after Slice 4 migration discipline, finish this Slice 3 cleanup before starting Slice 5 experiment workstreams.
 
 ### Slice 4 — project/task refactor and planning artifacts
 
@@ -1165,18 +1164,46 @@ Scoped into ordered, individually committable increments (design review 2025, af
 - **Sessions recede from the UX vocabulary** (consequence for 4.6, above): sessions belong to agents; users manage projects, plans, conversations, and tasks.
 - **How the request-approval flow appears on the approver's devices** remains an implementation-time decision.
 
-Sequencing note: discovery workstreams (Slice 5) are essentially _projects without a workspace/repository_, so 4.2/4.3 build the exact infrastructure discovery needs — conversation, notes/spec fragments, agent critique. Do not start Slice 5 before 4.2.
+Sequencing note: experiment workstreams reuse the project infrastructure built in 4.2/4.3 — durable conversation, persistent planning presences, machine execution, and approval — but are organization-scoped and free-form rather than projects without workspaces.
 
-### Slice 5 — early discovery/exploration workstreams
+### Slice 5 — free-form experiments
 
-Implementation shape settled for the first increment: discovery is a **separate organization-scoped object**, not a nullable-workspace project variant. The feature is enabled only when the organization configures a **brainwaves repository**. Until canonical organization repositories exist in Slice 6, that setting selects an existing repository-backed workspace whose repository is the brainwaves substrate; this is a real workspace/repository bridge, not a fake per-idea workspace. Each discovery records the brainwaves workspace as it was at creation plus a stable top-level `<slug>-<id-prefix>` directory reserved for that idea. The directory is created lazily by later file/experiment synchronization, so opening an idea does not itself write to git. The backend foundation is implemented: migration-backed discovery and participant tables, metadata/lifecycle APIs (`active`/`abandoned`/`graduated`, with graduation still a future explicit flow), brainwaves workspace configuration/validation, audit entries, and authorization parallel to projects — full organization members are implicit, organization collaborators require explicit participation, discovery owners and organization owner/admins manage, and workspace-scoped service credentials cannot widen into organization-scoped discovery access.
+**Product-direction reset, now implemented:** the first Slice 5 implementation had become too much workflow machinery too early — structured notes, research questions, decisions, experiment proposals, bespoke scratch-run records, generated canonical Markdown mirrors, and graduation copying/seeding. That structure made off-script work harder rather than easier and had not yet earned its maintenance cost. Slice 5 is therefore deliberately reduced to the durable core:
 
-Brainwaves file synchronization/provenance is now implemented server-side. The database remains canonical; the repository is an eventual, inspectable mirror. Artifact mutations queue a serialized sync that writes managed Markdown/JSON files (`README.md`, `notes/current.md`, immutable `notes/revisions/*.md`, `conversation.md`, `questions.md`, `decisions.md`, `experiments.md`, and `kovan-discovery.json`) inside the discovery directory, commits them as Kovan, and pushes the brainwaves workspace's default branch using the workspace git credential without embedding it in remotes or logs. Opening a discovery still does not write to git; restart scanning materializes only discoveries with actual artifact activity or an existing sync request. Unknown files in the directory are deliberately preserved for future scratch experiment inputs/outputs. Sync state (`pending`/`synced`/`error`, fingerprint, commit, error) is exposed in discovery home/file APIs, synchronization failure does not reject the canonical database mutation, and managers can explicitly retry. The first implementation uses a fresh shallow worktree per sync; batching/caching is a scale optimization, not correctness machinery.
+- an experiment is an organization-scoped object with a title, summary, simple active/archived lifecycle, participants, and a stable top-level `<slug>-<id-prefix>` directory;
+- the organization configures an **experiments repository**. Until canonical organization repositories exist in Slice 6, that setting selects an existing repository-backed workspace as the substrate;
+- the experiment directory is **free-form**. Kovan does not impose filenames, note formats, artifact taxonomies, run schemas, or a graduation workflow inside it;
+- people use a durable experiment conversation to discuss the idea and ask agents for feedback, notes, scripts, data files, or execution;
+- mentioning your own AI teammate dispatches work through the normal persistent-session/machine/repository machinery. The agent works in the experiments repository checkout and is instructed to treat the experiment directory as home: it may create/edit notes, scripts, data, and results, and run them when asked;
+- mentioning someone else's AI teammate creates an owner-approval request first. Approval means the owner is lending both that persona and execution on their own machine; it is never silent;
+- machines chosen for experiment work must actually hold the experiments repository, because file editing and script execution happen in the real checkout rather than in a bespoke scratch sandbox;
+- execution uses ordinary branch/worktree isolation (`experiment/<directory>`), so agents do not edit the person's primary checkout directly; this is execution containment, not a schema or workflow imposed inside the experiment directory.
 
-1. Design the discovery object and authorization model without requiring a workspace or repository. (Backend foundation done as described above; direct participant invitation UX and email/link invitations remain later product flow.)
-2. Support discussion, notes/spec fragments, agent critique, questions/decisions, and experiment proposals. (Durable discovery conversation and revisioned Markdown notes are now implemented server-side: anyone with discovery access can read/speak/write notes while active, note saves use base-revision conflicts with append-only history, abandoned discoveries freeze writes, and outsiders remain unable to probe either artifact. Home aggregation for application shells is also implemented. Structured research questions, decisions, and experiment proposals are also implemented with explicit lifecycle transitions and home aggregation; outcomes/evidence are captured as resolution text without rewriting proposal history. Realtime fanout is implemented as direct organization-scoped, freshly authorized invalidation/message delivery (`discovery.message` and `discovery.changed`); because discovery has no honest workspace subscription boundary, these are live invalidations rather than journaled replay, and shells reload the discovery home. Agent critique/dispatch is now implemented server-side: mentions of brainwaves-workspace AI teammates create or reuse a persistent planning presence per discovery/persona, execute on the sponsor's organization-visible machine without requiring repository checkout capability beyond the existing lane substrate, post replies and visible failure notices back into the discovery conversation, and foreign-teammate mentions require owner approval before dispatch. Richer evidence objects and replay/journal hardening remain.)
-3. Add scratch experiment execution on explicit personal machines with provenance/output capture. (Implemented server-side and in the desktop connector: proposal-linked or ad hoc runs execute explicit shell commands in fresh per-run scratch directories without repository checkout; canonical UTF-8 inputs are materialized as bytes, machine connectors claim/start/report through instance-scoped leases, cancellation is delivered through heartbeat assignments, output files are hashed and captured within explicit size/count budgets with oversize files marked omitted rather than silently treated as complete, logs are redacted and capped, stale claims/runs expire visibly, and inputs/outputs/logs/run metadata are mirrored into the brainwaves directory for provenance. Durable long-term retention/expiry policy and richer notebook-aware capture remain later work.)
-4. Implement explicit graduation into a workspace/project/repository without losing discovery history. (First backend increment implemented: a discovery manager can graduate into an existing project or create a project in a chosen existing workspace; graduation copies the current note, research questions, decisions, and experiment proposals into a new append-only project plan revision, carries explicit participants forward, copies the durable conversation into the project, links the source discovery and brainwaves directory, marks the discovery graduated/immutable, and records `graduatedWorkspaceId`/`graduatedProjectId`. Graduation can also create a fresh workspace shell when repository coordinates are supplied; accepted/completed experiment proposals are seeded as draft implementation tasks with provenance. A first mobile product shell is implemented: workspaces link to organization discovery lists, organization admins can choose a visible repository-backed workspace as the brainwaves substrate, full members can open discoveries, and discovery homes expose live conversation, revisioned notes, artifact/run summaries, agent-borrow approvals, brainwaves sync state, and graduated-project links. Structured artifact creation and core lifecycle actions are now available in the mobile discovery home for research questions, decisions, and experiment proposals. Editing proposed artifacts, experiment launch/cancellation controls, explicit graduation flows, provisioning a brand-new remote repository on the hosting service, and richer participant invitation UI remain later work.)
+Implemented and deliberately preserved:
+
+1. Experiment object and authorization: full organization members are implicit, organization collaborators require explicit participation, owners/organization admins manage, workspace-scoped credentials cannot widen into organization-scoped experiments, participant emails are hidden from non-managers, and the last owner is protected.
+2. Experiments repository configuration/validation and protection against deleting the workspace while experiment history references it.
+3. Durable conversation, home aggregation, and direct organization-scoped realtime message/invalidation fanout (`experiment.message` and `experiment.changed`).
+4. Agent mention dispatch into persistent planning/work presences contained in the experiments workspace's default project. The experiment identity is explicit on the task; that project is execution containment, not a user-facing implementation project.
+5. Foreign-agent approval requests, replies posted as the agent persona, and visible machine-loss/failure notices in the experiment conversation.
+6. Mobile organization experiment list/create flow, experiments-repository setup, and a simple experiment home with conversation, directory explanation, lifecycle control, and agent-borrow approvals.
+
+Deliberately removed rather than hidden:
+
+- revisioned canonical notes;
+- structured research questions, decisions, and experiment proposals;
+- proposal lifecycle actions;
+- bespoke scratch experiment run/input/output/artifact infrastructure;
+- server-generated canonical file mirroring such as `questions.md`, `decisions.md`, or `experiments.md`;
+- graduation status, project/workspace links, conversation copying, and task seeding;
+- mobile structured-artifact controls.
+
+Remaining later work, only when evidence shows it is useful:
+
+1. Participant invitation UX beyond direct user-id backend primitives.
+2. Better visibility into agent edits/runs and repository state from the experiment home.
+3. Canonical organization repositories in Slice 6, replacing the current workspace-backed substrate bridge.
+4. Any lightweight artifacts or promotion/graduation flow, but only after free-form usage demonstrates what shape is actually helpful.
 
 ### Slice 6 — repositories and observability
 

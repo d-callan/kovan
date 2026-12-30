@@ -1,18 +1,10 @@
 import { getRemoteUrl } from '@kovan/git-engine';
 import { HARNESS_RESUME } from '@kovan/shared';
-import type {
-  DiscoveryExperimentAssignment,
-  Machine,
-  MachineAgent,
-  MachineRun,
-  Task,
-  Workspace,
-} from '@kovan/shared';
+import type { Machine, MachineAgent, MachineRun, Task, Workspace } from '@kovan/shared';
 import { hostname } from 'node:os';
 import type { AgentAccount, AgentOption, ExternalHarness } from '../shared/agent.js';
 import { EXTERNAL_HARNESSES } from '../shared/agent.js';
 import type { ExternalAgent } from './harnesses/detect.js';
-import { runDiscoveryExperiment, type RunningDiscoveryExperiment } from './discoveryExperiments.js';
 
 export interface MachineConnectorDeps {
   signedIn(): boolean;
@@ -39,8 +31,6 @@ export interface MachineConnectorDeps {
   /** Stops the local lane process for a session, when it is live here. */
   stopLane(taskId: string): boolean;
   appVersion: string;
-  /** A fresh scratch directory for one discovery experiment run. */
-  experimentRoot(runId: string): string;
   /** Test hook: one report every this many milliseconds. */
   intervalMs?: number;
 }
@@ -48,7 +38,6 @@ export interface MachineConnectorDeps {
 type Registration = {
   machine: Machine;
   runs: MachineRun[];
-  experimentRuns?: DiscoveryExperimentAssignment[];
   connectorInstanceActive?: boolean;
 };
 
@@ -78,8 +67,6 @@ export class MachineConnector {
   private readonly runIds = new Map<string, string>();
   private assigned = new Set<string>();
   private readonly retryAfter = new Map<string, number>();
-  private readonly experiments = new Map<string, RunningDiscoveryExperiment>();
-  private assignedExperiments = new Set<string>();
 
   constructor(private readonly deps: MachineConnectorDeps) {}
 
@@ -125,7 +112,6 @@ export class MachineConnector {
       const [agents, repos] = await Promise.all([this.agents(), this.repos(workspaces)]);
       const orgIds = [...new Set(workspaces.map((w) => w.orgId))];
       const assigned = new Set<string>();
-      const assignedExperiments = new Set<string>();
       let healthy = true;
       for (const orgId of orgIds)
         try {
@@ -147,7 +133,6 @@ export class MachineConnector {
                   Boolean(x.runId) && this.deps.laneRunning(x.taskId),
               )
               .map((x) => x.runId),
-            activeExperimentRuns: [...this.experiments.keys()],
           };
           const known = this.machineIds.get(orgId);
           const response = known
@@ -160,14 +145,7 @@ export class MachineConnector {
           this.machineIds.set(orgId, response.machine.id);
           if (response.connectorInstanceActive !== false) {
             for (const run of response.runs) assigned.add(run.taskId);
-            for (const assignment of response.experimentRuns ?? [])
-              assignedExperiments.add(assignment.run.id);
-            await Promise.all([
-              ...response.runs.map((run) => this.prepare(run, instanceId)),
-              ...(response.experimentRuns ?? []).map((assignment) =>
-                this.prepareExperiment(assignment, instanceId),
-              ),
-            ]);
+            await Promise.all([...response.runs.map((run) => this.prepare(run, instanceId))]);
           }
         } catch (error) {
           healthy = false;
@@ -176,9 +154,7 @@ export class MachineConnector {
         }
       if (healthy) {
         this.reconcile(assigned);
-        this.reconcileExperiments(assignedExperiments);
         this.assigned = assigned;
-        this.assignedExperiments = assignedExperiments;
         await this.captureReplies(instanceId);
       } else this.assigned = assigned;
     } catch (error) {
@@ -198,114 +174,6 @@ export class MachineConnector {
       this.runIds.delete(taskId);
       this.awaitingReply.delete(taskId);
       this.deps.stopLane(taskId);
-    }
-  }
-
-  private reconcileExperiments(current: Set<string>): void {
-    for (const runId of [...this.assignedExperiments]) {
-      if (current.has(runId)) continue;
-      this.experiments.get(runId)?.cancel();
-      this.experiments.delete(runId);
-    }
-  }
-
-  /** Claims and executes one scratch experiment, or maintains/cancels one already in flight. */
-  private async prepareExperiment(
-    assignment: DiscoveryExperimentAssignment,
-    instanceId: string,
-  ): Promise<void> {
-    let run = assignment.run;
-    const local = this.experiments.get(run.id);
-    if (run.cancellationRequestedAt) {
-      local?.cancel();
-      if (!local && run.status !== 'queued')
-        await this.completeExperiment(run.id, instanceId, {
-          exitCode: null,
-          error: 'cancelled',
-          log: '',
-          artifacts: [],
-        });
-      return;
-    }
-    if (run.status === 'queued') {
-      try {
-        const claimed = await this.deps.request<{ run: typeof run }>(
-          'POST',
-          `/api/discovery-experiment-runs/${run.id}/claim`,
-          { connectorInstanceId: instanceId },
-        );
-        run = claimed.run;
-      } catch {
-        return;
-      }
-    }
-    if (run.status === 'running') {
-      // A restarted connector must not silently rerun a command whose side effects may already
-      // have happened. Close it honestly; a person can create a fresh experiment run.
-      if (!local)
-        await this.completeExperiment(run.id, instanceId, {
-          exitCode: null,
-          error:
-            'The connector restarted while this experiment was running; the local process could not be adopted.',
-          log: '',
-          artifacts: [],
-        });
-      return;
-    }
-    if (run.status !== 'claimed' || local) return;
-    try {
-      await this.deps.request('POST', `/api/discovery-experiment-runs/${run.id}/start`, {
-        connectorInstanceId: instanceId,
-      });
-    } catch (error) {
-      console.warn(`Discovery experiment ${run.id} start:`, error);
-      return;
-    }
-    const execution = runDiscoveryExperiment({
-      root: this.deps.experimentRoot(run.id),
-      command: run.command,
-      inputFiles: assignment.inputFiles,
-    });
-    this.experiments.set(run.id, execution);
-    void execution.promise
-      .then((result) => this.completeExperiment(run.id, instanceId, result))
-      .catch((error) =>
-        this.completeExperiment(run.id, instanceId, {
-          exitCode: null,
-          error: error instanceof Error ? error.message : String(error),
-          log: '',
-          artifacts: [],
-        }),
-      )
-      .finally(() => this.experiments.delete(run.id));
-  }
-
-  private async completeExperiment(
-    runId: string,
-    instanceId: string,
-    result: {
-      exitCode: number | null;
-      error?: string;
-      log: string;
-      artifacts: {
-        path: string;
-        sizeBytes: number;
-        sha256: string;
-        contentBase64: string | null;
-        omitted: boolean;
-      }[];
-    },
-  ): Promise<void> {
-    try {
-      await this.deps.request('POST', `/api/discovery-experiment-runs/${runId}/complete`, {
-        connectorInstanceId: instanceId,
-        exitCode: result.exitCode,
-        ...(result.error ? { error: result.error.slice(0, 1000) } : {}),
-        log: result.log.slice(0, 200_000),
-        artifacts: result.artifacts,
-      });
-    } catch (error) {
-      console.warn(`Discovery experiment ${runId} completion:`, error);
     }
   }
 

@@ -624,7 +624,7 @@ export const tr: Readonly<Record<string, string>> = {
   'Waiting for the owner of {agent} to approve your request':
     '{agent} sahibinin isteğinizi onaylaması bekleniyor',
   '{agent}: {status}': '{agent}: {status}',
-  // Discoveries
+  // Experiments
   active: 'aktif',
   abandoned: 'vazgeçildi',
   graduated: 'projeye geçti',
@@ -632,48 +632,17 @@ export const tr: Readonly<Record<string, string>> = {
   claimed: 'üstlenildi',
   succeeded: 'başarılı',
   cancelled: 'iptal edildi',
-  'Brainwaves sync error: {error}': 'Brainwaves eşitleme hatası: {error}',
-  'Brainwaves sync pending': 'Brainwaves eşitlemesi bekliyor',
-  Discovery: 'Keşif',
   '{n} named participant': '{n} adlandırılmış katılımcı',
   '{n} named participants': '{n} adlandırılmış katılımcı',
-  'Open graduated project': 'Projeye geçen çalışmayı aç',
-  Note: 'Not',
-  'Write the note': 'Notu yaz',
-  'Edit note': 'Notu düzenle',
-  'Research questions': 'Araştırma soruları',
-  Decisions: 'Kararlar',
-  'Experiment proposals': 'Deney önerileri',
-  'Experiment runs': 'Deney çalışmaları',
-  'exit {code}': 'çıkış {code}',
-  'Nothing said yet. What is this idea trying to find out?':
-    'Henüz bir şey yazılmadı. Bu fikir neyi öğrenmeye çalışıyor?',
-  'Discuss the idea, evidence, or next experiment…':
-    'Fikri, kanıtları ya da sonraki deneyi tartışın…',
-  '{name}: discoveries': '{name}: keşifler',
-  Discoveries: 'Keşifler',
-  'Organization discoveries': 'Organizasyon keşifleri',
-  'Discoveries are where ideas gather evidence before they become projects.':
-    'Keşifler, fikirlerin proje olmadan önce kanıt topladığı yerdir.',
-  'Choose a brainwaves repository': 'Bir brainwaves deposu seçin',
-  'Discovery notes, decisions, and experiment evidence are mirrored there.':
-    'Keşif notları, kararlar ve deney kanıtları oraya yansıtılır.',
   'Use {name}': '{name} kullanılsın',
   'No repository-backed workspace in this organization is visible on this phone.':
     'Bu organizasyonda depoya bağlı ve bu telefonda görünen bir çalışma alanı yok.',
-  'Ask an organization owner or admin to choose a brainwaves repository.':
-    'Bir organizasyon sahibinden ya da yöneticisinden brainwaves deposu seçmesini isteyin.',
   'What are you trying to learn?': 'Neyi öğrenmeye çalışıyorsunuz?',
   'Why does this idea matter? What evidence would change your mind?':
     'Bu fikir neden önemli? Hangi kanıt fikrinizi değiştirir?',
   Create: 'Oluştur',
-  'New discovery': 'Yeni keşif',
-  'Brainwaves repository': 'Brainwaves deposu',
-  'No discoveries yet': 'Henüz keşif yok',
   'Start one when an idea needs discussion and evidence before it deserves a repository.':
     'Bir fikir depo hak etmeden önce tartışma ve kanıt gerektirdiğinde başlatın.',
-  'Ideas gathering evidence before they become projects':
-    'Proje olmadan önce kanıt toplayan fikirler',
   proposed: 'önerildi',
   decided: 'kararlaştırıldı',
   rejected: 'reddedildi',
@@ -685,21 +654,37 @@ export const tr: Readonly<Record<string, string>> = {
   Accept: 'Kabul et',
   Complete: 'Tamamla',
   Abandon: 'Vazgeç',
-  'What do we need to know?': 'Neyi bilmemiz gerekiyor?',
-  'What are we deciding?': 'Neye karar veriyoruz?',
-  'What experiment should we run?': 'Hangi deneyi çalıştırmalıyız?',
-  'What result would support or refute the hypothesis?':
-    'Hangi sonuç hipotezi destekler ya da çürütür?',
-  'How should the experiment be run?': 'Deney nasıl çalıştırılmalı?',
-  'Context, evidence, or tradeoffs': 'Bağlam, kanıt ya da dengeler',
-  'Write the outcome or rationale': 'Sonucu ya da gerekçeyi yazın',
-  'Add question': 'Soru ekle',
   'None yet.': 'Henüz yok.',
-  'Add decision': 'Karar ekle',
   Outcome: 'Sonuç',
-  'Superseded because': 'Geçersiz kılma nedeni',
-  'Propose experiment': 'Deney öner',
-  Hypothesis: 'Hipotez',
-  Method: 'Yöntem',
-  Review: 'İnceleme',
+  Experiment: 'Deney',
+  archived: 'arşivlendi',
+  Archive: 'Arşivle',
+  'This directory is free-form. Ask an agent to write notes or scripts there, or to run them when that is useful.':
+    'Bu dizin serbest biçimlidir. Bir ajanstan oraya notlar ya da betikler yazmasını ya da yararlı olduğunda onları çalıştırmasını isteyin.',
+  '{name} asked to borrow {agent}': '{name}, {agent} ajanını ödünç almak istedi',
+  'Waiting for {agent}’s owner': '{agent} ajanının sahibi bekleniyor',
+  pending: 'beklemede',
+  approved: 'onaylandı',
+  declined: 'reddedildi',
+  'Nothing said yet. What are you trying to learn or build here?':
+    'Henüz bir şey yazılmadı. Burada neyi öğrenmeye ya da yapmaya çalışıyorsunuz?',
+  'Discuss the idea, or ask an agent for feedback, files, or a run…':
+    'Fikri tartışın ya da bir ajanstan geri bildirim, dosyalar ya da bir çalıştırma isteyin…',
+  '{name}: experiments': '{name}: deneyler',
+  Experiments: 'Deneyler',
+  'Experiments are free-form spaces for trying ideas before they become projects.':
+    'Deneyler, fikirlerin proje olmadan önce serbestçe denendiği alanlardır.',
+  'Choose an experiments repository': 'Bir deney deposu seçin',
+  'Experiment directories live there. People and agents can shape each directory freely.':
+    'Deney dizinleri orada yaşar. İnsanlar ve ajanlar her dizini serbestçe şekillendirebilir.',
+  'Ask an organization owner or admin to choose an experiments repository.':
+    'Bir organizasyon sahibinden ya da yöneticisinden deney deposu seçmesini isteyin.',
+  'New experiment': 'Yeni deney',
+  'Experiments repository': 'Deney deposu',
+  'No experiments yet': 'Henüz deney yok',
+  'Start one when an idea needs discussion, notes, scripts, or agent help before it deserves a project.':
+    'Bir fikir proje hak etmeden önce tartışma, notlar, betikler ya da ajan yardımı gerektirdiğinde başlatın.',
+  'Organization experiments': 'Organizasyon deneyleri',
+  'Free-form experiments before they become projects':
+    'Proje olmadan önce serbest biçimli deneyler',
 };

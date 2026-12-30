@@ -58,11 +58,6 @@ const EnvSchema = z.object({
    * (`<this>/<repoUrl>.git`), e.g. a local git server.
    */
   KOVAN_GIT_UPSTREAM: z.string().default(''),
-  /** Whether the server mirrors discovery artifacts into brainwaves repositories. Tests disable it unless exercising git. */
-  DISCOVERY_FILE_SYNC_ENABLED: z
-    .enum(['true', 'false', '1', '0', ''])
-    .default('')
-    .transform((v) => v !== 'false' && v !== '0'),
   /** The built website (apps/web/dist); empty serves no site. */
   WEB_DIR: z.string().default(''),
   /**

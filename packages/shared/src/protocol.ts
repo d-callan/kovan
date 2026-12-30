@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ProjectMessage } from './projects.js';
-import type { DiscoveryMessage } from './discoveries.js';
+import type { ExperimentMessage } from './experiments.js';
 import { OrgRoleSchema } from './org.js';
 import { RoleSchema } from './roles.js';
 import type { Activity, Comment, Handoff, Memory, Outcome, Plan } from './collab.js';
@@ -220,8 +220,6 @@ export const MachineHeartbeatSchema = z.object({
   repos: z.array(MachineRepoSchema).max(50).optional(),
   /** Machine run assignments whose agent process is actively running on the machine right now. */
   activeRuns: z.array(z.string().uuid()).max(32).optional(),
-  /** Discovery experiment runs whose shell process is actively running on the machine right now. */
-  activeExperimentRuns: z.array(z.string().uuid()).max(32).optional(),
   connectorInstanceId: ConnectorInstanceIdSchema.optional(),
 });
 
@@ -581,21 +579,13 @@ export type ServerMessage =
   | { type: 'comment'; comment: Comment }
   /** A message in a project's durable conversation. */
   | { type: 'project.message'; message: ProjectMessage }
-  /** A message in a discovery's durable conversation. */
-  | { type: 'discovery.message'; message: DiscoveryMessage }
-  /** A discovery artifact changed; application shells reload the discovery home. */
+  /** A message in an experiment's durable conversation. */
+  | { type: 'experiment.message'; message: ExperimentMessage }
+  /** An experiment artifact changed; application shells reload the experiment home. */
   | {
-      type: 'discovery.changed';
-      discoveryId: string;
-      artifact:
-        | 'discovery'
-        | 'participants'
-        | 'note'
-        | 'questions'
-        | 'decisions'
-        | 'experiment-proposals'
-        | 'agent-requests'
-        | 'experiment-runs';
+      type: 'experiment.changed';
+      experimentId: string;
+      artifact: 'experiment' | 'participants' | 'agent-requests';
     }
   | { type: 'project.agent-request'; projectId: string }
   /** The project's plan document gained a revision. */

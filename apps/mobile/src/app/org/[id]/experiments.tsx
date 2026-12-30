@@ -1,4 +1,4 @@
-import type { Discovery, OrgSettings } from '@kovan/shared';
+import type { Experiment, OrgSettings } from '@kovan/shared';
 import { canAdministerOrg, isFullOrgRole } from '@kovan/shared';
 import { Link, router, Stack, useLocalSearchParams } from 'expo-router';
 import { ChevronRight, Lightbulb } from 'lucide-react-native';
@@ -10,20 +10,18 @@ import { useLive } from '../../../lib/live';
 import { useSession } from '../../../lib/session';
 import { colors, radius } from '../../../lib/theme';
 
-function statusText(status: Discovery['status']): string {
-  if (status === 'active') return t('active');
-  if (status === 'abandoned') return t('abandoned');
-  return t('graduated');
+function statusText(status: Experiment['status']): string {
+  return status === 'active' ? t('active') : t('archived');
 }
 
 /** The organization-level shelf of ideas that are not implementation projects yet. */
-export default function DiscoveriesScreen() {
+export default function ExperimentsScreen() {
   useLocale();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { api } = useSession();
   const { board, connection, listen } = useLive();
   const [org, setOrg] = useState<OrgSettings | null>(null);
-  const [discoveries, setDiscoveries] = useState<Discovery[] | null>(null);
+  const [experiments, setExperiments] = useState<Experiment[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -34,12 +32,12 @@ export default function DiscoveriesScreen() {
 
   const load = useCallback(async () => {
     try {
-      const [orgRes, discoveryRes] = await Promise.all([
+      const [orgRes, experimentRes] = await Promise.all([
         api<{ org: OrgSettings }>('GET', `/api/orgs/${id}`),
-        api<{ discoveries: Discovery[] }>('GET', `/api/orgs/${id}/discoveries`),
+        api<{ experiments: Experiment[] }>('GET', `/api/orgs/${id}/experiments`),
       ]);
       setOrg(orgRes.org);
-      setDiscoveries(discoveryRes.discoveries);
+      setExperiments(experimentRes.experiments);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -53,7 +51,7 @@ export default function DiscoveriesScreen() {
   useEffect(
     () =>
       listen((message) => {
-        if (message.type === 'discovery.changed') void load();
+        if (message.type === 'experiment.changed') void load();
       }),
     [listen, load],
   );
@@ -63,14 +61,14 @@ export default function DiscoveriesScreen() {
     if (!trimmed || busy) return;
     setBusy(true);
     try {
-      const res = await api<{ discovery: Discovery }>('POST', `/api/orgs/${id}/discoveries`, {
+      const res = await api<{ experiment: Experiment }>('POST', `/api/orgs/${id}/experiments`, {
         title: trimmed,
         summary: summary.trim(),
       });
       setTitle('');
       setSummary('');
       setCreating(false);
-      router.push({ pathname: '/discovery/[id]', params: { id: res.discovery.id } });
+      router.push({ pathname: '/experiment/[id]', params: { id: res.experiment.id } });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -78,12 +76,12 @@ export default function DiscoveriesScreen() {
     }
   };
 
-  const configureBrainwaves = async (workspaceId: string) => {
+  const configureExperiments = async (workspaceId: string) => {
     if (configuring) return;
     setConfiguring(workspaceId);
     try {
       const res = await api<{ org: OrgSettings }>('PATCH', `/api/orgs/${id}`, {
-        brainwavesWorkspaceId: workspaceId,
+        experimentsWorkspaceId: workspaceId,
       });
       setOrg(res.org);
       setError(null);
@@ -95,20 +93,20 @@ export default function DiscoveriesScreen() {
   };
 
   const repoCandidates = board.workspaces.filter((w) => w.orgId === id && w.repoUrl);
-  const brainwaves = board.workspaces.find((w) => w.id === org?.brainwavesWorkspaceId);
+  const experimentsRepo = board.workspaces.find((w) => w.id === org?.experimentsWorkspaceId);
 
   return (
     <>
       <Stack.Screen
         options={{
-          title: org?.name ? t('{name}: discoveries', { name: org.name }) : t('Discoveries'),
+          title: org?.name ? t('{name}: experiments', { name: org.name }) : t('Experiments'),
         }}
       />
       <ConnectionBar state={connection} />
       <FlatList
         style={styles.list}
         contentContainerStyle={styles.content}
-        data={discoveries ?? []}
+        data={experiments ?? []}
         keyExtractor={(item) => item.id}
         refreshControl={
           <RefreshControl
@@ -123,13 +121,15 @@ export default function DiscoveriesScreen() {
         ListHeaderComponent={
           <View style={styles.head}>
             <T muted style={styles.intro}>
-              {t('Discoveries are where ideas gather evidence before they become projects.')}
+              {t('Experiments are free-form spaces for trying ideas before they become projects.')}
             </T>
-            {org && !org.brainwavesWorkspaceId ? (
+            {org && !org.experimentsWorkspaceId ? (
               <View style={styles.card}>
-                <T style={styles.cardTitle}>{t('Choose a brainwaves repository')}</T>
+                <T style={styles.cardTitle}>{t('Choose an experiments repository')}</T>
                 <T muted style={styles.cardText}>
-                  {t('Discovery notes, decisions, and experiment evidence are mirrored there.')}
+                  {t(
+                    'Experiment directories live there. People and agents can shape each directory freely.',
+                  )}
                 </T>
                 {canAdministerOrg(org.role) ? (
                   repoCandidates.length ? (
@@ -140,7 +140,7 @@ export default function DiscoveriesScreen() {
                         kind="secondary"
                         busy={configuring === workspace.id}
                         title={t('Use {name}', { name: workspace.name })}
-                        onPress={() => void configureBrainwaves(workspace.id)}
+                        onPress={() => void configureExperiments(workspace.id)}
                       />
                     ))
                   ) : (
@@ -152,12 +152,12 @@ export default function DiscoveriesScreen() {
                   )
                 ) : (
                   <T muted style={styles.cardText}>
-                    {t('Ask an organization owner or admin to choose a brainwaves repository.')}
+                    {t('Ask an organization owner or admin to choose an experiments repository.')}
                   </T>
                 )}
               </View>
             ) : null}
-            {org?.brainwavesWorkspaceId && isFullOrgRole(org.role) ? (
+            {org?.experimentsWorkspaceId && isFullOrgRole(org.role) ? (
               creating ? (
                 <View style={styles.card}>
                   <TextInput
@@ -204,34 +204,34 @@ export default function DiscoveriesScreen() {
                 <Button
                   small
                   kind="secondary"
-                  title={t('New discovery')}
+                  title={t('New experiment')}
                   onPress={() => setCreating(true)}
                 />
               )
             ) : null}
-            {brainwaves ? (
+            {experimentsRepo ? (
               <T muted mono style={styles.repo}>
-                {t('Brainwaves repository')}: {brainwaves.repoUrl}
+                {t('Experiments repository')}: {experimentsRepo.repoUrl}
               </T>
             ) : null}
             {error ? <T style={styles.error}>{error}</T> : null}
           </View>
         }
         ListEmptyComponent={
-          discoveries ? (
+          experiments ? (
             <View style={styles.empty}>
               <Lightbulb size={34} color={colors.fg4} />
-              <T style={styles.emptyTitle}>{t('No discoveries yet')}</T>
+              <T style={styles.emptyTitle}>{t('No experiments yet')}</T>
               <T muted style={styles.emptyText}>
                 {t(
-                  'Start one when an idea needs discussion and evidence before it deserves a repository.',
+                  'Start one when an idea needs discussion, notes, scripts, or agent help before it deserves a project.',
                 )}
               </T>
             </View>
           ) : null
         }
         renderItem={({ item }) => (
-          <Link href={`/discovery/${item.id}`} asChild>
+          <Link href={`/experiment/${item.id}`} asChild>
             <Pressable
               style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.bg4 }]}
               accessibilityRole="button"

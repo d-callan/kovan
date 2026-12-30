@@ -56,8 +56,8 @@ export interface HubDeps {
   workspaceAccess(workspaceId: string, userId: string): Promise<{ legacy: boolean } | null>;
   /** Whether the caller may see artifacts linked to one project, read fresh each time. */
   projectAccess(projectId: string, userId: string): Promise<boolean>;
-  /** Whether the caller may see one organization-scoped discovery, read fresh each time. */
-  discoveryAccess(discoveryId: string, userId: string): Promise<boolean>;
+  /** Whether the caller may see one organization-scoped experiment, read fresh each time. */
+  experimentAccess(experimentId: string, userId: string): Promise<boolean>;
   log?: (message: string) => void;
 }
 
@@ -441,9 +441,9 @@ export class Hub {
     }
   }
 
-  private async discoveryVisible(discoveryId: string, userId: string): Promise<boolean> {
+  private async experimentVisible(experimentId: string, userId: string): Promise<boolean> {
     try {
-      return await this.deps.discoveryAccess(discoveryId, userId);
+      return await this.deps.experimentAccess(experimentId, userId);
     } catch (error) {
       this.deps.log?.(`hub access: ${error instanceof Error ? error.message : String(error)}`);
       return false;
@@ -473,21 +473,21 @@ export class Hub {
   }
 
   /**
-   * An organization-scoped discovery artifact. There is no workspace subscription that honestly
-   * represents discovery access, so delivery is user/direct-device fanout filtered fresh per event.
+   * An organization-scoped experiment artifact. There is no workspace subscription that honestly
+   * represents experiment access, so delivery is user/direct-device fanout filtered fresh per event.
    * These messages are invalidation signals rather than a replay journal: shells reload the home.
    */
-  sendDiscovery(discoveryId: string, message: ServerMessage): void {
-    // Fanout jobs are ordered per discovery even though discovery is organization-scoped; live
+  sendExperiment(experimentId: string, message: ServerMessage): void {
+    // Fanout jobs are ordered per experiment even though experiment is organization-scoped; live
     // conversation messages cannot overtake one another merely because access checks resolve differently.
-    void this.enqueueFanout(`discovery:${discoveryId}`, async () => {
+    void this.enqueueFanout(`experiment:${experimentId}`, async () => {
       const allowed = new Map<string, boolean>();
       await Promise.all(
         [...this.connections].map(async (conn) => {
           if (!conn.user) return;
           let visible = allowed.get(conn.user.id);
           if (visible === undefined) {
-            visible = await this.discoveryVisible(discoveryId, conn.user.id);
+            visible = await this.experimentVisible(experimentId, conn.user.id);
             allowed.set(conn.user.id, visible);
           }
           if (visible) this.send(conn, message);

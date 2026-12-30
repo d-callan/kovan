@@ -23,9 +23,8 @@ import { TaskService } from './sessions/service.js';
 import { AppleSignIn } from './auth/apple.js';
 import { Projects } from './projects/service.js';
 import { Organizations } from './organizations/service.js';
-import { Discoveries } from './discoveries/service.js';
-import { DiscoveryFileSync } from './discoveries/fileSync.js';
-import { DiscoveryExperiments } from './discoveries/experiments.js';
+import { Experiments } from './experiments/service.js';
+
 import { eq } from 'drizzle-orm';
 import { projects as projectRows } from './db/schema.js';
 
@@ -60,8 +59,7 @@ export async function createContext(config: Config, options: StartOptions = {}) 
       : {}),
   };
   const apiKeys = new ApiKeys(db);
-  const discoveries = new Discoveries(db);
-  const discoveryFileSync = new DiscoveryFileSync(db, enc, config, (m) => console.warn(m));
+  const experiments = new Experiments(db);
   const sessionAccess: { current: TaskService | null } = { current: null };
   const hub = new Hub({
     // People sign in; a machine (agentd) connects with its `machine` API key.
@@ -80,8 +78,8 @@ export async function createContext(config: Config, options: StartOptions = {}) 
     },
     projectAccess: async (projectId, userId) =>
       sessionAccess.current ? sessionAccess.current.projectAccess(projectId, userId) : false,
-    discoveryAccess: async (discoveryId, userId) =>
-      (await discoveries.access(discoveryId, userId)) !== null,
+    experimentAccess: async (experimentId, userId) =>
+      (await experiments.access(experimentId, userId)) !== null,
     log: (message) => console.warn(message),
   });
   const sessions = new TaskService(db, enc, hub, (m) => console.warn(m));
@@ -113,15 +111,13 @@ export async function createContext(config: Config, options: StartOptions = {}) 
   const eventSweep = setInterval(() => void events.sweep().catch(() => {}), 6 * 3_600_000);
   eventSweep.unref();
   const machines = new Machines(db);
-  const discoveryExperiments = new DiscoveryExperiments(db, discoveries, machines);
   const projects = new Projects(db);
-  sessions.planningNotice = async ({ projectId, discoveryId, agentUserId, body }) => {
-    if (discoveryId) {
-      const message = await discoveries.postMessage(discoveryId, agentUserId, body, {
+  sessions.planningNotice = async ({ projectId, experimentId, agentUserId, body }) => {
+    if (experimentId) {
+      const message = await experiments.postMessage(experimentId, agentUserId, body, {
         skipAccessCheck: true,
       });
-      hub.sendDiscovery(discoveryId, { type: 'discovery.message', message });
-      discoveryFileSync.schedule(discoveryId);
+      hub.sendExperiment(experimentId, { type: 'experiment.message', message });
       return;
     }
     const message = await projects.postMessage(projectId, agentUserId, body, {
@@ -136,21 +132,13 @@ export async function createContext(config: Config, options: StartOptions = {}) 
   };
   const sweepMachineLeases = async () => {
     try {
-      for (const experiment of await discoveryExperiments.expireStaleRuns()) {
-        hub.sendDiscovery(experiment.discoveryId, {
-          type: 'discovery.changed',
-          discoveryId: experiment.discoveryId,
-          artifact: 'experiment-runs',
-        });
-        discoveryFileSync.schedule(experiment.discoveryId);
-      }
       for (const run of await machines.expireStaleRuns()) {
         if (!run.cancellationRequestedAt && run.agentUserId) {
           const session = await sessions.row(run.taskId);
           if (session.kind === 'planning')
             await sessions.planningNotice({
               projectId: session.projectId,
-              discoveryId: session.discoveryId,
+              experimentId: session.experimentId,
               agentUserId: run.agentUserId,
               body: `Kovan lost contact with the machine during this planning run: ${run.error ?? 'the machine stopped reporting'}`,
             });
@@ -199,14 +187,10 @@ export async function createContext(config: Config, options: StartOptions = {}) 
     machines,
     projects,
     organizations,
-    discoveries,
-    discoveryFileSync,
-    discoveryExperiments,
+    experiments,
   };
   const app = await buildApp(ctx, { logger: options.logger ?? false });
-  discoveryFileSync.start();
   const close = async () => {
-    await discoveryFileSync.close();
     desk.close();
     senders.apns?.close();
     clearInterval(auditSweep);

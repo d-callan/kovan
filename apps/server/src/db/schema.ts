@@ -172,8 +172,8 @@ export const orgs = pgTable('orgs', {
   name: text('name').notNull(),
   /** How long session transcripts are kept. */
   transcriptRetentionDays: integer('transcript_retention_days').notNull().default(90),
-  /** The workspace whose repository stores pre-project experiment directories; null disables discovery workstreams. */
-  brainwavesWorkspaceId: uuid('brainwaves_workspace_id').references(
+  /** The workspace whose repository stores free-form pre-project experiment directories; null disables experiments. */
+  experimentsWorkspaceId: uuid('experiments_workspace_id').references(
     (): AnyPgColumn => workspaces.id,
     {
       onDelete: 'set null',
@@ -442,52 +442,43 @@ export const projectInvites = pgTable(
   ],
 );
 
-/** A lightweight pre-repository exploration. Its files live in one directory of the organization's brainwaves repository. */
-export const discoveries = pgTable(
-  'discoveries',
+/** A lightweight pre-project experiment. Its directory belongs to the people and agents working in it; Kovan does not impose structure inside it. */
+export const experiments = pgTable(
+  'experiments',
   {
     id: id(),
     orgId: uuid('org_id')
       .notNull()
       .references(() => orgs.id, { onDelete: 'cascade' }),
-    /** The brainwaves workspace as it was when the exploration opened; changing org settings does not move history. */
-    brainwavesWorkspaceId: uuid('brainwaves_workspace_id')
+    /** The experiments workspace as it was when the experiment opened; changing org settings does not move history. */
+    experimentsWorkspaceId: uuid('experiments_workspace_id')
       .notNull()
       .references(() => workspaces.id),
-    /** Top-level directory inside the brainwaves repository reserved for this exploration. */
+    /** Top-level directory inside the experiments repository reserved for this experiment. */
     directory: text('directory').notNull(),
     title: text('title').notNull(),
     summary: text('summary').notNull().default(''),
-    status: text('status', { enum: ['active', 'abandoned', 'graduated'] })
+    status: text('status', { enum: ['active', 'archived'] })
       .notNull()
       .default('active'),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     createdAt: createdAt(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-    abandonedAt: timestamp('abandoned_at', { withTimezone: true }),
-    graduatedAt: timestamp('graduated_at', { withTimezone: true }),
-    /** The real workspace created when the exploration graduates; set only by that explicit flow. */
-    graduatedWorkspaceId: uuid('graduated_workspace_id').references(() => workspaces.id, {
-      onDelete: 'set null',
-    }),
-    /** The project that carries forward the graduated exploration's plan and provenance. */
-    graduatedProjectId: uuid('graduated_project_id').references(() => projects.id, {
-      onDelete: 'set null',
-    }),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
   },
   (t) => [
-    index('discoveries_org').on(t.orgId, t.createdAt),
-    unique('discoveries_workspace_directory_unique').on(t.brainwavesWorkspaceId, t.directory),
+    index('experiments_org').on(t.orgId, t.createdAt),
+    unique('experiments_workspace_directory_unique').on(t.experimentsWorkspaceId, t.directory),
   ],
 );
 
-/** Explicit discovery owners and invited participants. Full org members are implicit and do not get rows. */
-export const discoveryParticipants = pgTable(
-  'discovery_participants',
+/** Explicit experiment owners and invited participants. Full org members are implicit and do not get rows. */
+export const experimentParticipants = pgTable(
+  'experiment_participants',
   {
-    discoveryId: uuid('discovery_id')
+    experimentId: uuid('experiment_id')
       .notNull()
-      .references(() => discoveries.id, { onDelete: 'cascade' }),
+      .references(() => experiments.id, { onDelete: 'cascade' }),
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
@@ -496,39 +487,39 @@ export const discoveryParticipants = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
-    primaryKey({ columns: [t.discoveryId, t.userId] }),
-    index('discovery_participants_user').on(t.userId),
+    primaryKey({ columns: [t.experimentId, t.userId] }),
+    index('experiment_participants_user').on(t.userId),
   ],
 );
 
-/** The discovery's durable discussion: people and agents think out loud before a project exists. */
-export const discoveryMessages = pgTable(
-  'discovery_messages',
+/** The experiment's durable discussion: people and agents think out loud before a project exists. */
+export const experimentMessages = pgTable(
+  'experiment_messages',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    discoveryId: uuid('discovery_id')
+    experimentId: uuid('experiment_id')
       .notNull()
-      .references(() => discoveries.id, { onDelete: 'cascade' }),
+      .references(() => experiments.id, { onDelete: 'cascade' }),
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     body: text('body').notNull(),
     createdAt: createdAt(),
   },
-  (t) => [index('discovery_messages_discovery').on(t.discoveryId, t.createdAt)],
+  (t) => [index('experiment_messages_experiment').on(t.experimentId, t.createdAt)],
 );
 
-/** A request for an AI teammate's owner to lend it to a discovery conversation. */
-export const discoveryAgentRequests = pgTable(
-  'discovery_agent_requests',
+/** A request for an AI teammate's owner to lend it to an experiment conversation. */
+export const experimentAgentRequests = pgTable(
+  'experiment_agent_requests',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    discoveryId: uuid('discovery_id')
+    experimentId: uuid('experiment_id')
       .notNull()
-      .references(() => discoveries.id, { onDelete: 'cascade' }),
+      .references(() => experiments.id, { onDelete: 'cascade' }),
     messageId: uuid('message_id')
       .notNull()
-      .references(() => discoveryMessages.id, { onDelete: 'cascade' }),
+      .references(() => experimentMessages.id, { onDelete: 'cascade' }),
     requesterId: uuid('requester_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
@@ -545,189 +536,8 @@ export const discoveryAgentRequests = pgTable(
     answeredAt: timestamp('answered_at', { withTimezone: true }),
   },
   (t) => [
-    index('discovery_agent_requests_owner').on(t.ownerId, t.status),
-    index('discovery_agent_requests_discovery').on(t.discoveryId, t.createdAt),
-  ],
-);
-
-/** The discovery's evolving Markdown notes/spec, append-only with base-revision conflict checking. */
-export const discoveryNoteRevisions = pgTable(
-  'discovery_note_revisions',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    discoveryId: uuid('discovery_id')
-      .notNull()
-      .references(() => discoveries.id, { onDelete: 'cascade' }),
-    revision: integer('revision').notNull(),
-    body: text('body').notNull(),
-    authorUserId: uuid('author_user_id').references(() => users.id, { onDelete: 'set null' }),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    unique('discovery_note_revisions_discovery_revision_unique').on(t.discoveryId, t.revision),
-  ],
-);
-
-/** Explicit research questions whose answers should not be lost in the freeform conversation. */
-export const discoveryQuestions = pgTable(
-  'discovery_questions',
-  {
-    id: id(),
-    discoveryId: uuid('discovery_id')
-      .notNull()
-      .references(() => discoveries.id, { onDelete: 'cascade' }),
-    title: text('title').notNull(),
-    body: text('body').notNull().default(''),
-    status: text('status', { enum: ['open', 'answered', 'abandoned'] })
-      .notNull()
-      .default('open'),
-    answer: text('answer'),
-    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
-    createdAt: createdAt(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
-  },
-  (t) => [index('discovery_questions_discovery').on(t.discoveryId, t.createdAt)],
-);
-
-/** Explicit decisions made during exploration, with their outcome preserved instead of buried in chat. */
-export const discoveryDecisions = pgTable(
-  'discovery_decisions',
-  {
-    id: id(),
-    discoveryId: uuid('discovery_id')
-      .notNull()
-      .references(() => discoveries.id, { onDelete: 'cascade' }),
-    title: text('title').notNull(),
-    body: text('body').notNull().default(''),
-    status: text('status', { enum: ['proposed', 'decided', 'rejected', 'superseded'] })
-      .notNull()
-      .default('proposed'),
-    /** The decision made or rejection rationale; preserved even when later superseded. */
-    outcome: text('outcome'),
-    /** Why a decided outcome no longer governs the exploration. */
-    supersededReason: text('superseded_reason'),
-    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
-    createdAt: createdAt(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
-    supersededAt: timestamp('superseded_at', { withTimezone: true }),
-  },
-  (t) => [index('discovery_decisions_discovery').on(t.discoveryId, t.createdAt)],
-);
-
-/** Server-side mirroring of a discovery's canonical artifacts into its brainwaves directory. */
-export const discoveryFileSyncs = pgTable('discovery_file_syncs', {
-  discoveryId: uuid('discovery_id')
-    .primaryKey()
-    .references(() => discoveries.id, { onDelete: 'cascade' }),
-  status: text('status', { enum: ['pending', 'synced', 'error'] })
-    .notNull()
-    .default('pending'),
-  /** Fingerprint of the database artifact snapshot last present in the repository. */
-  fingerprint: text('fingerprint'),
-  commitSha: text('commit_sha'),
-  error: text('error'),
-  queuedAt: timestamp('queued_at', { withTimezone: true }).notNull().defaultNow(),
-  syncedAt: timestamp('synced_at', { withTimezone: true }),
-  createdAt: createdAt(),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-});
-
-/** A proposed scratch experiment: what to try, why, and later what happened. */
-export const discoveryExperimentProposals = pgTable(
-  'discovery_experiment_proposals',
-  {
-    id: id(),
-    discoveryId: uuid('discovery_id')
-      .notNull()
-      .references(() => discoveries.id, { onDelete: 'cascade' }),
-    title: text('title').notNull(),
-    hypothesis: text('hypothesis').notNull().default(''),
-    method: text('method').notNull().default(''),
-    status: text('status', {
-      enum: ['proposed', 'accepted', 'rejected', 'completed', 'abandoned'],
-    })
-      .notNull()
-      .default('proposed'),
-    /** Acceptance or rejection rationale for the proposal. */
-    review: text('review'),
-    /** Completion evidence or abandonment reason. */
-    outcome: text('outcome'),
-    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
-    createdAt: createdAt(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
-    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
-  },
-  (t) => [index('discovery_experiment_proposals_discovery').on(t.discoveryId, t.createdAt)],
-);
-
-/** One explicit scratch experiment execution on a personal machine, without a repository checkout. */
-export const discoveryExperimentRuns = pgTable(
-  'discovery_experiment_runs',
-  {
-    id: id(),
-    discoveryId: uuid('discovery_id')
-      .notNull()
-      .references(() => discoveries.id, { onDelete: 'cascade' }),
-    proposalId: uuid('proposal_id').references(() => discoveryExperimentProposals.id, {
-      onDelete: 'set null',
-    }),
-    machineId: uuid('machine_id')
-      .notNull()
-      .references((): AnyPgColumn => machines.id, { onDelete: 'cascade' }),
-    title: text('title').notNull(),
-    command: text('command').notNull(),
-    status: text('status', {
-      enum: ['queued', 'claimed', 'running', 'succeeded', 'failed', 'cancelled'],
-    })
-      .notNull()
-      .default('queued'),
-    attempt: integer('attempt').notNull().default(1),
-    exitCode: integer('exit_code'),
-    endReason: text('end_reason'),
-    error: text('error'),
-    /** Redacted combined output, capped by the connector before upload. */
-    log: text('log'),
-    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
-    claimedBy: uuid('claimed_by').references(() => users.id, { onDelete: 'set null' }),
-    claimedInstanceId: text('claimed_instance_id'),
-    claimedAt: timestamp('claimed_at', { withTimezone: true }),
-    startedAt: timestamp('started_at', { withTimezone: true }),
-    runHeartbeatAt: timestamp('run_heartbeat_at', { withTimezone: true }),
-    cancellationRequestedAt: timestamp('cancellation_requested_at', { withTimezone: true }),
-    endedAt: timestamp('ended_at', { withTimezone: true }),
-    createdAt: createdAt(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    index('discovery_experiment_runs_discovery').on(t.discoveryId, t.createdAt),
-    index('discovery_experiment_runs_machine_status').on(t.machineId, t.status, t.updatedAt),
-    index('discovery_experiment_runs_proposal').on(t.proposalId),
-  ],
-);
-
-/** Captured input/output files for a scratch experiment. Contents are capped and base64 encoded. */
-export const discoveryExperimentArtifacts = pgTable(
-  'discovery_experiment_artifacts',
-  {
-    id: id(),
-    runId: uuid('run_id')
-      .notNull()
-      .references(() => discoveryExperimentRuns.id, { onDelete: 'cascade' }),
-    kind: text('kind', { enum: ['input', 'output'] }).notNull(),
-    path: text('path').notNull(),
-    sizeBytes: integer('size_bytes').notNull(),
-    sha256: text('sha256').notNull(),
-    contentBase64: text('content_base64'),
-    /** True when the file was observed but its bytes exceeded the capture budget. */
-    omitted: boolean('omitted').notNull().default(false),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    unique('discovery_experiment_artifacts_run_kind_path_unique').on(t.runId, t.kind, t.path),
-    index('discovery_experiment_artifacts_run').on(t.runId, t.kind),
+    index('experiment_agent_requests_owner').on(t.ownerId, t.status),
+    index('experiment_agent_requests_experiment').on(t.experimentId, t.createdAt),
   ],
 );
 
@@ -834,8 +644,8 @@ export const tasks = pgTable(
     projectId: uuid('project_id')
       .notNull()
       .references((): AnyPgColumn => projects.id),
-    /** When set, this planning presence belongs to a discovery; its project is only execution containment in the brainwaves workspace. */
-    discoveryId: uuid('discovery_id').references((): AnyPgColumn => discoveries.id, {
+    /** When set, this planning presence belongs to an experiment; its project is only execution containment in the experiments workspace. */
+    experimentId: uuid('experiment_id').references((): AnyPgColumn => experiments.id, {
       onDelete: 'cascade',
     }),
     /** task: implementation work; planning: the project's continuous planning presence. */
