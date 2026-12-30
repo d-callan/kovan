@@ -235,6 +235,11 @@ export function registerExperimentRoutes(app: FastifyInstance, ctx: AppContext):
 
   // The owner's experiment-agent approval inbox: discovering a request must not itself require
   // experiment access, since collaborators can own agents without being participants.
+  app.get('/api/me/experiment-agent-executions', async (req) => {
+    const user = await requireUser(ctx, req);
+    return { executions: await ctx.experiments.lentExecutions(user.id) };
+  });
+
   app.get('/api/me/experiment-agent-requests', async (req) => {
     const user = await requireUser(ctx, req);
     return { requests: await ctx.experiments.inboxAgentRequests(user.id) };

@@ -670,6 +670,8 @@ export const tr: Readonly<Record<string, string>> = {
   'branch published': 'dal yayınlandı',
   'publication failed': 'yayınlama başarısız',
   '{name} asked to borrow {agent}': '{name}, {agent} ajanını ödünç almak istedi',
+  '{agent} is running on your machine': '{agent} makinenizde çalışıyor',
+  'Stop lending': 'Ödünç vermeyi durdur',
   'Experiment: {title}': 'Deney: {title}',
   'Approving lets your agent work in that experiment on your machine. You do not get access to the rest of the experiment.':
     'Onaylamak ajanınızın o deneyde sizin makinenizde çalışmasına izin verir. Deneyin geri kalanına erişim elde etmezsiniz.',

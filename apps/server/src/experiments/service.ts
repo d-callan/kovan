@@ -6,6 +6,7 @@ import {
   type ExperimentAccess,
   type ExperimentAgentRequest,
   type ExperimentAgentRequestInboxItem,
+  type ExperimentAgentExecutionInboxItem,
   type ExperimentExecutionStatus,
   type ExperimentRepositoryView,
   experimentRepositoryView,
@@ -543,6 +544,46 @@ export class Experiments {
           : 'idle',
       agents,
     };
+  }
+
+  /** Active experiment execution lent on this person's machines, even where they cannot read the experiment. */
+  async lentExecutions(userId: string): Promise<ExperimentAgentExecutionInboxItem[]> {
+    const principal = await actingPrincipal(this.db, userId);
+    if (!principal) return [];
+    const rows = await this.db
+      .select({
+        experimentId: experiments.id,
+        experimentTitle: experiments.title,
+        orgId: experiments.orgId,
+        agentUserId: users.id,
+        agentName: users.name,
+        machineName: machines.name,
+        state: machineRuns.status,
+        updatedAt: machineRuns.updatedAt,
+      })
+      .from(machineRuns)
+      .innerJoin(sessions, eq(sessions.id, machineRuns.taskId))
+      .innerJoin(experiments, eq(experiments.id, sessions.experimentId))
+      .innerJoin(users, eq(users.id, sessions.agentUserId))
+      .innerJoin(machines, eq(machines.id, machineRuns.machineId))
+      .where(
+        and(
+          eq(machines.ownerId, principal.id),
+          inArray(machineRuns.status, ['queued', 'claimed', 'running']),
+        ),
+      )
+      .orderBy(desc(machineRuns.updatedAt))
+      .limit(50);
+    return rows.map((row) => ({
+      experimentId: row.experimentId,
+      experimentTitle: row.experimentTitle,
+      orgId: row.orgId,
+      agentUserId: row.agentUserId,
+      agentName: row.agentName,
+      machineName: row.machineName,
+      state: row.state as 'queued' | 'claimed' | 'running',
+      updatedAt: row.updatedAt.toISOString(),
+    }));
   }
 
   /** Pending requests owned by this person across experiments, even where they cannot read the experiment. */

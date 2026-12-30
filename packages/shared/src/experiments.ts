@@ -86,6 +86,18 @@ export interface ExperimentAgentRequest {
   createdAt: string;
 }
 
+/** Active experiment execution currently lent on one of this person's machines. */
+export interface ExperimentAgentExecutionInboxItem {
+  experimentId: string;
+  experimentTitle: string;
+  orgId: string;
+  agentUserId: string;
+  agentName: string;
+  machineName: string;
+  state: 'queued' | 'claimed' | 'running';
+  updatedAt: string;
+}
+
 /** A pending request in the owner's inbox, with only the mentioning message as approval context. */
 export interface ExperimentAgentRequestInboxItem extends ExperimentAgentRequest {
   orgId: string;

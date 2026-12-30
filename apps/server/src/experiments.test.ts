@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import {
   machineRuns,
   machineRunQueue,
+  machines,
   orgMembers,
   projects,
   tasks as sessionRows,
@@ -1047,6 +1048,16 @@ describe('experiment agents', () => {
     });
     expect(pending.mentionText).toContain('challenge the interpretation');
 
+    await h.ctx.db.insert(machines).values({
+      orgId: alice.orgId,
+      userId: agentOwner.id,
+      ownerId: agentOwner.id,
+      name: 'agent-owner-laptop',
+      platform: 'linux-x64',
+      slots: 1,
+      agents: [{ name: 'antigravity', version: '1.0.0', ready: true, works: true, resume: true }],
+      repos: [{ remote: 'github.com/acme/experiments', path: '/home/agentowner/experiments' }],
+    });
     const answered = await api(
       agentOwner.token,
       'POST',
@@ -1054,6 +1065,30 @@ describe('experiment agents', () => {
       { approve: true },
     );
     expect(answered.status).toBe(200);
+    await new Promise((r) => setTimeout(r, 500));
+    const lent = await api(agentOwner.token, 'GET', '/api/me/experiment-agent-executions');
+    expect(lent.status).toBe(200);
+    const active = lent.body.executions.find(
+      (x: { experimentId: string; agentName: string }) =>
+        x.experimentId === experimentId && x.agentName === 'Outside Lens',
+    );
+    expect(active).toMatchObject({ machineName: 'agent-owner-laptop', state: 'queued' });
+    expect(
+      (
+        await api(
+          agentOwner.token,
+          'POST',
+          `/api/experiments/${experimentId}/executions/${agent.body.agent.id}/cancel`,
+        )
+      ).status,
+    ).toBe(200);
+    const lentAfter = await api(agentOwner.token, 'GET', '/api/me/experiment-agent-executions');
+    expect(
+      lentAfter.body.executions.some(
+        (x: { experimentId: string; agentName: string }) =>
+          x.experimentId === experimentId && x.agentName === 'Outside Lens',
+      ),
+    ).toBe(false);
     const after = await api(agentOwner.token, 'GET', '/api/me/experiment-agent-requests');
     expect(
       after.body.requests.some((r: { id: string; status: string }) => r.id === pending.id),
