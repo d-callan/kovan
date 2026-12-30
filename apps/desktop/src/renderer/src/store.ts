@@ -37,6 +37,14 @@ import type {
   Workspace,
   AiAgent,
   Learning,
+  Experiment,
+  ExperimentAgentExecutionInboxItem,
+  ExperimentAgentRequest,
+  ExperimentAgentRequestInboxItem,
+  ExperimentExecutionStatus,
+  ExperimentMessage,
+  ExperimentParticipant,
+  ExperimentRepositoryView,
 } from '@kovan/shared';
 import type { ModelInfo } from '@kovan/model-gateway';
 import type {
@@ -107,6 +115,7 @@ export type View =
   | 'tasks'
   | 'session'
   | 'project'
+  | 'experiments'
   | 'brain'
   | 'people'
   | 'agents'
@@ -129,6 +138,17 @@ export interface ProjectHome {
   graduation: ProjectGraduation | null;
   /** Teammate-borrowing requests: ones the caller must answer, and ones they're waiting on. */
   agentRequests: ProjectAgentRequest[];
+  error: string | null;
+}
+
+export interface ExperimentHome {
+  experimentId: string;
+  experiment: Experiment | null;
+  participants: ExperimentParticipant[];
+  messages: ExperimentMessage[];
+  agentRequests: ExperimentAgentRequest[];
+  execution: ExperimentExecutionStatus | null;
+  repository: ExperimentRepositoryView | null;
   error: string | null;
 }
 
@@ -280,6 +300,10 @@ interface State {
   orgProjects: Project[];
   /** The open project home, when the project view is showing. */
   projectHome: ProjectHome | null;
+  experiments: Experiment[];
+  experimentHome: ExperimentHome | null;
+  experimentRequestInbox: ExperimentAgentRequestInboxItem[];
+  lentExperimentExecutions: ExperimentAgentExecutionInboxItem[];
   /** Approval cards waiting in live sessions, across workspaces (the alerts strip). */
   approvals: TaskApproval[];
   room: Room | null;
@@ -396,6 +420,10 @@ export const useStore = create<State>(() => ({
   history: {},
   orgProjects: [],
   projectHome: null,
+  experiments: [],
+  experimentHome: null,
+  experimentRequestInbox: [],
+  lentExperimentExecutions: [],
   approvals: [],
   room: null,
   roomTab: 'lanes',

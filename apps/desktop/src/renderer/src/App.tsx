@@ -24,6 +24,7 @@ import { SignIn } from './components/SignIn';
 import { TitleBar } from './components/TitleBar';
 import { WorkspaceView } from './components/WorkspaceView';
 import { ProjectView } from './components/ProjectView';
+import { ExperimentsPage } from './components/ExperimentsPage';
 import { INTRODUCED } from './services/onboarding';
 import { updateSettings } from './services/settings';
 import { setState, useStore } from './store';
@@ -107,6 +108,11 @@ export function App() {
         {view === 'project' && (
           <ErrorBoundary label="The project">
             <ProjectView />
+          </ErrorBoundary>
+        )}
+        {view === 'experiments' && (
+          <ErrorBoundary label="Experiments">
+            <ExperimentsPage />
           </ErrorBoundary>
         )}
         {/* Kept mounted while hidden so terminals, editors and diffs survive navigation. */}

@@ -7,6 +7,7 @@ import {
   ChevronsUpDown,
   Download,
   FolderOpen,
+  FlaskConical,
   FolderTree,
   GitCompare,
   Layers,
@@ -49,6 +50,12 @@ const TEAM_PAGES: readonly View[] = ['brain', 'people', 'agents'];
 /** The app's pages: a short word under each icon, the whole name on hover. */
 const NAV: { view: View; label: string; short: string; icon: typeof LayoutGrid }[] = [
   { view: 'tasks', label: 'Tasks: shared work', short: 'Tasks', icon: LayoutGrid },
+  {
+    view: 'experiments',
+    label: 'Experiments: free-form ideas before project work',
+    short: 'Experiments',
+    icon: FlaskConical,
+  },
   { view: 'brain', label: "Brain: the team's notes and decisions", short: 'Brain', icon: Brain },
   { view: 'people', label: 'People and AI teammates', short: 'People', icon: Users },
   {
@@ -112,7 +119,9 @@ export function ActivityBar() {
   const update = useStore((s) => s.update);
   const done = doneCount(onboarding);
   // On your own there is nothing to put in the team pages: they appear with the first shared workspace.
-  const hasTeam = useStore((s) => s.signedIn && s.teamWorkspaces.length > 0);
+  const signedIn = useStore((s) => s.signedIn);
+  const workspaceCount = useStore((s) => s.teamWorkspaces.length);
+  const hasTeam = signedIn && workspaceCount > 0;
 
   const sideItem = (
     id: SideView,
@@ -152,21 +161,22 @@ export function ActivityBar() {
       {isRepo && sideItem('git', 'Source Control: changes and commits', 'Git', GitCompare, changes)}
       {sideItem('workspaces', "Workspaces: your folders and your team's", 'Workspaces', Layers)}
       <span className="activity-sep" />
-      {NAV.filter(({ view: v }) => hasTeam || view === v || !TEAM_PAGES.includes(v)).map(
-        ({ view: v, label, short, icon: Icon }) => (
-          <button
-            key={v}
-            className={`activity-item labelled ${view === v ? 'on' : ''}`}
-            title={t(label)}
-            aria-label={t(label)}
-            aria-current={view === v ? 'page' : undefined}
-            onClick={() => showView(v)}
-          >
-            <Icon size={18} />
-            <span className="activity-label">{t(short)}</span>
-          </button>
-        ),
-      )}
+      {NAV.filter(({ view: v }) => {
+        if (v === 'experiments') return signedIn;
+        return hasTeam || view === v || !TEAM_PAGES.includes(v);
+      }).map(({ view: v, label, short, icon: Icon }) => (
+        <button
+          key={v}
+          className={`activity-item labelled ${view === v ? 'on' : ''}`}
+          title={t(label)}
+          aria-label={t(label)}
+          aria-current={view === v ? 'page' : undefined}
+          onClick={() => showView(v)}
+        >
+          <Icon size={18} />
+          <span className="activity-label">{t(short)}</span>
+        </button>
+      ))}
       <span className="spacer" />
       {/* Until every step is done: a named way back to the guide, not a lone ring. */}
       {done < STEPS.length && (

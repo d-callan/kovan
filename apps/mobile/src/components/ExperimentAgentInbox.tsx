@@ -139,7 +139,7 @@ export function ExperimentAgentInbox() {
           </T>
           <T muted style={styles.notice}>
             {t(
-              'Approving lets your agent work in that experiment on your machine. You do not get access to the rest of the experiment.',
+              'Approving this request lets your agent use experiment context and work in its directory on your machine. You do not get access to the rest of the experiment, and you can stop lending while it is active.',
             )}
           </T>
           <View style={styles.actions}>

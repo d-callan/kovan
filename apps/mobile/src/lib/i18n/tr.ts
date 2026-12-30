@@ -673,8 +673,8 @@ export const tr: Readonly<Record<string, string>> = {
   '{agent} is running on your machine': '{agent} makinenizde çalışıyor',
   'Stop lending': 'Ödünç vermeyi durdur',
   'Experiment: {title}': 'Deney: {title}',
-  'Approving lets your agent work in that experiment on your machine. You do not get access to the rest of the experiment.':
-    'Onaylamak ajanınızın o deneyde sizin makinenizde çalışmasına izin verir. Deneyin geri kalanına erişim elde etmezsiniz.',
+  'Approving this request lets your agent use experiment context and work in its directory on your machine. You do not get access to the rest of the experiment, and you can stop lending while it is active.':
+    'Bu isteği onaylamak ajanınızın deney bağlamını kullanmasına ve makinenizde deney klasöründe çalışmasına izin verir. Deneyin geri kalanına erişim kazanmazsınız ve çalışma sürerken ödünç vermeyi durdurabilirsiniz.',
   'Waiting for {agent}’s owner': '{agent} ajanının sahibi bekleniyor',
   pending: 'beklemede',
   approved: 'onaylandı',
