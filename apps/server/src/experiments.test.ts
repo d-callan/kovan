@@ -829,6 +829,33 @@ describe('experiment agents', () => {
         r.instructions.includes('cancel-probe'),
       ),
     ).toHaveLength(0);
+
+    await cancelMention('experiment-stop active.');
+    await cancelMention('experiment-stop pending.');
+    await new Promise((r) => setTimeout(r, 300));
+    expect(
+      (
+        await api(
+          member.token,
+          'POST',
+          `/api/experiments/${experimentId}/executions/${agent.body.agent.id}/cancel`,
+        )
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await api(
+          alice.token,
+          'POST',
+          `/api/experiments/${experimentId}/executions/${agent.body.agent.id}/cancel`,
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (await h.ctx.db.select().from(machineRunQueue)).filter((r) =>
+        r.instructions.includes('experiment-stop'),
+      ),
+    ).toHaveLength(0);
   });
 
   it('carries experiment publication failures into server-captured replies, even after restart', async () => {

@@ -120,6 +120,16 @@ export default function ExperimentScreen() {
     }
   };
 
+  const cancelExecution = async (agentUserId: string) => {
+    try {
+      await api('POST', `/api/experiments/${id}/executions/${agentUserId}/cancel`, {});
+      setError(null);
+      void load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
   const setArchived = async (archived: boolean) => {
     if (lifecycleBusy) return;
     setLifecycleBusy(true);
@@ -255,6 +265,16 @@ export default function ExperimentScreen() {
                         <T muted style={styles.smallMuted}>
                           {agent.publication.error}
                         </T>
+                      ) : null}
+                      {experiment?.canManage && agent.state !== 'idle' ? (
+                        <View style={styles.actions}>
+                          <Button
+                            small
+                            kind="secondary"
+                            title={t('Stop agent')}
+                            onPress={() => void cancelExecution(agent.agentUserId)}
+                          />
+                        </View>
                       ) : null}
                     </View>
                   ))}

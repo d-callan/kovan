@@ -14,7 +14,7 @@ import {
   type OrgRole,
   type UpdateExperiment,
 } from '@kovan/shared';
-import { and, desc, eq, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Db } from '../db/client.js';
@@ -36,6 +36,8 @@ import {
 } from '../db/schema.js';
 import { conflict, forbidden, notFound } from '../errors.js';
 import { actingPrincipal } from '../scope.js';
+import { clearQueuedMachineRuns } from '../machineRunQueue.js';
+import { machineRunLeaseActive } from '../machines.js';
 
 type ExperimentRow = typeof experiments.$inferSelect;
 type ParticipantRow = typeof experimentParticipants.$inferSelect;
@@ -403,6 +405,55 @@ export class Experiments {
         })
         .onConflictDoNothing();
     }
+  }
+
+  /** Cancels one continuous agent presence. Experiment managers control the experiment; the machine owner can revoke their lent execution even without experiment access. */
+  async cancelExecution(experimentId: string, userId: string, agentUserId: string): Promise<void> {
+    const access = await this.access(experimentId, userId);
+    const principal = await actingPrincipal(this.db, userId);
+    if (!principal) throw notFound('Experiment execution not found');
+    const experimentIdValue = access?.experiment.id ?? experimentId;
+    const [session] = await this.db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(
+        and(
+          eq(sessions.experimentId, experimentIdValue),
+          eq(sessions.kind, 'planning'),
+          eq(sessions.agentUserId, agentUserId),
+          eq(sessions.status, 'active'),
+        ),
+      )
+      .limit(1);
+    if (!session) throw notFound('Experiment execution not found');
+    const [run] = await this.db
+      .select({ run: machineRuns, ownerId: machines.ownerId })
+      .from(machineRuns)
+      .innerJoin(machines, eq(machines.id, machineRuns.machineId))
+      .where(
+        and(
+          eq(machineRuns.taskId, session.id),
+          inArray(machineRuns.status, ['queued', 'claimed', 'running']),
+        ),
+      )
+      .limit(1);
+    if (!run) throw conflict('This experiment agent is not running.');
+    const machineOwner = run.ownerId === principal.id;
+    if (!access?.canManage && !machineOwner) throw notFound('Experiment execution not found');
+    await clearQueuedMachineRuns(this.db, session.id);
+    const now = new Date();
+    const active = machineRunLeaseActive(run.run);
+    const values =
+      run.run.status === 'queued' || !active
+        ? {
+            status: 'cancelled' as const,
+            endReason: 'cancelled',
+            cancellationRequestedAt: now,
+            endedAt: now,
+            updatedAt: now,
+          }
+        : { cancellationRequestedAt: now, updatedAt: now };
+    await this.db.update(machineRuns).set(values).where(eq(machineRuns.id, run.run.id));
   }
 
   /** Repository/branch inspection coordinates for the experiment's output. */

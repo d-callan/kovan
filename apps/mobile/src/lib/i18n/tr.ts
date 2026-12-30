@@ -665,6 +665,7 @@ export const tr: Readonly<Record<string, string>> = {
   'Inspect branch': 'Dalı incele',
   'Compare or merge': 'Karşılaştır veya birleştir',
   'Agent execution': 'Ajan yürütmesi',
+  'Stop agent': 'Ajanı durdur',
   '{count} queued': '{count} sırada',
   'branch published': 'dal yayınlandı',
   'publication failed': 'yayınlama başarısız',

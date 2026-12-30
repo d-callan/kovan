@@ -219,6 +219,20 @@ export function registerExperimentRoutes(app: FastifyInstance, ctx: AppContext):
     return { experiment, participants, messages, agentRequests, execution, repository };
   });
 
+  app.post('/api/experiments/:id/executions/:agentUserId/cancel', async (req) => {
+    const user = await requireUser(ctx, req);
+    const { id, agentUserId } = z
+      .object({ id: z.string().uuid(), agentUserId: z.string().uuid() })
+      .parse(req.params);
+    await ctx.experiments.cancelExecution(id, user.id, agentUserId);
+    ctx.hub.sendExperiment(id, {
+      type: 'experiment.changed',
+      experimentId: id,
+      artifact: 'execution',
+    });
+    return { ok: true };
+  });
+
   // The owner's experiment-agent approval inbox: discovering a request must not itself require
   // experiment access, since collaborators can own agents without being participants.
   app.get('/api/me/experiment-agent-requests', async (req) => {
